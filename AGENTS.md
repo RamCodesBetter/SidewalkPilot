@@ -1,5 +1,11 @@
 # SidewalkPilot model development
 
+## Finishing a change
+
+- Save and test each completed change. Review the diff and commit only the files that belong to that change on the active project branch.
+- Push the commit to the matching GitHub branch, then fast-forward the Mac's `~/Desktop/rc_car_code` checkout. Preserve unrelated and uncommitted work; do not force-push or reset the Mac to resolve conflicts.
+- Verify that the workstation, the GitHub branch, and the Mac checkout point to the same commit. Report the commit ID, or say explicitly which step is still pending and why.
+
 ## Model contracts
 
 - Series 1 and 2 predict a continuous steering target from a camera frame. Preserve the preprocessing, output scale and steering convention of the specific export.
