@@ -17,10 +17,8 @@ try:
     import gpiozero  # noqa: F401
 except ImportError:
     gpiozero = types.ModuleType("gpiozero")
-
     for class_name in ("PWMOutputDevice", "DigitalInputDevice", "DigitalOutputDevice", "Servo"):
         setattr(gpiozero, class_name, type(class_name, (), {}))
-
     sys.modules["gpiozero"] = gpiozero
 
 from rc_car_app import config as C  # noqa: E402
@@ -28,11 +26,10 @@ from rc_car_app import runtime  # noqa: E402
 
 
 class Output:
-    def __init__(self, value = 0.0):
+    def __init__(self, value=0.0):
         self.value = value
 
 
-# Simulate an actuator write failure independently of the joystick input, so the test covers the takeover error path.
 class FailingOutput:
     def __init__(self):
         self.attempts = []
@@ -43,19 +40,17 @@ class FailingOutput:
 
     @value.setter
     def value(self, value):
-        # This fake output records the requested value even when the write fails.
-        # The list lets the test distinguish "the controller never tried to brake" from "it tried and the output rejected the write."
         self.attempts.append(value)
         raise OSError("output unavailable")
 
 
 def hardware_stub():
     return SimpleNamespace(
-        steering_servo = Output(C.STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
-        motor_left_fwd = Output(),
-        motor_left_bwd = Output(),
-        motor_right_fwd = Output(),
-        motor_right_bwd = Output(),
+        steering_servo=Output(C.STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
+        motor_left_fwd=Output(),
+        motor_left_bwd=Output(),
+        motor_right_fwd=Output(),
+        motor_right_bwd=Output(),
     )
 
 
@@ -100,7 +95,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             def reset(self):
                 self.engaged = False
 
-            def compute(self, commanded, _yaw, _speed, _dt, allow = True):
+            def compute(self, commanded, _yaw, _speed, _dt, allow=True):
                 self.allow_values.append(allow)
                 self.engaged = bool(allow)
                 return commanded + 30.0 if allow else commanded
@@ -116,11 +111,11 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision = None,
-            lidar_scan = [],
-            dt = 1.0 / 60.0,
-            yaw_controller = controller,
-            imu_reader = StaleImu(),
+            webcam_vision=None,
+            lidar_scan=[],
+            dt=1.0 / 60.0,
+            yaw_controller=controller,
+            imu_reader=StaleImu(),
         )
 
         self.assertEqual(controller.allow_values, [False])
@@ -163,15 +158,13 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
                 return True
 
         state = C.create_state()
-        state.update(
-            {
-                "dashboard_page": 3,
-                "autonomous_mode": True,
-                "steering_servo_deg": 121.0,
-                "steer_smoothed_deg": 45.0,
-                "throttle": 1.0,
-            }
-        )
+        state.update({
+            "dashboard_page": 3,
+            "autonomous_mode": True,
+            "steering_servo_deg": 121.0,
+            "steer_smoothed_deg": 45.0,
+            "throttle": 1.0,
+        })
         navigation = NavigationStub()
         navigation.active = False
 
@@ -182,7 +175,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             navigation,
             VisionStub(),
             "3.4",
-            dashboard_sender = None,
+            dashboard_sender=None,
         )
 
         self.assertEqual(selected, "3.4b")
@@ -192,15 +185,13 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_gear_shift_cancels_autonomy_and_preserves_held_brake(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "gear_mode": "D",
-                "brake": True,
-                "brake_force": 0.8,
-                "manual_brake_force": 0.8,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "gear_mode": "D",
+            "brake": True,
+            "brake_force": 0.8,
+            "manual_brake_force": 0.8,
+        })
 
         runtime.shift_gear(state, C.Metrics(), -1)
 
@@ -218,17 +209,15 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
                 self.seeds.append(steering)
 
         state = C.create_state()
-        state.update(
-            {
-                "steering_servo_deg": 73.0,
-                "steer_smoothed_deg": 140.0,
-                "_jon_result_sequence": 99,
-                "gear_mode": "P",
-            }
-        )
+        state.update({
+            "steering_servo_deg": 73.0,
+            "steer_smoothed_deg": 140.0,
+            "_jon_result_sequence": 99,
+            "gear_mode": "P",
+        })
         jetson = JetsonStub()
 
-        self.assertTrue(runtime.engage_autonomous_mode(state, C.Metrics(), jetson_client = jetson))
+        self.assertTrue(runtime.engage_autonomous_mode(state, C.Metrics(), jetson_client=jetson))
         self.assertTrue(state["autonomous_mode"])
         self.assertEqual(state["gear_mode"], "D")
         self.assertEqual(state["steer_smoothed_deg"], 73.0)
@@ -246,14 +235,12 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_ordinary_autonomy_cancel_still_clears_brake_state(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "brake": True,
-                "brake_force": 1.0,
-                "manual_brake_force": 1.0,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "brake": True,
+            "brake_force": 1.0,
+            "manual_brake_force": 1.0,
+        })
 
         runtime.cancel_autonomous_mode(state, C.Metrics(), "button")
 
@@ -264,19 +251,17 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_throttle_takeover_preserves_current_operator_command(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "throttle": 0.82,
-                "current_motor_pwm": 1.0,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "throttle": 0.82,
+            "current_motor_pwm": 1.0,
+        })
 
         runtime.cancel_autonomous_mode(
             state,
             C.Metrics(),
             "Autonomous driving cancelled by gas pedal.",
-            preserve_manual_throttle = True,
+            preserve_manual_throttle=True,
         )
 
         self.assertFalse(state["autonomous_mode"])
@@ -285,13 +270,11 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_navigation_throttle_takeover_preserves_current_operator_command(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "throttle": 0.73,
-                "current_motor_pwm": 0.91,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "throttle": 0.73,
+            "current_motor_pwm": 0.91,
+        })
         navigation = NavigationStub()
 
         runtime.cancel_navigation_route(
@@ -299,7 +282,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             C.Metrics(),
             navigation,
             "Navigation cancelled by gas pedal.",
-            preserve_manual_throttle = True,
+            preserve_manual_throttle=True,
         )
 
         self.assertFalse(navigation.active)
@@ -309,21 +292,19 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_brake_takeover_retains_full_analog_brake(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "brake": True,
-                "brake_force": 1.0,
-                "manual_brake_force": 1.0,
-                "current_motor_pwm": 1.0,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "brake": True,
+            "brake_force": 1.0,
+            "manual_brake_force": 1.0,
+            "current_motor_pwm": 1.0,
+        })
 
         runtime.cancel_autonomous_mode(
             state,
             C.Metrics(),
             "Autonomous driving cancelled by brake.",
-            preserve_manual_brake = True,
+            preserve_manual_brake=True,
         )
 
         self.assertFalse(state["autonomous_mode"])
@@ -333,14 +314,12 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_navigation_brake_takeover_retains_full_analog_brake(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": True,
-                "brake": True,
-                "brake_force": 1.0,
-                "manual_brake_force": 1.0,
-            }
-        )
+        state.update({
+            "autonomous_mode": True,
+            "brake": True,
+            "brake_force": 1.0,
+            "manual_brake_force": 1.0,
+        })
         navigation = NavigationStub()
 
         runtime.cancel_navigation_route(
@@ -348,7 +327,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             C.Metrics(),
             navigation,
             "Navigation cancelled by brake.",
-            preserve_manual_brake = True,
+            preserve_manual_brake=True,
         )
 
         self.assertFalse(navigation.active)
@@ -359,25 +338,23 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_retained_full_brake_commands_at8236_hard_brake(self):
         state = C.create_state()
-        state.update(
-            {
-                "autonomous_mode": False,
-                "gear_mode": "D",
-                "brake": True,
-                "brake_force": 1.0,
-                "manual_brake_force": 1.0,
-                "current_motor_pwm": 1.0,
-            }
-        )
+        state.update({
+            "autonomous_mode": False,
+            "gear_mode": "D",
+            "brake": True,
+            "brake_force": 1.0,
+            "manual_brake_force": 1.0,
+            "current_motor_pwm": 1.0,
+        })
         hardware = hardware_stub()
 
         runtime.update_gpio(
             state,
             C.Metrics(),
             hardware,
-            webcam_vision = None,
-            lidar_scan = [],
-            dt = 1.0 / 60.0,
+            webcam_vision=None,
+            lidar_scan=[],
+            dt=1.0 / 60.0,
         )
 
         self.assertEqual(state["current_motor_pwm"], 0.0)
@@ -390,21 +367,19 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
     def test_aeb_brake_does_not_latch_after_the_hazard_clears(self):
         def point(distance_m):
             return SimpleNamespace(
-                angle_deg = 0.0,
-                distance_mm = distance_m * 1000.0,
-                confidence = 255,
-                is_valid = True,
+                angle_deg=0.0,
+                distance_mm=distance_m * 1000.0,
+                confidence=255,
+                is_valid=True,
             )
 
         state = C.create_state()
-        state.update(
-            {
-                "gear_mode": "D",
-                "throttle": 1.0,
-                "manual_brake_force": 0.0,
-                "lidar_scan_fresh": True,
-            }
-        )
+        state.update({
+            "gear_mode": "D",
+            "throttle": 1.0,
+            "manual_brake_force": 0.0,
+            "lidar_scan_fresh": True,
+        })
         metrics = C.Metrics()
         hardware = hardware_stub()
 
@@ -412,9 +387,9 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision = None,
-            lidar_scan = [point(0.5)],
-            dt = 1.0 / 60.0,
+            webcam_vision=None,
+            lidar_scan=[point(0.5)],
+            dt=1.0 / 60.0,
         )
         self.assertTrue(state["brake"])
         self.assertTrue(metrics.aeb_triggered)
@@ -423,9 +398,9 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision = None,
-            lidar_scan = [],
-            dt = 1.0 / 60.0,
+            webcam_vision=None,
+            lidar_scan=[],
+            dt=1.0 / 60.0,
         )
         self.assertFalse(state["brake"])
         self.assertFalse(metrics.aeb_triggered)

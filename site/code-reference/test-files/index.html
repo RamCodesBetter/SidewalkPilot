@@ -363,12 +363,7 @@ exercise; the directory root contains folders rather than a second unsorted tool
 <tr>
 <td>Camera</td>
 <td><code>camera/preview_live_camera.py</code>, <code>camera/check_camera_rotation.py</code>, <code>camera/preview_series3_augmentations.py</code>, <code>camera/preview_shadow_augmentations.py</code></td>
-<td>Live preview, capture orientation, and offline augmentation preview</td>
-</tr>
-<tr>
-<td>GPIO outputs</td>
-<td><code>display/blink_leds.py</code>, <code>audio/check_speaker_output.py</code></td>
-<td>Manual Pi checks for indicator sequence and speaker pin output</td>
+<td>Capture, orientation, and augmentation preview</td>
 </tr>
 <tr>
 <td>Data and logs</td>
@@ -415,16 +410,11 @@ result, and date separately.</p>
 the printable map, and <code>graphs/</code> contains generated graphs and browser embeds.
 The planner HTML, scripts and stop overrides stay at the navigation root.
 Under <code>models/</code>, Series 5 Python tests live in <code>series5/</code> and browser checks
-in <code>browser/</code>; <code>benchmarks/</code> contains runtime and device comparisons, and
-<code>fixtures/</code> contains mini-dataset builders and review tools. Both the steering
-and Series 5 evaluator entry points are at the <code>models/</code> root.
-<code>mg24_yaw_firmware/</code> contains the sensor firmware. Local generated caches or reports under <code>data/</code> are not part of the
+in <code>browser/</code>; benchmarks and steering evaluation entry points remain at the root.
+<code>mg24_yaw_firmware/</code> and <code>camera/hsv_clahe_comparisons/</code> are checked-in supporting
+directories. Local generated caches or reports under <code>data/</code> are not part of the
 published repository merely because they appear in a working copy.</p>
 <h2 id="verification">Verification</h2>
-<p>From the repository root, <code>python -m pytest</code> discovers first-party <code>test_*.py</code>
-regressions under <code>code/test_files/</code>. Use the project's development environment
-with its model and controller dependencies installed. Files named <code>*_test.py</code>
-include manual hardware diagnostics: do not import or run them as a batch on the car.</p>
 <pre><code class="language-bash">cd ~/rc_car_code
 python -m py_compile code/test_files/steering/pca9685_servo_test.py
 bash -n code/test_files/setup/setup_and_verify.sh

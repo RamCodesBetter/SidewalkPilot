@@ -14,8 +14,9 @@ PI_CAMERA_ROTATE_180 = True
 
 AUTONOMOUS_CRUISE_PWM = 1.0
 AUTONOMOUS_TURN_PWM = 1.0
-# Autonomous stints shorter than this don't count toward AUT (avg uptime) or IPKM (interventions/km) -- a quick tap in/out isn't a real stint.
-# They STILL count toward ADT (distance) and ICSE (last cause code).
+# Autonomous stints shorter than this don't count toward AUT (avg uptime) or IPKM
+# (interventions/km) -- a quick tap in/out isn't a real stint. They STILL count toward
+# ADT (distance) and ICSE (last cause code).
 AUTONOMY_MIN_SEGMENT_S = 6.0
 AUTONOMOUS_WARN_PWM = 0.8
 AUTONOMOUS_LIDAR_OVERRIDE_PWM = 0.5
@@ -26,8 +27,8 @@ CAMERA_TURN_BLEND = 0.35
 # on ambiguous frames: steer = ALPHA*new + (1-ALPHA)*prev.
 #   1.0  = off (raw, jittery)   ~0.5 = balanced   lower = smoother but laggier
 # Tune in the field: raise it if the car corners late, lower it if still twitchy.
-# 0.45 was chosen from the 2026-07-03 field log (~8 deg/frame raw jitter).
-# At the current 50 Hz inference target, it reaches about 91% of a steering step in 80 ms.
+# 0.45 was chosen from the 2026-07-03 field log (~8 deg/frame raw jitter). At the
+# current 50 Hz inference target, it reaches about 91% of a steering step in 80 ms.
 STEERING_SMOOTH_ALPHA = 0.45
 MAX_AUTONOMOUS_SPEED_MPH = 3.2
 MAX_TARGET_HEADING_DEG = 60.0
@@ -40,50 +41,39 @@ HIGH_CAMERA_CONFIDENCE = 0.60
 DRIVEWAY_CUT_MIN_FORWARD_CLEARANCE_M = 1.2
 DRIVEWAY_CUT_DETECTION_SECONDS = 0.35
 FORWARD_OBSTACLE_STOP_DISTANCE_M = 0.5
-LIDAR_OVERRIDE_EMERGENCY_STOP_M = 1.05  # hard-stop backstop (raised for earlier reaction)
+LIDAR_OVERRIDE_EMERGENCY_STOP_M = 1.05   # hard-stop backstop (raised for earlier reaction)
 
 # --- LiDAR CENTER-CORRIDOR AEB ---
 LIDAR_CORRIDOR_HALF_WIDTH_M = 0.762  # dashboard preview: half of a 5ft sidewalk
 LIDAR_CENTER_HALF_WIDTH_M = LIDAR_CORRIDOR_HALF_WIDTH_M / 3.0
-LIDAR_MIN_CONFIDENCE = 150  # ignore low-confidence points
-LIDAR_WARN_M = 1.40  # warning rung inside the governed center corridor
-LIDAR_GOV_FULL_M = 1.65  # governor full throttle at/above this clearance
-LIDAR_GOV_STOP_M = 1.25  # governor reaches its hold throttle at/below this
-LIDAR_MIN_MOVE_PWM = 0.55  # physical motor dead-zone boundary (reference 0%)
-LIDAR_GOV_MIN_REFERENCE = 0.60  # closest non-EMR governor target on the useful scale
+LIDAR_MIN_CONFIDENCE = 150           # ignore low-confidence points
+LIDAR_WARN_M = 1.40                  # warning rung inside the governed center corridor
+LIDAR_GOV_FULL_M = 1.65              # governor full throttle at/above this clearance
+LIDAR_GOV_STOP_M = 1.25              # governor reaches its hold throttle at/below this
+LIDAR_MIN_MOVE_PWM = 0.55            # physical motor dead-zone boundary (reference 0%)
+LIDAR_GOV_MIN_REFERENCE = 0.60       # closest non-EMR governor target on the useful scale
 
 
 def absolute_throttle_to_reference(absolute_pwm: float) -> float:
     """Map physical motor PWM to the useful 0..1 range without changing saved labels."""
-    # Use a shared reference scale when comparing throttle settings; a raw hardware duty value is not itself a normalized speed.
     absolute = float(absolute_pwm)
-
     if not math.isfinite(absolute):
         return 0.0
-
     absolute = max(0.0, min(1.0, abs(absolute)))
-
     if absolute <= LIDAR_MIN_MOVE_PWM:
         return 0.0
-
     usable_span = 1.0 - LIDAR_MIN_MOVE_PWM
-    # Subtract the minimum moving PWM before dividing by the usable span.
-    # The resulting value measures a fraction of the usable throttle range, not a fraction of wheel speed or a distance measured by LiDAR.
     return (absolute - LIDAR_MIN_MOVE_PWM) / usable_span
 
 
 def reference_throttle_to_absolute(reference_throttle: float) -> float:
     """Map useful-range throttle to physical PWM without changing saved labels."""
     reference = float(reference_throttle)
-
     if not math.isfinite(reference):
         return 0.0
-
     reference = max(0.0, min(1.0, reference))
-
     if reference <= 0.0:
         return 0.0
-
     return LIDAR_MIN_MOVE_PWM + reference * (1.0 - LIDAR_MIN_MOVE_PWM)
 
 
@@ -102,8 +92,8 @@ USE_PCA9685_SERVO = True
 PCA9685_I2C_ADDRESS = 0x40
 PCA9685_SERVO_CHANNEL = 0
 PCA9685_FREQUENCY_HZ = 50
-# The control/safety loop and servo PWM are separate timing contracts.
-# They are both 50 Hz so every control decision can be reflected in the next servo pulse.
+# The control/safety loop and servo PWM are separate timing contracts. They are
+# both 50 Hz so every control decision can be reflected in the next servo pulse.
 CONTROL_LOOP_HZ = 50
 STEERING_SERVO_MIN_PULSE_US = 1000
 STEERING_SERVO_MAX_PULSE_US = 2000
@@ -117,76 +107,81 @@ STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG = float(
 STEERING_SERVO_CENTER_OFFSET = float(
     os.environ.get(
         "RC_CAR_STEERING_SERVO_CENTER_OFFSET",
-        str(
-            17.0 / (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
-        ),  # DELT center trim = +17deg (Ram, 2026-07-18)
+        str(17.0 / (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)),  # DELT center trim = +17deg (Ram, 2026-07-18)
     )
 )
 STEERING_SERVO_CENTER_PRELOAD = 0.0
 STEERING_SERVO_CENTER_PRELOAD_WINDOW = 0.0
 # Servo angles within this many degrees of center snap to exactly center.
-# Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the input deadzone already handles stick jitter near center.
+# Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the
+# input deadzone already handles stick jitter near center.
 STEERING_CENTER_SNAP_DEG = float(os.environ.get("RC_CAR_STEERING_CENTER_SNAP_DEG", "0.5"))
 
 # --- IMU yaw-rate closed-loop steering (MG24 on /dev/ttyAMA3) ---
-# Direction-dependent feed-forward plus PID correction.
-# Default "straight" = hold yaw=0 when commanding near center (turns pass through open-loop). "full" = also track turns. "off" = no IMU.
-# The integral term corrects residual steady-state error around the measured feed-forward; Kp controls response and Kd adds damping.
+# Direction-dependent feed-forward plus PID correction. Default "straight" = hold
+# yaw=0 when commanding near center (turns pass through open-loop). "full" = also
+# track turns. "off" = no IMU. The integral term corrects residual steady-state
+# error around the measured feed-forward; Kp controls response and Kd adds damping.
 STEERING_YAW_PID_MODE = "straight"
 STEERING_YAW_PID_PORT = "/dev/ttyAMA3"
 STEERING_YAW_PID_BAUD = 115200
 STEERING_YAW_PID_AXIS = 2  # 0=X 1=Y 2=Z (yaw)
-# IMU yaw sign so the controller's convention holds: + = LEFT.
-# Measured on the car (2026-06-30): driving straight while drifting LEFT read NEGATIVE yaw, i.e. the raw gyro is inverted vs the controller's assumption -> flip it.
-# If a future test shows the correction still pushes INTO the drift, set this back to +1.0.
+# IMU yaw sign so the controller's convention holds: + = LEFT. Measured on the car
+# (2026-06-30): driving straight while drifting LEFT read NEGATIVE yaw, i.e. the raw
+# gyro is inverted vs the controller's assumption -> flip it. If a future test shows
+# the correction still pushes INTO the drift, set this back to +1.0.
 STEERING_YAW_PID_YAW_SIGN = -1.0
-# Ram-set gains (2026-07-07): stronger P plus a small I term to hold the line. A pull with centered steering does not establish one cause; motor balance, linkage geometry, wheel loading, surface slope, servo mapping, and trim remain separate candidates.
-# The anti-windup clamp bounds integral growth.
-# If deceleration exposes a correction lurch, reduce Ki and repeat the same controlled test.
+# Ram-set gains (2026-07-07): stronger P plus a small I term to hold the line. A pull
+# with centered steering does not establish one cause; motor balance, linkage geometry,
+# wheel loading, surface slope, servo mapping, and trim remain separate candidates.
+# The anti-windup clamp bounds integral growth. If deceleration exposes a correction
+# lurch, reduce Ki and repeat the same controlled test.
 STEERING_YAW_PID_KP = 2.15
 STEERING_YAW_PID_KI = 0.20
 STEERING_YAW_PID_KD = 0.05
-# Curvature quartic from calibration: curvature(x) [deg/m] vs servo angle x, ascending powers c0..c4.
-# Its root (curvature=0) is the open-loop straight angle (~109); full mode also reads target curvature from it.
-# These coefficients came from a local calibration run; its raw CSV is not a tracked publication artifact.
+# Curvature quartic from calibration: curvature(x) [deg/m] vs servo angle x, ascending
+# powers c0..c4. Its root (curvature=0) is the open-loop straight angle (~109); full
+# mode also reads target curvature from it. These coefficients came from a local
+# calibration run; its raw CSV is not a tracked publication artifact.
 STEERING_YAW_PID_CURVATURE_COEFFS = (69.59605, -0.242301, -0.0077307, 4.86308e-5, -1.02946e-7)
-# Direction-dependent straight-angle feed-forwards. LFF = straight servo angle when the last steer was LEFT; RFF = when last steer was RIGHT (picked by _last_side).
-# Reverted (2026-07-08, Ram) to the ff_calibrate.py measured straight angles: the open-loop command uses the calibrated angle and the PID corrects around it.
-STEERING_YAW_PID_LFF_DEG = 119.5  # measured (left-approach)
-STEERING_YAW_PID_RFF_DEG = 107.8  # measured (right-approach)
+# Direction-dependent straight-angle feed-forwards. LFF = straight servo angle when
+# the last steer was LEFT; RFF = when last steer was RIGHT (picked by _last_side).
+# Reverted (2026-07-08, Ram) to the ff_calibrate.py measured straight angles: the
+# open-loop command uses the calibrated angle and the PID corrects around it.
+STEERING_YAW_PID_LFF_DEG = 119.5   # measured (left-approach)
+STEERING_YAW_PID_RFF_DEG = 107.8   # measured (right-approach)
 # A side only counts as "the last steer" once the stick DWELLS there this long.
-# Kills flick / spring-back overshoot: on a quick release the stick briefly crosses center to the opposite side; without this dwell that transient flips the hysteresis F to the wrong value (109<->119 backwards).
-# Real turns dwell well past this.
+# Kills flick / spring-back overshoot: on a quick release the stick briefly crosses
+# center to the opposite side; without this dwell that transient flips the hysteresis
+# F to the wrong value (109<->119 backwards). Real turns dwell well past this.
 STEERING_YAW_PID_SIDE_DWELL_SEC = 0.12
-# (A) Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a fixed kP is too hot fast / sluggish slow.
-# The loop scales the correction by REF_SPEED/speed (clamped) so ONE gain holds across speeds. REF = the speed you tune at.
+# (A) Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a
+# fixed kP is too hot fast / sluggish slow. The loop scales the correction by
+# REF_SPEED/speed (clamped) so ONE gain holds across speeds. REF = the speed you tune at.
 STEERING_YAW_PID_REF_SPEED_MPS = 1.0
-# (B) Hard cap on the PID correction (deg off the feed-forward center).
-# Bounds rail-slam and, with integral clamping, kills windup so behaviour is repeatable run to run.
+# (B) Hard cap on the PID correction (deg off the feed-forward center). Bounds rail-slam
+# and, with integral clamping, kills windup so behaviour is repeatable run to run.
 STEERING_YAW_PID_MAX_CORRECTION_DEG = 30.0
-STEERING_YAW_PID_STRAIGHT_BAND_DEG = (
-    5.0  # |cmd-90| within this -> hold yaw=0; beyond -> passthrough
-)
-# (keep small: a wide band makes the loop fight your TURNS,
-#  e.g. at servo 70 it tried to cancel the yaw you commanded -> wag)
-STEERING_YAW_PID_MIN_SPEED_MPS = 0.05  # below this the loop disengages. 0.05 = the clean handoff
-# with the gyro bias auto-zero (which runs below 0.05 m/s); going lower would let the loop engage while bias is still being learned -> corrupts the zero.
-# Top speed ~1.48 m/s.
+STEERING_YAW_PID_STRAIGHT_BAND_DEG = 5.0    # |cmd-90| within this -> hold yaw=0; beyond -> passthrough
+                                            # (keep small: a wide band makes the loop fight your TURNS,
+                                            #  e.g. at servo 70 it tried to cancel the yaw you commanded -> wag)
+STEERING_YAW_PID_MIN_SPEED_MPS = 0.05       # below this the loop disengages. 0.05 = the clean handoff
+                                            # with the gyro bias auto-zero (which runs below 0.05 m/s);
+                                            # going lower would let the loop engage while bias is still
+                                            # being learned -> corrupts the zero. Top speed ~1.48 m/s.
 
 # --- Live-tunable steering overrides (written by the on-device tuning page) ---
-# steering_tune.json IS the persisted defaults: if present it overrides the four values above, so an on-device SAVE survives restarts.
-# Delete the file to revert to the code defaults above.
+# steering_tune.json IS the persisted defaults: if present it overrides the four
+# values above, so an on-device SAVE survives restarts. Delete the file to
+# revert to the code defaults above.
 import json as _json
-
 STEERING_TUNE_PATH = os.path.join(os.path.dirname(__file__), "steering_tune.json")
 try:
     with open(STEERING_TUNE_PATH) as _tune_f:
         _tune = _json.load(_tune_f)
     if isinstance(_tune, dict):
         if "trim_delta_deg" in _tune:
-            STEERING_SERVO_CENTER_OFFSET = float(_tune["trim_delta_deg"]) / (
-                STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0
-            )
+            STEERING_SERVO_CENTER_OFFSET = float(_tune["trim_delta_deg"]) / (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
 except FileNotFoundError:
     pass
 except Exception as _tune_exc:
@@ -200,18 +195,14 @@ RIGHT_MOTOR_PWM_SCALE = 1.0
 ENABLE_HUB75_DASHBOARD_TELEMETRY = True
 # Use only the Pi 5 <-> Zero 2 W USB Ethernet gadget for dashboard telemetry.
 HUB75_DASHBOARD_TRANSPORT = os.environ.get("RC_CAR_DASHBOARD_TRANSPORT", "udp").strip().lower()
-HUB75_DASHBOARD_HOST = (
-    os.environ.get("RC_CAR_DASHBOARD_HOST", "192.168.10.2").strip() or "192.168.10.2"
-)
+HUB75_DASHBOARD_HOST = os.environ.get("RC_CAR_DASHBOARD_HOST", "192.168.10.2").strip() or "192.168.10.2"
 HUB75_DASHBOARD_UDP_PORT = int(os.environ.get("RC_CAR_DASHBOARD_UDP_PORT", "8765"))
 HUB75_DASHBOARD_SERIAL_PORT = os.environ.get("RC_CAR_DASHBOARD_SERIAL_PORT", "/dev/ttyACM0")
 HUB75_DASHBOARD_BAUD_RATE = 115200
 DASHBOARD_TELEMETRY_HZ = 10
 HUB75_DASHBOARD_SEND_INTERVAL_SEC = 1.0 / DASHBOARD_TELEMETRY_HZ
 HUB75_DASHBOARD_IDLE_EXIT_SEC = 2.0
-HUB75_DASHBOARD_SHUTDOWN_ON_EXIT = os.environ.get(
-    "RC_CAR_DASHBOARD_SHUTDOWN_ON_EXIT", "1"
-).strip().lower() in (
+HUB75_DASHBOARD_SHUTDOWN_ON_EXIT = os.environ.get("RC_CAR_DASHBOARD_SHUTDOWN_ON_EXIT", "1").strip().lower() in (
     "1",
     "true",
     "yes",
@@ -246,11 +237,11 @@ KD = 0.005
 # --- LOGGING ---
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 LOG_DIR = os.environ.get("RC_CAR_LOG_DIR", os.path.expanduser("~/logs"))
-os.makedirs(LOG_DIR, exist_ok = True)
+os.makedirs(LOG_DIR, exist_ok=True)
 PHOTO_DIR = os.environ.get("RC_CAR_PHOTO_DIR", os.path.join(PROJECT_ROOT, "media/photos"))
-os.makedirs(PHOTO_DIR, exist_ok = True)
+os.makedirs(PHOTO_DIR, exist_ok=True)
 CSV_FILENAME = os.path.join(LOG_DIR, f"log_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
-LOG_INTERVAL_SEC = 0.1  # log a CSV row every 100 ms
+LOG_INTERVAL_SEC = 0.1          # log a CSV row every 100 ms
 
 CSV_HEADERS = [
     "Current Time",
@@ -327,23 +318,30 @@ AUTONOMY_TOGGLE_BUTTON = 0
 AEB_TOGGLE_BUTTON = 14
 PHOTO_BUTTON = 1
 AUTO_PHOTO_BUTTON = 11
-# High-rate run capture: when auto-photo is ON it now captures continuously at this fps (instead of the old 2-4s random) for dense training-data runs.
-# Each frame is labeled with the live logical steering + throttle (appended to a per-run CSV; the JSON is built when the run ends).
+# High-rate run capture: when auto-photo is ON it now captures continuously at this
+# fps (instead of the old 2-4s random) for dense training-data runs. Each frame is
+# labeled with the live logical steering + throttle (appended to a per-run CSV; the
+# JSON is built when the run ends).
 PHOTO_RUN_CAPTURE_FPS = 10.0
 
-# Jetson Orin Nano remote inference.
-# The Raspberry Pi 5 sends each camera frame and the active model choice over Ethernet, then applies the returned steering value. A host is required; if the Jetson is unreachable, autonomy holds safely.
-# The Raspberry Pi 5 Ethernet address is 10.42.0.1 (NetworkManager "shared" mode, connection 'jetson-eth-share'); the Jetson Orin Nano is pinned to 10.42.0.2 so the link survives reboots.
-# It keeps internet access through gateway 10.42.0.1.
-# This is separate from the Raspberry Pi 5-to-Zero 2 W dashboard USB link on 192.168.10.x.
+# Jetson Orin Nano remote inference. The Raspberry Pi 5 sends each camera frame
+# and the active model choice over Ethernet, then applies the returned steering
+# value. A host is required; if the Jetson is unreachable, autonomy holds safely.
+# The Raspberry Pi 5 Ethernet address is
+# 10.42.0.1 (NetworkManager "shared" mode, connection 'jetson-eth-share'); the
+# Jetson Orin Nano is pinned to 10.42.0.2 so the link survives reboots. It keeps
+# internet access through gateway 10.42.0.1. This is separate from the
+# Raspberry Pi 5-to-Zero 2 W dashboard USB link on 192.168.10.x.
 JETSON_STEERING_HOST = "10.42.0.2"
 JETSON_STEERING_PORT = 8770
 JETSON_RESULT_MAX_AGE_SEC = 0.08
 JETSON_RESULT_MAX_FRAME_LAG = 2
 CONTROL_LOOP_STALL_WARN_SEC = 0.10
 
-# Interruption clip recorder (dad+son suggestion #1).
-# While autonomous, keep a rolling buffer of the exact JPEGs sent to Jon; the instant the driver takes over (autonomous -> manual) a background thread saves the last INTERRUPTION_CLIP_SECONDS to INTERRUPTION_CLIP_DIR as clip_<stamp>.mp4 -- the moments right before the takeover.
+# Interruption clip recorder (dad+son suggestion #1). While autonomous, keep a rolling
+# buffer of the exact JPEGs sent to Jon; the instant the driver takes over
+# (autonomous -> manual) a background thread saves the last INTERRUPTION_CLIP_SECONDS
+# to INTERRUPTION_CLIP_DIR as clip_<stamp>.mp4 -- the moments right before the takeover.
 # At quit every clip is rsync'd to Jon:/nvme/interruption_clips/ for clip_bucket_analyzer.py.
 # Records ONLY while autonomous, strictly the seconds BEFORE the takeover (no post-roll).
 INTERRUPTION_CLIP_ENABLED = True
@@ -358,8 +356,7 @@ def create_state():
     return {
         "steer": 0.0,
         "steering_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,
-        "steering_trim_delta_deg": STEERING_SERVO_CENTER_OFFSET
-        * (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
+        "steering_trim_delta_deg": STEERING_SERVO_CENTER_OFFSET * (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
         "tune_selected_row": 0,
         "tune_saved_flash_until": 0.0,
         "steering_trim_total_deg": (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
@@ -436,23 +433,24 @@ def create_state():
 @dataclass
 class Metrics:
     pulse_count: int = 0
-    last_pulse_time: float = field(default_factory = time.time)
+    last_pulse_time: float = field(default_factory=time.time)
     previous_pulse_count: int = 0
-    previous_speed_calculation_time: float = field(default_factory = time.time)
+    previous_speed_calculation_time: float = field(default_factory=time.time)
     current_raw_mph: float = 0.0
     smoothed_speed_mph: float = 0.0
     max_speed_recall: float = 0.0
     total_distance_cm: float = 0.0
     # --- autonomy metrics (V2H2 dashboard page) ---
-    # Segments shorter than AUTONOMY_MIN_SEGMENT_S are ignored for AUT + IPKM (a quick tap-in/tap-out isn't a real autonomous stint) but STILL count for ADT + ICSE.
-    auto_distance_cm: float = 0.0  # ADT: distance driven while autonomous (ALL segments)
-    auto_time_s: float = 0.0  # AUT numerator: summed uptime of COUNTED (>=6s) segments
-    auto_intervention_count: int = 0  # IPKM: disengagements from COUNTED (>=6s) segments only
-    auto_segments: int = 0  # AUT denominator: number of COUNTED (>=6s) segments
-    auto_segment_s: float = 0.0  # duration of the CURRENT autonomous segment (in progress)
-    auto_prev_engaged: bool = False  # edge-detect autonomous_mode
-    auto_last_cause_code: str = ""  # ICSE: last disengagement cause code (ALL segments)
-    start_time: float = field(default_factory = time.time)
+    # Segments shorter than AUTONOMY_MIN_SEGMENT_S are ignored for AUT + IPKM (a quick
+    # tap-in/tap-out isn't a real autonomous stint) but STILL count for ADT + ICSE.
+    auto_distance_cm: float = 0.0      # ADT: distance driven while autonomous (ALL segments)
+    auto_time_s: float = 0.0           # AUT numerator: summed uptime of COUNTED (>=6s) segments
+    auto_intervention_count: int = 0   # IPKM: disengagements from COUNTED (>=6s) segments only
+    auto_segments: int = 0             # AUT denominator: number of COUNTED (>=6s) segments
+    auto_segment_s: float = 0.0        # duration of the CURRENT autonomous segment (in progress)
+    auto_prev_engaged: bool = False    # edge-detect autonomous_mode
+    auto_last_cause_code: str = ""     # ICSE: last disengagement cause code (ALL segments)
+    start_time: float = field(default_factory=time.time)
     pid_integral_error: float = 0.0
     pid_previous_error: float = 0.0
     pid_output: float = 0.0
@@ -462,7 +460,7 @@ class Metrics:
     last_confident_heading_deg: float = 0.0
     driveway_cut_candidate_since: float = 0.0
     cruise_ignore_throttle_until_release: bool = False
-    turn_signal_last_toggle_time: float = field(default_factory = time.time)
+    turn_signal_last_toggle_time: float = field(default_factory=time.time)
     turn_signal_blink_on: bool = False
     dashboard_page_axis_direction: int = 0
     dashboard_page_axis_hold_since: float = 0.0

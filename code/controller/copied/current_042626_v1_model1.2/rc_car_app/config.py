@@ -63,9 +63,7 @@ ENABLE_HUB75_DASHBOARD_TELEMETRY = True
 # Use UDP over the Pi 5 <-> Zero 2 W USB Ethernet gadget by default so the
 # same cable can carry Raspberry Pi Connect traffic and dashboard telemetry.
 HUB75_DASHBOARD_TRANSPORT = os.environ.get("RC_CAR_DASHBOARD_TRANSPORT", "udp").strip().lower()
-HUB75_DASHBOARD_HOST = (
-    os.environ.get("RC_CAR_DASHBOARD_HOST", "192.168.10.2").strip() or "192.168.10.2"
-)
+HUB75_DASHBOARD_HOST = os.environ.get("RC_CAR_DASHBOARD_HOST", "192.168.10.2").strip() or "192.168.10.2"
 HUB75_DASHBOARD_UDP_PORT = int(os.environ.get("RC_CAR_DASHBOARD_UDP_PORT", "8765"))
 HUB75_DASHBOARD_SERIAL_PORT = os.environ.get("RC_CAR_DASHBOARD_SERIAL_PORT", "/dev/ttyACM0")
 HUB75_DASHBOARD_BAUD_RATE = 115200
@@ -100,9 +98,9 @@ KD = 0.005
 # --- LOGGING ---
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 LOG_DIR = os.environ.get("RC_CAR_LOG_DIR", os.path.join(PROJECT_ROOT, "logs"))
-os.makedirs(LOG_DIR, exist_ok = True)
+os.makedirs(LOG_DIR, exist_ok=True)
 PHOTO_DIR = os.environ.get("RC_CAR_PHOTO_DIR", os.path.join(PROJECT_ROOT, "media/photos"))
-os.makedirs(PHOTO_DIR, exist_ok = True)
+os.makedirs(PHOTO_DIR, exist_ok=True)
 CSV_FILENAME = os.path.join(LOG_DIR, f"log_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
 LOG_INTERVAL_SEC = 1.0
 
@@ -172,11 +170,6 @@ QUIT_BUTTON = 15
 
 
 def create_state():
-    # Build fresh mutable state for each controller session so a previous run's steering or mode
-    # does not carry over.
-    # This dictionary is constructed inside create_state, so separate calls get separate state
-    # containers. Later code indexes named fields such as steering; the returned dict is mutable,
-    # not a snapshot protected from changes.
     return {
         "steer": 0.0,
         "steering_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,

@@ -12,9 +12,7 @@ This index maps current repository areas to their responsibilities. Generated da
 | `code/ai_models/` | Local/Hugging Face PTH and ONNX models | Binary model files are ignored by Git; preserve version names |
 | `code/ai_models_datasets/series_1_and_2/` | Early direct-regression trainer and metadata | 200x66 family |
 | `code/ai_models_datasets/series_3_and_4/` | Series 3 trainer, six Series 4 wrappers, shared temporal code | 320x180 families |
-| `code/ai_models_datasets/series_5/` | Lettered recipe entry points and one shared segmentation trainer | Outputs pixel scores, not servo commands |
 | `code/test_files/models/evaluate_sidewalkpilot_models.py` | Common 52-checkpoint evaluator | Produces JSON/PDF report |
-| `code/test_files/models/evaluate_series5_models.py` | Segmentation evaluator | Compares pixel predictions with reference masks |
 | `code/test_files/` | Bench, calibration, setup, and regression utilities | Not the live control loop |
 | `docs/site/` | MkDocs source | Edit this tree, not generated `site/` |
 | `docs/steering_model_report.pdf` | Generated comparison report | 52 checkpoints |
@@ -38,28 +36,6 @@ Large image datasets, generated archives, model cards, and dataset cards are not
 | Dashboard telemetry | `rc_car_app/hub75_dashboard.py`, `z2w_dashboard.py` |
 
 ## Verification
-
-### Trace a Series 5 training example
-
-Open `code/ai_models_datasets/series_5/series_5_sidewalkpilot_trainer.py`. Follow these symbols in order:
-
-| Symbol | What to look for |
-|---|---|
-| `TrainingFrame` | A type description for a normal dictionary. Its `image` and `mask` strings are filenames, not arrays. |
-| `SidewalkDataset.__getitem__` | Opens those files and returns four objects: normalized photo tensor, integer mask tensor, supervision flag, row index. Only the photo is passed into the network. |
-| `ConvNeXtEncoder.forward` | Builds a list of four feature tensors. Appending a tensor retains a reference to it; it does not copy the feature grid. |
-| `SkipBlock.forward` | Resizes a decoder grid to match an encoder grid. `torch.cat(..., dim=1)` creates a **new** tensor by joining the channels; it does not add the values or join the photos end to end. |
-| `ConvNeXtTinyUNet.forward` | Returns a dictionary. `output["out"][0, 1, 10, 20]` is the sidewalk score for the first photo at row 10, column 20. It is not a probability. |
-| `ReviewedFocalLoss.__call__` | Uses both class scores and the separate target. ID 255 means unknown, not background. A hard mask from `argmax(dim=1)` is useful for evaluation, but discards score differences needed for training. |
-
-**Metadata versus data:** for new runs, `runtime.json` records the tensor axes, normalization, class IDs, library versions and dataset/split hashes.
-It describes how to interpret and reproduce the run. It contains neither the photo pixels nor the learned weights.
-Changing a Python type hint helps an IDE explain a value; it does not cast that value or copy it.
-
-**Check your understanding:** If two adjacent pixels both select class 1, can they still have different losses?
-Yes. With target 1 at both pixels, a narrow win over class 0 and a confident win have the same predicted class but different focal losses.
-
-### Check the runtime source
 
 ```bash
 python3 -m py_compile code/controller/current/rc_car.py code/controller/current/z2w_dashboard.py

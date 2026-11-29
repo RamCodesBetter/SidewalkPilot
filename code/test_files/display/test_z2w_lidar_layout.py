@@ -37,7 +37,6 @@ def load_dashboard_module():
 D = load_dashboard_module()
 
 
-# Capture pixel writes in memory so the layout can be checked without a powered LED panel.
 class PixelCanvas:
     def __init__(self):
         self.pixels = {}
@@ -57,10 +56,10 @@ def renderer():
 class LidarDashboardLayoutTest(unittest.TestCase):
     def test_dashboard_sender_reports_failed_transport_write(self):
         sender = Hub75DashboardSender(
-            transport = "udp",
-            baud_rate = 115200,
-            udp_host = "192.168.10.2",
-            udp_port = 8765,
+            transport="udp",
+            baud_rate=115200,
+            udp_host="192.168.10.2",
+            udp_port=8765,
         )
         sender._ensure_connected = lambda: True
         sender._write_payload = lambda _payload, _now: False
@@ -80,11 +79,9 @@ class LidarDashboardLayoutTest(unittest.TestCase):
 
         value = renderer()
         value._draw_lidar_page({"lidar_points": [[0.0, 2.0]], "lidar_point_count": 1})
-
         for guide_x in D.LIDAR_CENTER_GUIDE_X:
             self.assertEqual(value.canvas.pixels[(guide_x, 8)], D.LIDAR_CENTER_GUIDE)
             self.assertEqual(value.canvas.pixels[(guide_x, 30)], D.LIDAR_CENTER_GUIDE)
-
         self.assertNotEqual(value.canvas.pixels.get((6, 30)), D.LIDAR_CENTER_GUIDE)
         self.assertNotEqual(value.canvas.pixels.get((57, 30)), D.LIDAR_CENTER_GUIDE)
 
@@ -107,29 +104,24 @@ class LidarDashboardLayoutTest(unittest.TestCase):
         value._draw_lidar_page({"lidar_points": [[0.0, 2.0]], "lidar_point_count": 1})
 
         base_x = 28
-
-        # Derive expected lit pixels from the letter bitmap, with the highest-order bit on the left.
         expected = {
             (base_x + bit, row)
             for row, row_bits in enumerate(value.letter_map["C"])
             for bit in range(8)
             if row_bits & (1 << (7 - bit))
         }
-
-        # Check for the clear-lane color at the expected glyph pixels, not merely a nonempty canvas.
         actual = {
-            point for point in expected if value.canvas.pixels.get(point) == D.LIDAR_LANE_CLEAR
+            point for point in expected
+            if value.canvas.pixels.get(point) == D.LIDAR_LANE_CLEAR
         }
         self.assertEqual(actual, expected)
 
     def test_center_label_uses_nearest_rung_color(self):
         value = renderer()
-        value._draw_lidar_page(
-            {
-                "lidar_points": [[0.0, 1.20]],
-                "lidar_point_count": 1,
-            }
-        )
+        value._draw_lidar_page({
+            "lidar_points": [[0.0, 1.20]],
+            "lidar_point_count": 1,
+        })
         base_x = 28
         glyph_pixel = next(
             (base_x + bit, row)
@@ -142,19 +134,13 @@ class LidarDashboardLayoutTest(unittest.TestCase):
     def test_side_point_does_not_change_center_label(self):
         value = renderer()
         lateral_m, forward_m = 0.50, 1.0
-        value._draw_lidar_page(
-            {
-                "lidar_points": [
-                    [
-                        # atan2 takes two components and preserves their signs to recover the quadrant.
-                        # Its result is an angle in radians, not a distance; argument order matters.
-                        math.degrees(math.atan2(lateral_m, forward_m)),
-                        math.hypot(lateral_m, forward_m),
-                    ]
-                ],
-                "lidar_point_count": 1,
-            }
-        )
+        value._draw_lidar_page({
+            "lidar_points": [[
+                math.degrees(math.atan2(lateral_m, forward_m)),
+                math.hypot(lateral_m, forward_m),
+            ]],
+            "lidar_point_count": 1,
+        })
         base_x = 28
         glyph_pixel = next(
             (base_x + bit, row)

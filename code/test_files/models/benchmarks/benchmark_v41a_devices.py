@@ -63,17 +63,15 @@ _CUDART_ERROR = ""
 
 def _read_text(path: str | Path) -> str:
     try:
-        return Path(path).read_text(encoding = "utf-8", errors = "replace").strip("\x00\n ")
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip("\x00\n ")
     except OSError:
         return ""
 
 
 def _device_name() -> str:
     model = _read_text("/proc/device-tree/model")
-
     if model:
         return model
-
     return platform.node() or "unknown-device"
 
 
@@ -85,25 +83,20 @@ def _cpu_name() -> str:
 
 
 def _proc_memory_bytes() -> tuple[int, int]:
-    # Measure the process separately from system-wide memory, which can include unrelated applications and caches.
     values: dict[str, int] = {}
-
     for line in _read_text("/proc/self/status").splitlines():
         if line.startswith(("VmRSS:", "VmHWM:")):
             key, value, *_units = line.split()
             values[key.rstrip(":")] = int(value) * 1024
-
     return values.get("VmRSS", 0), values.get("VmHWM", 0)
 
 
 def _system_memory_bytes() -> tuple[int, int]:
     values: dict[str, int] = {}
-
     for line in _read_text("/proc/meminfo").splitlines():
         if line.startswith(("MemTotal:", "MemAvailable:")):
             key, value, *_units = line.split()
             values[key.rstrip(":")] = int(value) * 1024
-
     total = values.get("MemTotal", 0)
     available = values.get("MemAvailable", 0)
     return total, max(0, total - available)
@@ -111,17 +104,14 @@ def _system_memory_bytes() -> tuple[int, int]:
 
 def _load_cudart() -> Any:
     global _CUDART, _CUDART_ERROR
-
     if _CUDART is not None or _CUDART_ERROR:
         return _CUDART
-
     candidates = [
         ctypes.util.find_library("cudart"),
         "libcudart.so",
         "libcudart.so.12",
         "libcudart.so.11.0",
     ]
-
     for candidate in candidates:
         if not candidate:
             continue
@@ -136,28 +126,23 @@ def _load_cudart() -> Any:
             return _CUDART
         except OSError as exc:
             _CUDART_ERROR = str(exc)
-
     _CUDART_ERROR = _CUDART_ERROR or "CUDA runtime library was not found"
     return None
 
 
 def _cuda_memory_snapshot(enabled: bool) -> dict[str, Any]:
-    # GPU allocation and system RAM are different resources. A host memory reading alone does not say how much room remains on the device.
     if not enabled:
         return {"available": False, "reason": "CUDA provider not active"}
-
     library = _load_cudart()
-
     if library is None:
         return {"available": False, "reason": _CUDART_ERROR}
-
     free_bytes = ctypes.c_size_t()
     total_bytes = ctypes.c_size_t()
-    status = library.cudaMemGetInfo(ctypes.byref(free_bytes), ctypes.byref(total_bytes))
-
+    status = library.cudaMemGetInfo(
+        ctypes.byref(free_bytes), ctypes.byref(total_bytes)
+    )
     if status != 0:
         return {"available": False, "reason": f"cudaMemGetInfo status {status}"}
-
     return {
         "available": True,
         "free_mib": free_bytes.value / MIB,
@@ -179,14 +164,10 @@ def _memory_snapshot(cuda_enabled: bool = False) -> dict[str, Any]:
 
 
 def _sha256(path: Path) -> str:
-    # Build a SHA-256 digest from bytes.
-    # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
     digest = hashlib.sha256()
-
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
-
     return digest.hexdigest()
 
 
@@ -198,17 +179,16 @@ def _onnx_initializer_stats(path: Path) -> dict[str, Any]:
             "available": False,
             "reason": "onnx package is not installed; runtime timing is unaffected",
         }
-
-    model = onnx.load(str(path), load_external_data = False)
+    model = onnx.load(str(path), load_external_data=False)
     bytes_per_element = {
-        1: 4,  # FLOAT
-        2: 1,  # UINT8
-        3: 1,  # INT8
-        4: 2,  # UINT16
-        5: 2,  # INT16
-        6: 4,  # INT32
-        7: 8,  # INT64
-        9: 1,  # BOOL
+        1: 4,   # FLOAT
+        2: 1,   # UINT8
+        3: 1,   # INT8
+        4: 2,   # UINT16
+        5: 2,   # INT16
+        6: 4,   # INT32
+        7: 8,   # INT64
+        9: 1,   # BOOL
         10: 2,  # FLOAT16
         11: 8,  # DOUBLE
         12: 4,  # UINT32
@@ -217,16 +197,13 @@ def _onnx_initializer_stats(path: Path) -> dict[str, Any]:
     }
     element_count = 0
     storage_bytes = 0
-
     for initializer in model.graph.initializer:
         elements = math.prod(initializer.dims)
         element_count += elements
-
         if initializer.raw_data:
             storage_bytes += len(initializer.raw_data)
         else:
             storage_bytes += elements * bytes_per_element.get(initializer.data_type, 0)
-
     return {
         "available": True,
         "tensor_count": len(model.graph.initializer),
@@ -242,12 +219,10 @@ def _onnx_initializer_stats(path: Path) -> dict[str, Any]:
 
 def _provider_list(requested: str) -> list[str]:
     available = ort.get_available_providers()
-
     if requested == "cpu":
         if "CPUExecutionProvider" not in available:
             raise SystemExit(f"CPUExecutionProvider is unavailable: {available}")
         return ["CPUExecutionProvider"]
-
     if requested == "cuda":
         if "CUDAExecutionProvider" not in available:
             raise SystemExit(
@@ -256,29 +231,21 @@ def _provider_list(requested: str) -> list[str]:
                 f"{available}"
             )
         return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-
     if "CUDAExecutionProvider" in available:
         return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-
     if "CPUExecutionProvider" in available:
         return ["CPUExecutionProvider"]
-
     raise SystemExit(f"No supported ONNX Runtime provider is available: {available}")
 
 
 def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
     digest = hashlib.sha256()
-
     for record in records:
         digest.update(str(record["file"]).encode("utf-8"))
-
-        # Include target history in the identity because identical JPEGs may have different temporal inputs.
         digest.update(json.dumps(record["target_history"]).encode("utf-8"))
-
         with (image_dir / str(record["file"])).open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
-
     return digest.hexdigest()
 
 
@@ -286,27 +253,24 @@ def _load_mini_dataset_manifest(
     image_dir: Path,
 ) -> tuple[list[dict[str, Any]], str]:
     manifest_path = image_dir / "manifest.json"
-
     try:
-        # Read the fixed benchmark inputs before measuring either device.
-        manifest = json.loads(manifest_path.read_text(encoding = "utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(
             f"Could not read mini test dataset manifest {manifest_path}: {exc}"
         ) from exc
-
     records = manifest.get("records")
-
     if not isinstance(records, list) or not records:
-        raise SystemExit(f"Mini test dataset manifest has no image records: {manifest_path}")
-
+        raise SystemExit(
+            f"Mini test dataset manifest has no image records: {manifest_path}"
+        )
     for record in records:
         path = image_dir / str(record.get("file", ""))
         history = record.get("target_history")
-
         if not path.is_file() or not isinstance(history, list) or len(history) != 3:
-            raise SystemExit(f"Invalid mini test dataset record in {manifest_path}: {record}")
-
+            raise SystemExit(
+                f"Invalid mini test dataset record in {manifest_path}: {record}"
+            )
     return records, _mini_dataset_hash(records, image_dir)
 
 
@@ -321,40 +285,27 @@ def _mini_dataset_feed(
     use_clahe: bool,
 ) -> dict[str, np.ndarray]:
     path = image_dir / str(record["file"])
-    # Decode str(path) into an array.
-    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-
     if image is None:
         raise SystemExit(f"Could not decode mini test dataset image: {path}")
-
     if use_clahe:
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
         h_channel, s_channel, v_channel = cv2.split(hsv)
-        # Construct a contrast equalizer for local image tiles.
-        # The clip limit curbs histogram peaks and the grid size controls the tile layout.
-        # The constructor returns an operator; apply() performs the actual equalization.
-        clahe = cv2.createCLAHE(clipLimit = 2.0, tileGridSize = (8, 8))
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         image = cv2.cvtColor(
             cv2.merge((h_channel, s_channel, clahe.apply(v_channel))),
             cv2.COLOR_HSV2BGR,
         )
-
     if image.shape[:2] != (height, width):
-        image = cv2.resize(image, (width, height), interpolation = cv2.INTER_AREA)
-
+        image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
     tensor = image.astype(np.float32) / 255.0
     tensor = (tensor - 0.5) / 0.5
-    # Reorder axes without reinterpreting channel values.
-    # For an image, changing H,W,C to C,H,W changes where the channel index goes, not whether channel zero is red or blue.
     tensor = np.transpose(tensor, (2, 0, 1))[np.newaxis, ...].astype(np.float32)
     feeds = {image_name: tensor}
-
     if history_name is not None:
         source_history = [float(value) for value in record["target_history"]]
         history = ([90.0] * history_steps + source_history)[-history_steps:]
-        feeds[history_name] = np.asarray([history], dtype = np.float32)
-
+        feeds[history_name] = np.asarray([history], dtype=np.float32)
     return feeds
 
 
@@ -363,19 +314,14 @@ def _validate_contract(session: "ort.InferenceSession") -> dict[str, Any]:
     image = next((item for item in inputs if len(item.shape) == 4), None)
     history = next((item for item in inputs if len(item.shape) == 2), None)
     output = session.get_outputs()[0]
-
     if image is None or image.type != "tensor(float)":
         details = [(item.name, item.shape) for item in inputs]
         raise SystemExit(f"Expected one FP32 NCHW image input: {details}")
-
     channels, height, width = image.shape[1:]
-
     if channels != 3 or not isinstance(height, int) or not isinstance(width, int):
         details = [(item.name, item.shape) for item in inputs]
         raise SystemExit(f"Expected a concrete [batch,3,H,W] input: {details}")
-
     history_steps = 0
-
     if history is not None:
         if history.type != "tensor(float)" or not isinstance(history.shape[1], int):
             raise SystemExit(
@@ -383,14 +329,13 @@ def _validate_contract(session: "ort.InferenceSession") -> dict[str, Any]:
                 f"{history.shape} {history.type}"
             )
         history_steps = int(history.shape[1])
-
     if len(inputs) != 1 + int(history is not None):
         details = [(item.name, item.shape) for item in inputs]
         raise SystemExit(f"Unsupported extra model inputs: {details}")
-
     if output.type != "tensor(float)":
-        raise SystemExit(f"Expected an FP32 model output, got {output.name}: {output.type}")
-
+        raise SystemExit(
+            f"Expected an FP32 model output, got {output.name}: {output.type}"
+        )
     return {
         "image_name": image.name,
         "width": int(width),
@@ -417,20 +362,15 @@ def _jetson_gpu_load_percent() -> float | None:
         Path("/sys/devices/platform/17000000.gpu/load"),
         Path("/sys/class/devfreq/17000000.gpu/load"),
     ]
-
     for path in candidates:
         raw = _read_text(path)
-
         if not raw:
             continue
-
         try:
             value = float(raw)
         except ValueError:
             continue
-
         return value / 10.0 if value > 100.0 else value
-
     return None
 
 
@@ -439,16 +379,13 @@ class _GpuLoadSampler:
         self.enabled = enabled
         self.interval_sec = interval_sec
         self.values: list[float] = []
-        # An Event is a thread-safe flag.
-        # One thread can set it while another waits or checks is_set(); unlike a data queue, it does not count how many times it was set.
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         if not self.enabled or _jetson_gpu_load_percent() is None:
             return
-
-        self._thread = threading.Thread(target = self._run, daemon = True)
+        self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def _run(self) -> None:
@@ -459,13 +396,10 @@ class _GpuLoadSampler:
 
     def finish(self) -> dict[str, float] | None:
         self._stop.set()
-
         if self._thread is not None:
-            self._thread.join(timeout = 1.0)
-
+            self._thread.join(timeout=1.0)
         if not self.values:
             return None
-
         return {
             "sample_count": len(self.values),
             "mean_percent": statistics.fmean(self.values),
@@ -475,31 +409,28 @@ class _GpuLoadSampler:
 
 
 def _percentile(values: list[float], percentile: float) -> float:
-    # Sort conceptually by value and find the requested percentile of the sample, interpolating if needed. A percentile is in the same units as the original data, not a percentage of their sum.
-    return float(np.percentile(np.asarray(values, dtype = np.float64), percentile))
+    return float(np.percentile(np.asarray(values, dtype=np.float64), percentile))
 
 
 def _delta(after: dict[str, float], before: dict[str, float], key: str) -> float:
     return float(after[key] - before[key])
 
 
-def _cuda_used_delta(after: dict[str, Any], before: dict[str, Any]) -> float | None:
+def _cuda_used_delta(
+    after: dict[str, Any], before: dict[str, Any]
+) -> float | None:
     after_cuda = after.get("cuda_visible", {})
     before_cuda = before.get("cuda_visible", {})
-
     if not after_cuda.get("available") or not before_cuda.get("available"):
         return None
-
     return float(after_cuda["used_mib"] - before_cuda["used_mib"])
 
 
 def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     model_path = args.model.expanduser().resolve()
     image_dir = args.images.expanduser().resolve()
-
     if not model_path.is_file():
         raise SystemExit(f"Model not found: {model_path}")
-
     if args.warmup < 1 or args.runs < 2:
         raise SystemExit("Use at least 1 warm-up and 2 measured inferences.")
 
@@ -511,17 +442,17 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
     load_started = time.perf_counter()
-    # Open an ONNX graph in ONNX Runtime.
-    # The returned session holds an executable model; creating it is separate from supplying input arrays to session.run().
-    session = ort.InferenceSession(str(model_path), sess_options = options, providers = providers)
+    session = ort.InferenceSession(
+        str(model_path), sess_options=options, providers=providers
+    )
     load_seconds = time.perf_counter() - load_started
     contract = _validate_contract(session)
     providers_used = session.get_providers()
     primary_provider = providers_used[0]
-
     if args.provider == "cuda" and primary_provider != "CUDAExecutionProvider":
-        raise SystemExit(f"CUDA was requested but the active provider is {providers_used}")
-
+        raise SystemExit(
+            f"CUDA was requested but the active provider is {providers_used}"
+        )
     memory_after_load = _memory_snapshot(cuda_enabled)
 
     records, mini_dataset_hash = _load_mini_dataset_manifest(image_dir)
@@ -529,7 +460,6 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     use_clahe = version in CLAHE_VERSIONS
 
     output_shape: list[int] | None = None
-
     for index in range(args.warmup):
         feeds = _mini_dataset_feed(
             records[index % len(records)],
@@ -541,11 +471,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             contract["history_steps"],
             use_clahe,
         )
-        # ONNX Runtime matches input arrays to graph input names in the feed dictionary.
-        # It returns requested outputs as a list of arrays, even for a graph with one output; the list index is not a class ID.
         output = session.run(None, feeds)[0]
         output_shape = list(output.shape)
-
     memory_after_warmup = _memory_snapshot(cuda_enabled)
 
     latencies_ms: list[float] = []
@@ -554,10 +481,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     gpu_sampler = _GpuLoadSampler(cuda_enabled)
     gpu_sampler.start()
     local_pipeline_cpu_started = time.process_time()
-    # Read a high-resolution elapsed-time clock.
-    # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
     measured_started = time.perf_counter()
-
     for index in range(args.runs):
         preprocessing_started = time.perf_counter()
         feeds = _mini_dataset_feed(
@@ -576,7 +500,6 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         output = session.run(None, feeds)[0]
         latencies_ms.append((time.perf_counter() - started) * 1000.0)
         inference_cpu_seconds += time.process_time() - cpu_started
-
     local_pipeline_seconds = time.perf_counter() - measured_started
     local_pipeline_cpu_seconds = time.process_time() - local_pipeline_cpu_started
     gpu_load = gpu_sampler.finish()
@@ -585,11 +508,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
 
     if output_shape is None or list(output.shape) != output_shape:
         raise SystemExit(f"Output shape changed during the run: {list(output.shape)}")
-
-    # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite value can still be outside the valid range, so this does not replace range checks.
     if not np.all(np.isfinite(output)):
         raise SystemExit("Model output contains a non-finite value.")
-
     initializer_stats = _onnx_initializer_stats(model_path)
 
     report: dict[str, Any] = {
@@ -622,11 +542,17 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "input_dtype": "float32",
             "image_shape": [1, 3, contract["height"], contract["width"]],
             "history_shape": (
-                [1, contract["history_steps"]] if contract["history_name"] is not None else None
+                [1, contract["history_steps"]]
+                if contract["history_name"] is not None
+                else None
             ),
             "output_shape": output_shape,
             "batch_size": 1,
-            "preprocessing": ("HSV/CLAHE then normalized BGR" if use_clahe else "normalized BGR"),
+            "preprocessing": (
+                "HSV/CLAHE then normalized BGR"
+                if use_clahe
+                else "normalized BGR"
+            ),
             "onnx_initializers": initializer_stats,
         },
         "mini_test_dataset": {
@@ -642,7 +568,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "session_load_seconds": load_seconds,
             "inference_seconds": inference_seconds,
             "inference_process_cpu_seconds": inference_cpu_seconds,
-            "inference_effective_cpu_cores": inference_cpu_seconds / inference_seconds,
+            "inference_effective_cpu_cores": inference_cpu_seconds
+            / inference_seconds,
             "local_pipeline_seconds": local_pipeline_seconds,
             "local_pipeline_process_cpu_seconds": local_pipeline_cpu_seconds,
             "local_pipeline_effective_cpu_cores": local_pipeline_cpu_seconds
@@ -656,7 +583,9 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "latency_p99_ms": _percentile(latencies_ms, 99.0),
             "latency_min_ms": min(latencies_ms),
             "latency_max_ms": max(latencies_ms),
-            "preprocessing_mean_ms_excluded_from_ips": statistics.fmean(preprocessing_ms),
+            "preprocessing_mean_ms_excluded_from_ips": statistics.fmean(
+                preprocessing_ms
+            ),
         },
         "memory": {
             "before_model_load": memory_before_load,
@@ -701,9 +630,15 @@ def _print_report(report: dict[str, Any]) -> None:
         f"  Mini dataset: {report['mini_test_dataset']['image_count']} real images "
         f"(set {report['mini_test_dataset']['set_sha256']})"
     )
-    print(f"  Runs:         {perf['measured_runs']} (+{perf['warmup_runs']} warm-up)")
+    print(
+        f"  Runs:         {perf['measured_runs']} "
+        f"(+{perf['warmup_runs']} warm-up)"
+    )
     print(f"  IPS:          {perf['ips']:.2f}")
-    print(f"  Local IPS:    {perf['local_image_pipeline_ips']:.2f} including image prep")
+    print(
+        f"  Local IPS:    {perf['local_image_pipeline_ips']:.2f} "
+        "including image prep"
+    )
     print(
         "  Latency:      "
         f"mean {perf['latency_mean_ms']:.2f} ms | "
@@ -716,35 +651,41 @@ def _print_report(report: dict[str, Any]) -> None:
         "cores during model execution"
     )
     gpu_load = perf.get("jetson_gpu_load")
-
     if gpu_load is not None:
         print(
             f"  GPU load:     mean {gpu_load['mean_percent']:.1f}% | "
             f"p95 {gpu_load['p95_percent']:.1f}% | "
             f"max {gpu_load['max_percent']:.1f}%"
         )
-
     print(f"  Model file:   {report['model']['size_mib']:.2f} MiB")
     initializers = report["model"].get("onnx_initializers", {})
-
     if initializers.get("available"):
         print(
             f"  Parameters:   {initializers['element_count']:,} ONNX initializer "
             f"elements ({initializers['storage_mib']:.2f} MiB stored)"
         )
-
-    print(f"  Warm RSS:     {warm['process_rss_mib']:.2f} MiB total process memory")
-    print(f"  RSS increase: {memory['warm_process_rss_delta_mib']:+.2f} MiB from pre-load")
-    print(f"  System delta: {memory['warm_system_used_delta_mib']:+.2f} MiB from pre-load")
+    print(
+        f"  Warm RSS:     {warm['process_rss_mib']:.2f} MiB total process memory"
+    )
+    print(
+        f"  RSS increase: {memory['warm_process_rss_delta_mib']:+.2f} MiB "
+        "from pre-load"
+    )
+    print(
+        f"  System delta: {memory['warm_system_used_delta_mib']:+.2f} MiB "
+        "from pre-load"
+    )
     cuda_delta = memory.get("warm_cuda_visible_used_delta_mib")
-
     if cuda_delta is not None:
-        print(f"  CUDA delta:   {cuda_delta:+.2f} MiB CUDA-visible shared memory from pre-load")
+        print(
+            f"  CUDA delta:   {cuda_delta:+.2f} MiB CUDA-visible shared memory "
+            "from pre-load"
+        )
 
 
 def _load_report(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text(encoding = "utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read benchmark report {path}: {exc}") from exc
 
@@ -752,23 +693,26 @@ def _load_report(path: Path) -> dict[str, Any]:
 def compare_reports(first_path: Path, second_path: Path) -> None:
     first = _load_report(first_path)
     second = _load_report(second_path)
-
     if first.get("benchmark") != second.get("benchmark"):
         raise SystemExit("Reports use different benchmark definitions.")
-
     if first["model"]["sha256"] != second["model"]["sha256"]:
         raise SystemExit("Reports used different model files; comparison rejected.")
-
     if first["model"]["batch_size"] != second["model"]["batch_size"]:
         raise SystemExit("Reports used different batch sizes; comparison rejected.")
-
-    if first["mini_test_dataset"]["set_sha256"] != second["mini_test_dataset"]["set_sha256"]:
-        raise SystemExit("Reports used different sidewalk image sets; comparison rejected.")
+    if (
+        first["mini_test_dataset"]["set_sha256"]
+        != second["mini_test_dataset"]["set_sha256"]
+    ):
+        raise SystemExit(
+            "Reports used different sidewalk image sets; comparison rejected."
+        )
 
     a_perf, b_perf = first["performance"], second["performance"]
     speedup = b_perf["ips"] / a_perf["ips"]
     throughput_gain = 100.0 * (speedup - 1.0)
-    mean_latency_reduction = 100.0 * (1.0 - b_perf["latency_mean_ms"] / a_perf["latency_mean_ms"])
+    mean_latency_reduction = 100.0 * (
+        1.0 - b_perf["latency_mean_ms"] / a_perf["latency_mean_ms"]
+    )
     median_latency_reduction = 100.0 * (
         1.0 - b_perf["latency_median_ms"] / a_perf["latency_median_ms"]
     )
@@ -780,7 +724,6 @@ def compare_reports(first_path: Path, second_path: Path) -> None:
         f"  {'Device':24} {'Provider':24} {'IPS':>9} {'Median ms':>11} "
         f"{'CPU cores':>10} {'RSS delta':>11}"
     )
-
     for report in (first, second):
         perf = report["performance"]
         memory = report["memory"]
@@ -791,7 +734,6 @@ def compare_reports(first_path: Path, second_path: Path) -> None:
             f"{perf.get('inference_effective_cpu_cores', float('nan')):10.2f} "
             f"{memory['warm_process_rss_delta_mib']:11.2f}"
         )
-
     print(f"\n  Second/first IPS speedup: {speedup:.2f}x")
     print(f"  Throughput gain: {throughput_gain:.1f}%")
     print(f"  Mean model-latency reduction: {mean_latency_reduction:.1f}%")
@@ -804,41 +746,44 @@ def compare_reports(first_path: Path, second_path: Path) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description = (
-            "Benchmark SidewalkPilot ONNX models identically on Raspberry Pi 5 and Jetson."
+        description=(
+            "Benchmark SidewalkPilot ONNX models identically on Raspberry Pi 5 "
+            "and Jetson."
         )
     )
-    subparsers = parser.add_subparsers(dest = "command", required = True)
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run = subparsers.add_parser("run", help = "run the local-device benchmark")
-    run.add_argument("--model", type = Path, default = DEFAULT_MODEL)
-    run.add_argument("--images", type = Path, default = DEFAULT_IMAGES)
-    run.add_argument("--provider", choices = ("auto", "cpu", "cuda"), default = "auto")
-    run.add_argument("--label", default = "")
-    run.add_argument("--warmup", type = int, default = 20)
-    run.add_argument("--runs", type = int, default = 200)
-    run.add_argument("--output", type = Path)
+    run = subparsers.add_parser("run", help="run the local-device benchmark")
+    run.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    run.add_argument("--images", type=Path, default=DEFAULT_IMAGES)
+    run.add_argument("--provider", choices=("auto", "cpu", "cuda"), default="auto")
+    run.add_argument("--label", default="")
+    run.add_argument("--warmup", type=int, default=20)
+    run.add_argument("--runs", type=int, default=200)
+    run.add_argument("--output", type=Path)
 
-    compare = subparsers.add_parser("compare", help = "compare two saved JSON reports")
-    compare.add_argument("first", type = Path, help = "baseline report, normally Raspberry Pi 5")
-    compare.add_argument("second", type = Path, help = "comparison report, normally Jetson")
+    compare = subparsers.add_parser("compare", help="compare two saved JSON reports")
+    compare.add_argument(
+        "first", type=Path, help="baseline report, normally Raspberry Pi 5"
+    )
+    compare.add_argument("second", type=Path, help="comparison report, normally Jetson")
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
-
     if args.command == "compare":
         compare_reports(args.first, args.second)
         return
 
     report = run_benchmark(args)
     _print_report(report)
-
     if args.output:
         output = args.output.expanduser().resolve()
-        output.parent.mkdir(parents = True, exist_ok = True)
-        output.write_text(json.dumps(report, indent = 2, sort_keys = True) + "\n", encoding = "utf-8")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         print(f"  JSON report:  {output}")
 
 

@@ -29,78 +29,67 @@ OUTPUT_FIELDS = [
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description = (
+        description=(
             "Open each mini-test image in macOS Preview and record keep, "
             "drop, or corrected-steering decisions."
         )
     )
     parser.add_argument(
         "--dataset-dir",
-        type = Path,
-        default = DEFAULT_DATASET_DIR,
-        help = f"Mini dataset directory (default: {DEFAULT_DATASET_DIR})",
+        type=Path,
+        default=DEFAULT_DATASET_DIR,
+        help=f"Mini dataset directory (default: {DEFAULT_DATASET_DIR})",
     )
     parser.add_argument(
         "--output",
-        type = Path,
-        default = DEFAULT_OUTPUT,
-        help = f"Review CSV path (default: {DEFAULT_OUTPUT})",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        help=f"Review CSV path (default: {DEFAULT_OUTPUT})",
     )
     parser.add_argument(
         "--restart",
-        action = "store_true",
-        help = "Start from the first image and replace any existing review CSV.",
+        action="store_true",
+        help="Start from the first image and replace any existing review CSV.",
     )
     return parser.parse_args()
 
 
 def load_records(dataset_dir: Path) -> list[dict]:
     manifest_path = dataset_dir / "manifest.json"
-
-    # Use the prepared record order when displaying benchmark frames.
     payload = json.loads(manifest_path.read_text())
     records = payload.get("records")
-
     if not isinstance(records, list):
         raise ValueError(f"{manifest_path} does not contain a records list")
 
-    # List every missing manifest photo so an incomplete dataset is visible before review starts.
     missing = [
         str(dataset_dir / record["file"])
         for record in records
         if not (dataset_dir / record["file"]).is_file()
     ]
-
     if missing:
-        raise FileNotFoundError(f"{len(missing)} manifest images are missing; first: {missing[0]}")
-
+        raise FileNotFoundError(
+            f"{len(missing)} manifest images are missing; first: {missing[0]}"
+        )
     return records
 
 
 def load_existing(output: Path) -> list[dict[str, str]]:
-    # Restore prior review decisions so reopening the tool does not turn an already reviewed example back into a fresh one.
     if not output.is_file():
         return []
-
-    with output.open(newline = "") as handle:
+    with output.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
-
     if rows and list(rows[0]) != OUTPUT_FIELDS:
         raise ValueError(f"{output} has an unexpected column layout")
-
     return rows
 
 
 def save_rows(output: Path, rows: list[dict[str, object]]) -> None:
-    # Keep decisions as separate records so revising a review does not modify the camera pixels used for evaluation.
-    output.parent.mkdir(parents = True, exist_ok = True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
-
-    with temporary.open("w", newline = "") as handle:
-        writer = csv.DictWriter(handle, fieldnames = OUTPUT_FIELDS)
+    with temporary.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=OUTPUT_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-
     temporary.replace(output)
 
 
@@ -114,9 +103,9 @@ def frontmost_application_name() -> str:
                 "application process whose frontmost is true"
             ),
         ],
-        check = True,
-        capture_output = True,
-        text = True,
+        check=True,
+        capture_output=True,
+        text=True,
     )
     return result.stdout.strip()
 
@@ -125,18 +114,18 @@ def activate_application(application_name: str) -> None:
     escaped_name = application_name.replace('"', '\\"')
     subprocess.run(
         ["osascript", "-e", f'tell application "{escaped_name}" to activate'],
-        check = False,
-        stdout = subprocess.DEVNULL,
-        stderr = subprocess.DEVNULL,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
 def open_in_preview(image_path: Path, terminal_application: str) -> None:
     subprocess.run(
         ["open", "-a", "Preview", str(image_path)],
-        check = True,
-        stdout = subprocess.DEVNULL,
-        stderr = subprocess.DEVNULL,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     time.sleep(0.15)
     activate_application(terminal_application)
@@ -151,9 +140,9 @@ def close_front_preview_document() -> None:
     )
     subprocess.run(
         ["osascript", "-e", script],
-        check = False,
-        stdout = subprocess.DEVNULL,
-        stderr = subprocess.DEVNULL,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -161,41 +150,36 @@ def copy_to_clipboard(output: Path) -> None:
     if not output.is_file():
         return
     with output.open("rb") as handle:
-        subprocess.run(["pbcopy"], stdin = handle, check = True)
+        subprocess.run(["pbcopy"], stdin=handle, check=True)
 
 
 def prompt_for_decision() -> tuple[str, str] | None:
     while True:
-        raw = input("Enter=keep | d=drop | 0-180=correct steering | q=save and quit: ").strip()
-
+        raw = input(
+            "Enter=keep | d=drop | 0-180=correct steering | q=save and quit: "
+        ).strip()
         if not raw:
             return "keep", ""
-
         if raw.lower() == "d":
             return "drop", ""
-
         if raw.lower() == "q":
             return None
-
         try:
             steering = float(raw)
         except ValueError:
             print("Invalid input. Enter nothing, d, q, or a number from 0 to 180.")
             continue
-
         if not 0.0 <= steering <= 180.0:
             print("Steering must be between 0 and 180.")
             continue
-
         displayed = str(int(steering)) if steering.is_integer() else str(steering)
         return "fix", displayed
 
 
 def main() -> int:
     args = parse_args()
-
     if platform.system() != "Darwin":
-        print("This viewer requires macOS because it uses Preview and pbcopy.", file = sys.stderr)
+        print("This viewer requires macOS because it uses Preview and pbcopy.", file=sys.stderr)
         return 2
 
     dataset_dir = args.dataset_dir.expanduser().resolve()
@@ -203,12 +187,10 @@ def main() -> int:
     records = load_records(dataset_dir)
     rows = [] if args.restart else load_existing(output)
     terminal_application = frontmost_application_name()
-
     if len(rows) > len(records):
         raise ValueError(f"{output} has more rows than the manifest")
 
     start = len(rows)
-
     if start:
         print(f"Resuming at image {start + 1}/{len(records)} from {output}")
 
@@ -227,7 +209,6 @@ def main() -> int:
             )
             decision = prompt_for_decision()
             close_front_preview_document()
-
             if decision is None:
                 break
 
@@ -253,10 +234,8 @@ def main() -> int:
             copy_to_clipboard(output)
 
     print(f"Saved {len(rows)}/{len(records)} decisions to {output}")
-
     if rows:
         print("Copied the complete review CSV to the clipboard.")
-
     return 0
 
 

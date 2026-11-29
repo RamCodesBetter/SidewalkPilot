@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    cat <<'EOF'
+  cat <<'EOF'
 Usage:
   sudo code/test_files/setup/install_usb_dashboard_link.sh rpi
   sudo code/test_files/setup/install_usb_dashboard_link.sh z2w
@@ -15,82 +15,78 @@ Permanent USB dashboard link:
 EOF
 }
 
-# The two ends of the USB link need different addresses.
-# Select the role of the machine running this installer, not the role of its peer.
 ROLE="${1:-}"
-# The /24 suffix specifies a network prefix for interface configuration. A peer address used as a connection target has no /24 suffix.
-# In shell assignments the equals sign must touch the name and value.
 RPI_IP="192.168.10.1/24"
 Z2W_IP="192.168.10.2/24"
 RPI_PEER="192.168.10.1"
 Z2W_PEER="192.168.10.2"
 
 if [[ -z "$ROLE" ]]; then
-    usage
-    exit 1
+  usage
+  exit 1
 fi
 
 if [[ "$ROLE" == "rpi" || "$ROLE" == "z2w" ]] && [[ "${EUID}" -ne 0 ]]; then
-    echo "Run install roles with sudo."
-    usage
-    exit 1
+  echo "Run install roles with sudo."
+  usage
+  exit 1
 fi
 
 run() {
-    echo "+ $*"
-    "$@"
+  echo "+ $*"
+  "$@"
 }
 
 find_boot_file() {
-    local name="$1"
-    if [[ -f "/boot/firmware/${name}" ]]; then
-        printf "/boot/firmware/%s\n" "$name"
-        return 0
-    fi
-    if [[ -f "/boot/${name}" ]]; then
-        printf "/boot/%s\n" "$name"
-        return 0
-    fi
-    return 1
+  local name="$1"
+  if [[ -f "/boot/firmware/${name}" ]]; then
+    printf "/boot/firmware/%s\n" "$name"
+    return 0
+  fi
+  if [[ -f "/boot/${name}" ]]; then
+    printf "/boot/%s\n" "$name"
+    return 0
+  fi
+  return 1
 }
 
 configure_usb0_nmcli() {
-    local role="$1"
-    local address="$2"
-    local connection_name="sidewalkpilot-usb0-${role}"
+  local role="$1"
+  local address="$2"
+  local connection_name="sidewalkpilot-usb0-${role}"
 
-    if ! command -v nmcli >/dev/null 2>&1; then
-        return 1
-    fi
+  if ! command -v nmcli >/dev/null 2>&1; then
+    return 1
+  fi
 
-    run nmcli device set usb0 managed yes || true
+  run nmcli device set usb0 managed yes || true
 
-    if nmcli -t -f NAME connection show | grep -Fxq "$connection_name"; then
-        run nmcli connection modify "$connection_name" \
-            connection.interface-name usb0 \
-            connection.autoconnect yes \
-            connection.autoconnect-priority 100 \
-            ipv4.method manual \
-            ipv4.addresses "$address" \
-            ipv4.never-default yes \
-            ipv6.method disabled
-    else
-        run nmcli connection add type ethernet ifname usb0 con-name "$connection_name" \
-            connection.autoconnect yes \
-            connection.autoconnect-priority 100 \
-            ipv4.method manual \
-            ipv4.addresses "$address" \
-            ipv4.never-default yes \
-            ipv6.method disabled
-    fi
+  if nmcli -t -f NAME connection show | grep -Fxq "$connection_name"; then
+    run nmcli connection modify "$connection_name" \
+      connection.interface-name usb0 \
+      connection.autoconnect yes \
+      connection.autoconnect-priority 100 \
+      ipv4.method manual \
+      ipv4.addresses "$address" \
+      ipv4.never-default yes \
+      ipv6.method disabled
+  else
+    run nmcli connection add type ethernet ifname usb0 con-name "$connection_name" \
+      connection.autoconnect yes \
+      connection.autoconnect-priority 100 \
+      ipv4.method manual \
+      ipv4.addresses "$address" \
+      ipv4.never-default yes \
+      ipv6.method disabled
+  fi
 
-    run nmcli connection up "$connection_name" || true
+  run nmcli connection up "$connection_name" || true
 }
 
 configure_usb0_networkd() {
-    local address="$1"
+  local address="$1"
 
-    cat >/etc/systemd/network/10-sidewalkpilot-usb0.network <<EOF
+  cat >/etc/systemd/network/10-sidewalkpilot-usb0.network <<EOF
 [Match]
 Name=usb0
 
@@ -100,28 +96,28 @@ LinkLocalAddressing=no
 IPv6AcceptRA=no
 EOF
 
-    run systemctl enable systemd-networkd
-    run systemctl restart systemd-networkd || true
+  run systemctl enable systemd-networkd
+  run systemctl restart systemd-networkd || true
 }
 
 configure_usb0_static_ip() {
-    local role="$1"
-    local address="$2"
+  local role="$1"
+  local address="$2"
 
-    if ! configure_usb0_nmcli "$role" "$address"; then
-        configure_usb0_networkd "$address"
-    fi
+  if ! configure_usb0_nmcli "$role" "$address"; then
+    configure_usb0_networkd "$address"
+  fi
 
-    run ip link set usb0 up || true
-    run ip addr replace "$address" dev usb0 || true
+  run ip link set usb0 up || true
+  run ip addr replace "$address" dev usb0 || true
 }
 
 install_usb0_keeper() {
-    local role="$1"
-    local address="$2"
-    local peer="$3"
+  local role="$1"
+  local address="$2"
+  local peer="$3"
 
-    cat >/usr/local/sbin/sidewalkpilot-usb0-keeper <<'EOF'
+  cat >/usr/local/sbin/sidewalkpilot-usb0-keeper <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -198,9 +194,9 @@ while true; do
   sleep 2
 done
 EOF
-    chmod 0755 /usr/local/sbin/sidewalkpilot-usb0-keeper
+  chmod 0755 /usr/local/sbin/sidewalkpilot-usb0-keeper
 
-    cat >/etc/systemd/system/sidewalkpilot-usb0-keeper.service <<EOF
+  cat >/etc/systemd/system/sidewalkpilot-usb0-keeper.service <<EOF
 [Unit]
 Description=SidewalkPilot USB dashboard link keeper (${role})
 After=network-pre.target
@@ -216,28 +212,28 @@ RestartSec=2
 WantedBy=multi-user.target
 EOF
 
-    run systemctl daemon-reload
-    run systemctl enable sidewalkpilot-usb0-keeper.service
-    run systemctl restart sidewalkpilot-usb0-keeper.service || true
+  run systemctl daemon-reload
+  run systemctl enable sidewalkpilot-usb0-keeper.service
+  run systemctl restart sidewalkpilot-usb0-keeper.service || true
 }
 
 configure_z2w_gadget() {
-    local config_txt
-    local cmdline_txt
+  local config_txt
+  local cmdline_txt
 
-    config_txt="$(find_boot_file config.txt)"
-    cmdline_txt="$(find_boot_file cmdline.txt)"
+  config_txt="$(find_boot_file config.txt)"
+  cmdline_txt="$(find_boot_file cmdline.txt)"
 
-    cp -n "$config_txt" "${config_txt}.sidewalkpilot.bak" || true
-    cp -n "$cmdline_txt" "${cmdline_txt}.sidewalkpilot.bak" || true
+  cp -n "$config_txt" "${config_txt}.sidewalkpilot.bak" || true
+  cp -n "$cmdline_txt" "${cmdline_txt}.sidewalkpilot.bak" || true
 
-    if grep -Eq '^[[:space:]]*dtoverlay=dwc2' "$config_txt"; then
-        sed -i 's/^[[:space:]]*dtoverlay=dwc2.*/dtoverlay=dwc2,dr_mode=peripheral/' "$config_txt"
-    else
-        printf '\n# SidewalkPilot Zero 2 W USB Ethernet gadget\ndtoverlay=dwc2,dr_mode=peripheral\n' >>"$config_txt"
-    fi
+  if grep -Eq '^[[:space:]]*dtoverlay=dwc2' "$config_txt"; then
+    sed -i 's/^[[:space:]]*dtoverlay=dwc2.*/dtoverlay=dwc2,dr_mode=peripheral/' "$config_txt"
+  else
+    printf '\n# SidewalkPilot Zero 2 W USB Ethernet gadget\ndtoverlay=dwc2,dr_mode=peripheral\n' >>"$config_txt"
+  fi
 
-    python3 - "$cmdline_txt" <<'PY'
+  python3 - "$cmdline_txt" <<'PY'
 from pathlib import Path
 import sys
 
@@ -265,53 +261,53 @@ if not found:
 path.write_text(" ".join(updated) + "\n", encoding="utf-8")
 PY
 
-    cat >/etc/modprobe.d/sidewalkpilot-g_ether.conf <<'EOF'
+  cat >/etc/modprobe.d/sidewalkpilot-g_ether.conf <<'EOF'
 # Stable MACs keep the Pi 5 and Zero 2 W from treating the USB link as a new
 # network every boot.
 options g_ether host_addr=02:5a:10:00:00:01 dev_addr=02:5a:10:00:00:02
 EOF
 
-    run modprobe dwc2 || true
-    run modprobe g_ether || true
+  run modprobe dwc2 || true
+  run modprobe g_ether || true
 }
 
 verify_link() {
-    local expected="$1"
-    local peer="$2"
-    echo "usb0 address:"
-    ip -br addr show usb0 || true
-    echo
-    echo "usb0 carrier:"
-    cat /sys/class/net/usb0/carrier 2>/dev/null || true
-    echo
-    echo "route to peer:"
-    ip route get "$peer" || true
-    echo
-    echo "ping peer:"
-    ping -c 3 "$peer"
-    echo
-    echo "Expected local address: $expected"
+  local expected="$1"
+  local peer="$2"
+  echo "usb0 address:"
+  ip -br addr show usb0 || true
+  echo
+  echo "usb0 carrier:"
+  cat /sys/class/net/usb0/carrier 2>/dev/null || true
+  echo
+  echo "route to peer:"
+  ip route get "$peer" || true
+  echo
+  echo "ping peer:"
+  ping -c 3 "$peer"
+  echo
+  echo "Expected local address: $expected"
 }
 
 case "$ROLE" in
-rpi)
+  rpi)
     configure_usb0_static_ip rpi "$RPI_IP"
     install_usb0_keeper rpi "$RPI_IP" "$Z2W_PEER"
     echo "RPi side installed. Reboot recommended."
     ;;
-z2w)
+  z2w)
     configure_z2w_gadget
     configure_usb0_static_ip z2w "$Z2W_IP"
     install_usb0_keeper z2w "$Z2W_IP" "$RPI_PEER"
     echo "Z2W side installed. Reboot required for gadget boot config."
     ;;
-verify-rpi)
+  verify-rpi)
     verify_link "$RPI_IP" "$Z2W_PEER"
     ;;
-verify-z2w)
+  verify-z2w)
     verify_link "$Z2W_IP" "$RPI_PEER"
     ;;
-*)
+  *)
     usage
     exit 1
     ;;

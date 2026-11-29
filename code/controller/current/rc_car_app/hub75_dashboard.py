@@ -4,7 +4,7 @@ import socket
 import time
 from typing import Dict, List
 
-from .config import DASHBOARD_PAGE_COUNT  # single source of truth for the page clamp
+from .config import DASHBOARD_PAGE_COUNT   # single source of truth for the page clamp
 
 try:
     import serial
@@ -43,17 +43,12 @@ class Hub75DashboardSender:
     def _ensure_connected(self):
         if self.transport == "serial" and self.serial_handle is not None:
             return True
-
         if self.transport == "udp" and self.socket_handle is not None and self.udp_targets:
             return True
 
-        # This clock is for elapsed intervals: subtract two readings to get seconds.
-        # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
         now = time.monotonic()
-
         if now - self.last_connect_attempt < self.connect_retry_sec:
             return False
-
         self.last_connect_attempt = now
 
         if self.transport == "udp":
@@ -65,52 +60,38 @@ class Hub75DashboardSender:
             try:
                 targets = []
                 seen_targets = set()
-
-                for host in [
-                    part.strip() for part in str(self.udp_host).split(",") if part.strip()
-                ]:
+                for host in [part.strip() for part in str(self.udp_host).split(",") if part.strip()]:
                     try:
                         addrinfo = socket.getaddrinfo(
                             host,
                             self.udp_port,
-                            family = socket.AF_INET,
-                            type = socket.SOCK_DGRAM,
+                            family=socket.AF_INET,
+                            type=socket.SOCK_DGRAM,
                         )
                     except Exception as exc:
-                        print(
-                            f"Hub75 dashboard telemetry UDP target unavailable {host}:{self.udp_port}: {exc}"
-                        )
+                        print(f"Hub75 dashboard telemetry UDP target unavailable {host}:{self.udp_port}: {exc}")
                         continue
-
                     target = addrinfo[0][4]
-
                     if target in seen_targets:
                         continue
-
                     seen_targets.add(target)
                     targets.append((host, target))
-
                 if not targets:
                     self.socket_handle = None
                     self.udp_targets = []
                     return False
-
                 self.socket_handle = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 self.udp_targets = targets
                 return True
             except Exception as exc:
-                print(
-                    f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}"
-                )
+                print(f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}")
                 self.socket_handle = None
                 self.udp_targets = []
                 return False
 
         if self.transport != "serial":
             if not self.import_error_reported:
-                print(
-                    f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'."
-                )
+                print(f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'.")
                 self.import_error_reported = True
             return False
 
@@ -121,11 +102,7 @@ class Hub75DashboardSender:
             return False
 
         try:
-            # Open a serial-port connection.
-            # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
-            self.serial_handle = serial.Serial(
-                self.serial_port, self.baud_rate, timeout = 0, write_timeout = 0
-            )
+            self.serial_handle = serial.Serial(self.serial_port, self.baud_rate, timeout=0, write_timeout=0)
             print(f"Hub75 dashboard telemetry connected on {self.serial_port} @ {self.baud_rate}.")
             return True
         except Exception as exc:
@@ -185,10 +162,8 @@ class Hub75DashboardSender:
         run_number: int = 0,
     ):
         now = time.monotonic()
-
         if now - self.last_send_time < self.send_interval_sec:
             return False
-
         if not self._ensure_connected():
             return False
 
@@ -228,12 +203,8 @@ class Hub75DashboardSender:
             "camera_fps": round(max(0.0, float(camera_fps)), 2),
             "system_status": str(system_status)[:4],
             "nav_status": nav_status or {},
-            "steering_trim_delta_deg": round(
-                max(-180.0, min(180.0, float(steering_trim_delta_deg))), 2
-            ),
-            "steering_trim_total_deg": round(
-                max(0.0, min(180.0, float(steering_trim_total_deg))), 2
-            ),
+            "steering_trim_delta_deg": round(max(-180.0, min(180.0, float(steering_trim_delta_deg))), 2),
+            "steering_trim_total_deg": round(max(0.0, min(180.0, float(steering_trim_total_deg))), 2),
             "steering_center_offset": round(max(-1.0, min(1.0, float(steering_center_offset))), 4),
             "tune_selected_row": max(0, min(4, int(tune_selected_row))),
             "yaw_kp": round(max(0.0, float(yaw_kp)), 3),
@@ -249,21 +220,15 @@ class Hub75DashboardSender:
             "autonomy_avg_uptime_s": round(max(0.0, float(autonomy_avg_uptime_s)), 1),
             "timestamp": time.time(),
         }
-
         if self.pending_notifications:
             payload["dashboard_notification"] = self.pending_notifications[0]
-
         sent = self._write_payload(payload, now)
         notification_sent = sent and "dashboard_notification" in payload
-
         if notification_sent:
             self.pending_notifications.pop(0)
-
         return sent
 
     def send_shutdown(self):
-        # A final dashboard message can be lost in transport.
-        # Repeating shutdown is different from repeating an ordinary live telemetry sample.
         if not self._ensure_connected():
             return
         for _ in range(5):
@@ -277,10 +242,8 @@ class Hub75DashboardSender:
 
     def queue_notification(self, cells: List[str], duration_sec: float = 2.0):
         normalized_cells = [str(cell)[:2] for cell in cells[:8]]
-
         if len(normalized_cells) < 8:
             normalized_cells.extend([""] * (8 - len(normalized_cells)))
-
         self.pending_notifications.append(
             {
                 "cells": normalized_cells,
@@ -289,38 +252,29 @@ class Hub75DashboardSender:
         )
 
     def _write_payload(self, payload, send_time_monotonic: float) -> bool:
-        # Serialize a dashboard snapshot for transport. A failed write concerns the display link, not the validity of the original sensor measurements.
         try:
-            # Pack telemetry without formatting whitespace for transport.
-            payload_json = json.dumps(payload, separators = (",", ":"), sort_keys = True)
+            payload_json = json.dumps(payload, separators=(",", ":"), sort_keys=True)
             encoded = (payload_json + "\n").encode("utf-8")
-
             if self.transport == "udp":
                 if self.socket_handle is None or not self.udp_targets:
                     return False
-
                 sent_any = False
                 last_error = None
-
                 for _, target in self.udp_targets:
                     try:
                         self.socket_handle.sendto(encoded, target)
                         sent_any = True
                     except OSError as exc:
                         last_error = exc
-
                 if not sent_any:
                     if send_time_monotonic - self.last_udp_send_error_time >= 2.0:
-                        print(
-                            f"Hub75 dashboard telemetry UDP send failed for all targets: {last_error}"
-                        )
+                        print(f"Hub75 dashboard telemetry UDP send failed for all targets: {last_error}")
                         self.last_udp_send_error_time = send_time_monotonic
                     return False
             else:
                 if self.serial_handle is None:
                     return False
                 self.serial_handle.write(encoded)
-
             self.last_send_time = send_time_monotonic
             self.last_payload_json = payload_json
             return True
@@ -341,7 +295,6 @@ class Hub75DashboardSender:
                 self.socket_handle.close()
             except Exception:
                 pass
-
             self.socket_handle = None
             self.udp_targets = []
             self.last_udp_target_log = ""

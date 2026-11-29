@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Resolve paths against the script itself so running setup from another directory does not change which verification scripts it finds.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 print_section() {
-    printf '\n== %s ==\n' "$1"
+  printf '\n== %s ==\n' "$1"
 }
 
-# Inside this shell function "$@" expands to one word per original argument and preserves embedded spaces.
-# Executing that expansion runs the command itself; printing it with printf is only the diagnostic preview.
 run_cmd() {
-    printf '\n$ %s\n' "$*"
-    "$@"
+  printf '\n$ %s\n' "$*"
+  "$@"
 }
 
 prompt_continue() {
-    printf '\nPress Enter to continue...'
-    read -r _
+  printf '\nPress Enter to continue...'
+  read -r _
 }
 
 print_section "RC Car Setup And Verification"
@@ -28,12 +25,12 @@ print_section "1. System Package Install"
 printf 'This will update apt metadata and install the common packages used by the RC car stack.\n'
 run_cmd sudo apt update
 run_cmd sudo apt install -y \
-    git curl wget vim tmux htop \
-    python3 python3-pip python3-venv \
-    python3-gpiozero python3-serial python3-psutil python3-pygame \
-    python3-opencv python3-numpy \
-    v4l-utils usbutils bluetooth bluez bluez-tools \
-    joystick evtest ffmpeg
+  git curl wget vim tmux htop \
+  python3 python3-pip python3-venv \
+  python3-gpiozero python3-serial python3-psutil python3-pygame \
+  python3-opencv python3-numpy \
+  v4l-utils usbutils bluetooth bluez bluez-tools \
+  joystick evtest ffmpeg
 
 print_section "2. Python Package Verification"
 run_cmd python3 - <<'PY'

@@ -22,30 +22,28 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 BLUE = "1F4E78"
 LIGHT_BLUE = "D9EAF7"
 WHITE = "FFFFFF"
-THIN_GRAY = Side(style = "thin", color = "B7B7B7")
+THIN_GRAY = Side(style="thin", color="B7B7B7")
 
 
 def load_json(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text(encoding = "utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read {path}: {exc}") from exc
 
 
 def version_key(version: str) -> tuple[int, int, str]:
-    # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
-
     if match is None:
         raise ValueError(f"Invalid model version: {version}")
-
     return int(match.group(1)), int(match.group(2)), match.group(3)
 
 
 def reports_by_version(suite: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    # Join measurements by model version before comparing machines.
-    # Files need not list experiments in the same order.
-    return {str(report["model"]["version"]): report for report in suite.get("models", [])}
+    return {
+        str(report["model"]["version"]): report
+        for report in suite.get("models", [])
+    }
 
 
 def percent_gain(baseline: float, comparison: float) -> float:
@@ -53,8 +51,6 @@ def percent_gain(baseline: float, comparison: float) -> float:
 
 
 def percent_reduction(baseline: float, comparison: float) -> float:
-    # For latency, a smaller measurement is better.
-    # The sign convention is opposite to a throughput gain.
     return (baseline - comparison) / baseline * 100.0
 
 
@@ -64,20 +60,22 @@ def geometric_mean(values: list[float]) -> float:
 
 def style_header(row: tuple[Any, ...]) -> None:
     for cell in row:
-        cell.fill = PatternFill("solid", fgColor = BLUE)
-        cell.font = Font(color = WHITE, bold = True)
-        cell.alignment = Alignment(horizontal = "center", vertical = "center", wrap_text = True)
-        cell.border = Border(bottom = THIN_GRAY)
+        cell.fill = PatternFill("solid", fgColor=BLUE)
+        cell.font = Font(color=WHITE, bold=True)
+        cell.alignment = Alignment(
+            horizontal="center", vertical="center", wrap_text=True
+        )
+        cell.border = Border(bottom=THIN_GRAY)
 
 
 def add_table(sheet: Any, name: str) -> None:
-    table = Table(displayName = name, ref = sheet.dimensions)
+    table = Table(displayName=name, ref=sheet.dimensions)
     table.tableStyleInfo = TableStyleInfo(
-        name = "TableStyleMedium2",
-        showFirstColumn = False,
-        showLastColumn = False,
-        showRowStripes = True,
-        showColumnStripes = False,
+        name="TableStyleMedium2",
+        showFirstColumn=False,
+        showLastColumn=False,
+        showRowStripes=True,
+        showColumnStripes=False,
     )
     sheet.add_table(table)
 
@@ -91,7 +89,6 @@ def fit_columns(sheet: Any, maximum: int = 22) -> None:
 
 def flatten_json(value: Any, prefix: str = "") -> list[tuple[str, Any, str]]:
     rows: list[tuple[str, Any, str]] = []
-
     if isinstance(value, dict):
         for key, child in value.items():
             path = f"{prefix}.{key}" if prefix else str(key)
@@ -102,7 +99,6 @@ def flatten_json(value: Any, prefix: str = "") -> list[tuple[str, Any, str]]:
     else:
         cell_value = "<null>" if value is None else value
         rows.append((prefix, cell_value, type(value).__name__))
-
     return rows
 
 
@@ -114,20 +110,17 @@ def add_raw_json_sheet(
 ) -> None:
     sheet = workbook.create_sheet(title)
     sheet.append(["JSON path", "Value", "Type"])
-
     for row in flatten_json(payload):
         sheet.append(row)
-
     style_header(sheet[1])
     add_table(sheet, table_name)
     sheet.freeze_panes = "B2"
     sheet.column_dimensions["A"].width = 64
     sheet.column_dimensions["B"].width = 72
     sheet.column_dimensions["C"].width = 14
-
-    for row in sheet.iter_rows(min_row = 2):
-        row[0].alignment = Alignment(vertical = "top")
-        row[1].alignment = Alignment(wrap_text = True, vertical = "top")
+    for row in sheet.iter_rows(min_row=2):
+        row[0].alignment = Alignment(vertical="top")
+        row[1].alignment = Alignment(wrap_text=True, vertical="top")
 
 
 def validate_suites(
@@ -135,29 +128,27 @@ def validate_suites(
 ) -> tuple[list[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     baseline_reports = reports_by_version(baseline)
     comparison_reports = reports_by_version(comparison)
-
     if set(baseline_reports) != set(comparison_reports):
         raise SystemExit("The two suites do not contain the same model versions")
-
-    versions = sorted(baseline_reports, key = version_key)
-
+    versions = sorted(baseline_reports, key=version_key)
     if len(versions) != 52:
         raise SystemExit(f"Expected 52 matching models, found {len(versions)}")
-
     for version in versions:
         left = baseline_reports[version]
         right = comparison_reports[version]
-
         if left["model"]["sha256"] != right["model"]["sha256"]:
             raise SystemExit(f"Model hash mismatch for v{version}")
-
-        if left["mini_test_dataset"]["set_sha256"] != right["mini_test_dataset"]["set_sha256"]:
+        if (
+            left["mini_test_dataset"]["set_sha256"]
+            != right["mini_test_dataset"]["set_sha256"]
+        ):
             raise SystemExit(f"Mini test dataset hash mismatch for v{version}")
-
     return versions, baseline_reports, comparison_reports
 
 
-def model_row(version: str, baseline: dict[str, Any], comparison: dict[str, Any]) -> list[Any]:
+def model_row(
+    version: str, baseline: dict[str, Any], comparison: dict[str, Any]
+) -> list[Any]:
     bp = baseline["performance"]
     cp = comparison["performance"]
     bm = baseline["memory"]
@@ -299,42 +290,43 @@ FAMILY_HEADERS = [
 
 
 def add_number_formats(sheet: Any) -> None:
-    percent_headers = {header for header in MODEL_HEADERS if header.endswith("%")}
+    percent_headers = {
+        header for header in MODEL_HEADERS if header.endswith("%")
+    }
     speed_headers = {"Speedup x", "Pipeline speedup x"}
-
     for cell in sheet[1]:
         if cell.value in percent_headers:
             for value in sheet.iter_cols(
-                min_col = cell.column,
-                max_col = cell.column,
-                min_row = 2,
-                max_row = sheet.max_row,
+                min_col=cell.column,
+                max_col=cell.column,
+                min_row=2,
+                max_row=sheet.max_row,
             ):
                 for item in value:
                     item.number_format = '0.0"%"'
         elif cell.value in speed_headers:
             for value in sheet.iter_cols(
-                min_col = cell.column,
-                max_col = cell.column,
-                min_row = 2,
-                max_row = sheet.max_row,
+                min_col=cell.column,
+                max_col=cell.column,
+                min_row=2,
+                max_row=sheet.max_row,
             ):
                 for item in value:
                     item.number_format = '0.000"x"'
 
 
-def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path) -> None:
+def build_workbook(
+    baseline_path: Path, comparison_path: Path, output_path: Path
+) -> None:
     baseline = load_json(baseline_path)
     comparison = load_json(comparison_path)
-    versions, baseline_reports, comparison_reports = validate_suites(baseline, comparison)
-
-    # Pair both device reports by model version so each spreadsheet row compares the same model.
+    versions, baseline_reports, comparison_reports = validate_suites(
+        baseline, comparison
+    )
     rows = [
         model_row(version, baseline_reports[version], comparison_reports[version])
         for version in versions
     ]
-
-    # Aggregate at both series and family level; individual model rows alone cannot show those totals.
     families = [
         family_summary(rows, family)
         for family in (
@@ -353,8 +345,8 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     summary.title = "Summary"
     summary.sheet_view.showGridLines = False
     summary["A1"] = "SidewalkPilot Device Inference Comparison"
-    summary["A1"].font = Font(size = 18, bold = True, color = WHITE)
-    summary["A1"].fill = PatternFill("solid", fgColor = BLUE)
+    summary["A1"].font = Font(size=18, bold=True, color=WHITE)
+    summary["A1"].fill = PatternFill("solid", fgColor=BLUE)
     summary.merge_cells("A1:H1")
     summary["A3"] = "Baseline"
     summary["B3"] = baseline["label"]
@@ -363,7 +355,9 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     summary["A5"] = "Models"
     summary["B5"] = len(rows)
     summary["A6"] = "Images per model"
-    summary["B6"] = baseline_reports[versions[0]]["mini_test_dataset"]["image_count"]
+    summary["B6"] = baseline_reports[versions[0]]["mini_test_dataset"][
+        "image_count"
+    ]
     summary["A7"] = "Warmup / measured runs"
     summary["B7"] = (
         f"{baseline_reports[versions[0]]['performance']['warmup_runs']} / "
@@ -383,21 +377,18 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     summary["D7"] = "Series 3/4 mean CPU-core reduction"
     summary["E7"] = families[5][11]
     summary["E4"].number_format = '0.000"x"'
-
     for cell in ("E5", "E6", "E7"):
         summary[cell].number_format = '0.0"%"'
-
-    for row in summary.iter_rows(min_row = 3, max_row = 9, min_col = 1, max_col = 5):
+    for row in summary.iter_rows(min_row=3, max_row=9, min_col=1, max_col=5):
         for cell in row:
-            cell.border = Border(bottom = THIN_GRAY)
-
+            cell.border = Border(bottom=THIN_GRAY)
     summary["A12"] = (
         "Measured scope: batch-one FP32 ONNX execution on the same 180 real "
         "sidewalk images. These are not camera-to-servo end-to-end timings."
     )
     summary.merge_cells("A12:H13")
-    summary["A12"].alignment = Alignment(wrap_text = True, vertical = "top")
-    summary["A12"].fill = PatternFill("solid", fgColor = LIGHT_BLUE)
+    summary["A12"].alignment = Alignment(wrap_text=True, vertical="top")
+    summary["A12"].fill = PatternFill("solid", fgColor=LIGHT_BLUE)
     summary.column_dimensions["A"].width = 28
     summary.column_dimensions["B"].width = 26
     summary.column_dimensions["C"].width = 3
@@ -407,8 +398,8 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     presentation = workbook.create_sheet("Presentation Numbers")
     presentation.sheet_view.showGridLines = False
     presentation["A1"] = "Presentation-Ready Jetson Results"
-    presentation["A1"].font = Font(size = 18, bold = True, color = WHITE)
-    presentation["A1"].fill = PatternFill("solid", fgColor = BLUE)
+    presentation["A1"].font = Font(size=18, bold=True, color=WHITE)
+    presentation["A1"].fill = PatternFill("solid", fgColor=BLUE)
     presentation.merge_cells("A1:H1")
     headline_values = (
         ("A3", "2.345x", "Series 3/4 geometric throughput speedup"),
@@ -416,22 +407,20 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         ("E3", "88.5%", "Mean effective CPU-core reduction"),
         ("G3", "1.787x", "Mean local image-pipeline speedup"),
     )
-
     for value_cell, value, label in headline_values:
         column = presentation[value_cell].column
         presentation[value_cell] = value
-        presentation[value_cell].font = Font(size = 24, bold = True, color = BLUE)
-        presentation.cell(row = 4, column = column, value = label)
-        presentation.cell(row = 4, column = column).alignment = Alignment(
-            wrap_text = True, vertical = "top"
+        presentation[value_cell].font = Font(size=24, bold=True, color=BLUE)
+        presentation.cell(row=4, column=column, value=label)
+        presentation.cell(row=4, column=column).alignment = Alignment(
+            wrap_text=True, vertical="top"
         )
         presentation.merge_cells(
-            start_row = 4,
-            start_column = column,
-            end_row = 5,
-            end_column = column + 1,
+            start_row=4,
+            start_column=column,
+            end_row=5,
+            end_column=column + 1,
         )
-
     presentation["A7"] = "Recommended measured statement"
     presentation["B7"] = (
         "Across the 22 current Series 3/4 models in this run, Jetson Orin Nano "
@@ -439,14 +428,14 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         "model-execution latency by 57.3% compared with Raspberry Pi 5."
     )
     presentation.merge_cells("B7:H8")
-    presentation["B7"].alignment = Alignment(wrap_text = True, vertical = "top")
+    presentation["B7"].alignment = Alignment(wrap_text=True, vertical="top")
     presentation["A10"] = "Honest small-model result"
     presentation["B10"] = (
         "Series 1/2 favored Raspberry Pi 5: their 672,877-parameter network was "
         "too small to amortize CUDA dispatch, synchronization, and clock-ramp costs."
     )
     presentation.merge_cells("B10:H11")
-    presentation["B10"].alignment = Alignment(wrap_text = True, vertical = "top")
+    presentation["B10"].alignment = Alignment(wrap_text=True, vertical="top")
     presentation["A13"] = "Current model examples"
     presentation.append([])
     presentation.append(
@@ -462,18 +451,16 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         ]
     )
     current_versions = ("3.4", "3.4b", "4.0f", "4.1a", "4.1g")
-
     for version in current_versions:
         row = next(item for item in rows if item[0] == f"v{version}")
-        presentation.append([row[0], row[3], row[4], row[5], row[6], row[7], row[8], row[9]])
-
+        presentation.append(
+            [row[0], row[3], row[4], row[5], row[6], row[7], row[8], row[9]]
+        )
     style_header(presentation[15])
-
-    for row in presentation.iter_rows(min_row = 16, max_row = 20):
+    for row in presentation.iter_rows(min_row=16, max_row=20):
         row[3].number_format = '0.000"x"'
         row[4].number_format = '0.0"%"'
         row[7].number_format = '0.0"%"'
-
     presentation["A23"] = "Publication caution"
     presentation["B23"] = (
         "Repeat the suite across multiple passes with temperature, clock, and "
@@ -481,62 +468,52 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         "public bound."
     )
     presentation.merge_cells("B23:H24")
-    presentation["B23"].alignment = Alignment(wrap_text = True, vertical = "top")
-    presentation["B23"].fill = PatternFill("solid", fgColor = LIGHT_BLUE)
+    presentation["B23"].alignment = Alignment(wrap_text=True, vertical="top")
+    presentation["B23"].fill = PatternFill("solid", fgColor=LIGHT_BLUE)
     presentation.column_dimensions["A"].width = 26
-
     for column in range(2, 9):
         presentation.column_dimensions[get_column_letter(column)].width = 18
 
     models_sheet = workbook.create_sheet("All Models")
     models_sheet.append(MODEL_HEADERS)
-
     for row in rows:
         models_sheet.append(row)
-
     style_header(models_sheet[1])
     add_table(models_sheet, "AllModelComparisons")
     models_sheet.freeze_panes = "D2"
     models_sheet.auto_filter.ref = models_sheet.dimensions
     models_sheet.row_dimensions[1].height = 44
     add_number_formats(models_sheet)
-
     for column in (7, 10, 13, 16, 19, 23, 28, 31):
         letter = get_column_letter(column)
         models_sheet.conditional_formatting.add(
             f"{letter}2:{letter}{models_sheet.max_row}",
             ColorScaleRule(
-                start_type = "min",
-                start_color = "F8696B",
-                mid_type = "num",
-                mid_value = 0,
-                mid_color = "FFEB84",
-                end_type = "max",
-                end_color = "63BE7B",
+                start_type="min",
+                start_color="F8696B",
+                mid_type="num",
+                mid_value=0,
+                mid_color="FFEB84",
+                end_type="max",
+                end_color="63BE7B",
             ),
         )
-
-    fit_columns(models_sheet, maximum = 20)
+    fit_columns(models_sheet, maximum=20)
     models_sheet.column_dimensions["AK"].width = 16
 
     family_sheet = workbook.create_sheet("Family Summary")
     family_sheet.append(FAMILY_HEADERS)
-
     for family in families:
         family_sheet.append(family)
-
     style_header(family_sheet[1])
     add_table(family_sheet, "FamilyComparisons")
     family_sheet.freeze_panes = "C2"
-
-    for row in family_sheet.iter_rows(min_row = 2):
+    for row in family_sheet.iter_rows(min_row=2):
         row[4].number_format = '0.000"x"'
         row[9].number_format = '0.000"x"'
-
         for index in (5, 8, 10, 11, 15):
             row[index].number_format = '0.0"%"'
-
-    fit_columns(family_sheet, maximum = 24)
+    fit_columns(family_sheet, maximum=24)
 
     memory_sheet = workbook.create_sheet("Memory Details")
     memory_headers = [
@@ -557,7 +534,6 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         "Jetson system-used delta MiB",
     ]
     memory_sheet.append(memory_headers)
-
     for version in versions:
         bm = baseline_reports[version]["memory"]
         cm = comparison_reports[version]["memory"]
@@ -580,11 +556,10 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
                 cm["warm_system_used_delta_mib"],
             ]
         )
-
     style_header(memory_sheet[1])
     add_table(memory_sheet, "MemoryMeasurements")
     memory_sheet.freeze_panes = "B2"
-    fit_columns(memory_sheet, maximum = 24)
+    fit_columns(memory_sheet, maximum=24)
 
     charts = workbook.create_sheet("Charts")
     charts.sheet_view.showGridLines = False
@@ -595,10 +570,12 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     throughput_chart.height = 10
     throughput_chart.width = 24
     throughput_chart.add_data(
-        Reference(models_sheet, min_col = 4, max_col = 5, min_row = 1, max_row = 53),
-        titles_from_data = True,
+        Reference(models_sheet, min_col=4, max_col=5, min_row=1, max_row=53),
+        titles_from_data=True,
     )
-    throughput_chart.set_categories(Reference(models_sheet, min_col = 1, min_row = 2, max_row = 53))
+    throughput_chart.set_categories(
+        Reference(models_sheet, min_col=1, min_row=2, max_row=53)
+    )
     charts.add_chart(throughput_chart, "A1")
 
     latency_chart = LineChart()
@@ -608,10 +585,12 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     latency_chart.height = 10
     latency_chart.width = 24
     latency_chart.add_data(
-        Reference(models_sheet, min_col = 8, max_col = 9, min_row = 1, max_row = 53),
-        titles_from_data = True,
+        Reference(models_sheet, min_col=8, max_col=9, min_row=1, max_row=53),
+        titles_from_data=True,
     )
-    latency_chart.set_categories(Reference(models_sheet, min_col = 1, min_row = 2, max_row = 53))
+    latency_chart.set_categories(
+        Reference(models_sheet, min_col=1, min_row=2, max_row=53)
+    )
     charts.add_chart(latency_chart, "A21")
 
     family_chart = BarChart()
@@ -620,10 +599,12 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     family_chart.height = 9
     family_chart.width = 16
     family_chart.add_data(
-        Reference(family_sheet, min_col = 5, min_row = 1, max_row = 8),
-        titles_from_data = True,
+        Reference(family_sheet, min_col=5, min_row=1, max_row=8),
+        titles_from_data=True,
     )
-    family_chart.set_categories(Reference(family_sheet, min_col = 1, min_row = 2, max_row = 8))
+    family_chart.set_categories(
+        Reference(family_sheet, min_col=1, min_row=2, max_row=8)
+    )
     charts.add_chart(family_chart, "Y1")
 
     definitions = workbook.create_sheet("Definitions")
@@ -670,18 +651,14 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
             "PCA9685 timing, and physical steering-servo response.",
         ),
     ]
-
     for row in definitions_rows:
         definitions.append(row)
-
     style_header(definitions[1])
     add_table(definitions, "MetricDefinitions")
     definitions.column_dimensions["A"].width = 26
     definitions.column_dimensions["B"].width = 110
-
-    for row in definitions.iter_rows(min_row = 2):
-        row[1].alignment = Alignment(wrap_text = True, vertical = "top")
-
+    for row in definitions.iter_rows(min_row=2):
+        row[1].alignment = Alignment(wrap_text=True, vertical="top")
     definitions.freeze_panes = "A2"
 
     metadata = workbook.create_sheet("Test Metadata")
@@ -749,49 +726,53 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
         ),
         ("Model count", baseline["model_count"], comparison["model_count"]),
     ]
-
     for row in metadata_rows:
         metadata.append(row)
-
     style_header(metadata[1])
     add_table(metadata, "TestMetadata")
     metadata.freeze_panes = "B2"
     metadata.column_dimensions["A"].width = 25
     metadata.column_dimensions["B"].width = 62
     metadata.column_dimensions["C"].width = 62
-
-    for row in metadata.iter_rows(min_row = 2):
+    for row in metadata.iter_rows(min_row=2):
         for cell in row:
-            cell.alignment = Alignment(wrap_text = True, vertical = "top")
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
 
     derived_payload = {
         "benchmark": "SidewalkPilot-device-comparison-workbook-v1",
         "baseline": baseline["label"],
         "comparison": comparison["label"],
-        "family_summaries": [dict(zip(FAMILY_HEADERS, family, strict = True)) for family in families],
-        "models": [dict(zip(MODEL_HEADERS, row, strict = True)) for row in rows],
+        "family_summaries": [
+            dict(zip(FAMILY_HEADERS, family, strict=True)) for family in families
+        ],
+        "models": [
+            dict(zip(MODEL_HEADERS, row, strict=True)) for row in rows
+        ],
     }
     add_raw_json_sheet(workbook, "Raw Pi JSON", baseline, "RawPiJson")
-    add_raw_json_sheet(workbook, "Raw Jetson JSON", comparison, "RawJetsonJson")
-    add_raw_json_sheet(workbook, "Raw Derived JSON", derived_payload, "RawDerivedJson")
+    add_raw_json_sheet(
+        workbook, "Raw Jetson JSON", comparison, "RawJetsonJson"
+    )
+    add_raw_json_sheet(
+        workbook, "Raw Derived JSON", derived_payload, "RawDerivedJson"
+    )
 
     for sheet in workbook.worksheets:
         sheet.sheet_properties.pageSetUpPr.fitToPage = True
         sheet.page_setup.fitToWidth = 1
         sheet.page_setup.fitToHeight = 0
-
     workbook.properties.title = "SidewalkPilot Raspberry Pi 5 vs Jetson Orin Nano"
     workbook.properties.subject = "FP32 ONNX device benchmark comparison"
     workbook.properties.creator = "SidewalkPilot"
-    output_path.parent.mkdir(parents = True, exist_ok = True)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(output_path)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description = __doc__)
-    parser.add_argument("baseline", type = Path)
-    parser.add_argument("comparison", type = Path)
-    parser.add_argument("--output", type = Path, required = True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("comparison", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     build_workbook(
         args.baseline.expanduser().resolve(),

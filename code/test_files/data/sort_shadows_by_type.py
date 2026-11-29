@@ -17,7 +17,6 @@ Output: printed counts + a self-contained, cloud-styled HTML gallery (samples pe
     python3 code/test_files/data/sort_shadows_by_type.py --dataset /home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1
     python3 code/test_files/data/sort_shadows_by_type.py --samples 30 --out /home/rsabavat/D0707_shadows.html
 """
-
 import argparse
 import base64
 import sys
@@ -67,30 +66,23 @@ ACCENTS = {
 
 def class_prototypes(model, proc, device):
     """One L2-normalized prototype embedding per bucket = mean of its prompt embeddings."""
-    # Use text descriptions as comparison vectors.
-    # The categories describe illumination, not pixel-level boundaries of the shadows.
     labels = list(BUCKETS.keys())
     flat, spans = [], []
-
     for lab in labels:
         s = len(flat)
         flat.extend(BUCKETS[lab])
         spans.append((s, len(flat)))
-
-    txt = text_embeds(model, proc, flat, device)  # [P,512], already normalized
-    protos = np.zeros((len(labels), txt.shape[1]), dtype = np.float32)
-
+    txt = text_embeds(model, proc, flat, device)                 # [P,512], already normalized
+    protos = np.zeros((len(labels), txt.shape[1]), dtype=np.float32)
     for i, (a, b) in enumerate(spans):
-        v = txt[a:b].mean(axis = 0)
+        v = txt[a:b].mean(axis=0)
         protos[i] = v / (np.linalg.norm(v) + 1e-8)
-
     return labels, protos
 
 
 def cloud_html(dataset_dir, labels, names, assign, sims, counts, samples):
     total = len(names)
     cards = []
-
     for ci, lab in enumerate(labels):
         idx = np.where(assign == ci)[0]
         # most representative first (highest cosine to this bucket)
@@ -102,7 +94,7 @@ def cloud_html(dataset_dir, labels, names, assign, sims, counts, samples):
         pct = 100.0 * counts[ci] / max(1, total)
         cards.append(f"""
         <section class="cloud">
-          <div class="cloud-head" style="--accent:{ACCENTS.get(lab, "#88a")}">
+          <div class="cloud-head" style="--accent:{ACCENTS.get(lab,'#88a')}">
             <span class="dot"></span><h2>{lab}</h2>
             <span class="count">{counts[ci]:,}</span><span class="pct">{pct:.1f}%</span>
           </div>
@@ -143,72 +135,61 @@ def cloud_html(dataset_dir, labels, names, assign, sims, counts, samples):
       <div class="sub">{dataset_dir.name} &middot; {total:,} images &middot; zero-shot CLIP cosine (top-1) &middot;
         samples sorted by best match</div>
     </header>
-    {"".join(cards)}
+    {''.join(cards)}
   </div>
 </body></html>"""
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--dataset",
-        type = Path,
-        default = Path("/home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1"),
-    )
-    ap.add_argument("--out", type = Path, default = Path("/home/rsabavat/D0707_shadows.html"))
-    ap.add_argument("--samples", type = int, default = 30, help = "thumbnails shown per bucket")
-    ap.add_argument("--batch-size", type = int, default = 256)
-    ap.add_argument("--limit", type = int, default = 0)
-    ap.add_argument("--no-cache", action = "store_true")
-    ap.add_argument("--device", default = "cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--dataset", type=Path,
+                    default=Path("/home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1"))
+    ap.add_argument("--out", type=Path, default=Path("/home/rsabavat/D0707_shadows.html"))
+    ap.add_argument("--samples", type=int, default=30, help="thumbnails shown per bucket")
+    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
     device = torch.device(args.device)
 
     names = sorted(p.name for p in args.dataset.iterdir() if p.suffix.lower() in IMAGE_EXTS)
-
     if args.limit:
         names = names[: args.limit]
-
     if not names:
         raise SystemExit(f"no images under {args.dataset}")
-
-    print(f"[shadow] {len(names)} images in {args.dataset.name}", flush = True)
+    print(f"[shadow] {len(names)} images in {args.dataset.name}", flush=True)
 
     model, proc = load_clip(device)
     cache = _HERE / f"shadow_embeds_{args.dataset.name}.npz"
-
     if cache.is_file() and not args.no_cache:
-        z = np.load(cache, allow_pickle = True)
+        z = np.load(cache, allow_pickle=True)
         if len(z["names"]) == len(names) and list(z["names"]) == names:
-            print(f"[shadow] loaded cached embeddings {z['embs'].shape}", flush = True)
+            print(f"[shadow] loaded cached embeddings {z['embs'].shape}", flush=True)
             embs = z["embs"]
         else:
             embs = None
     else:
         embs = None
-
     if embs is None:
         embs, keep = embed_images(model, args.dataset, names, device, args.batch_size)
         names = [names[i] for i in range(len(names)) if keep[i]]
         embs = embs[keep]
-        np.savez(cache, embs = embs, names = np.array(names))
-        print(f"[shadow] cached -> {cache.name}", flush = True)
+        np.savez(cache, embs=embs, names=np.array(names))
+        print(f"[shadow] cached -> {cache.name}", flush=True)
 
     labels, protos = class_prototypes(model, proc, device)
-    sims = embs @ protos.T  # cosine [N,C]
-    assign = sims.argmax(axis = 1)
-    # Treat each nonnegative integer in assign as a bin index.
-    # The output at index k counts occurrences of k, so a connected-component ID grid can be reduced to component areas without one loop per region.
-    counts = np.bincount(assign, minlength = len(labels))
+    sims = embs @ protos.T                                       # cosine [N,C]
+    assign = sims.argmax(axis=1)
+    counts = np.bincount(assign, minlength=len(labels))
 
     print("\n=== SHADOW-TYPE COUNTS (" + args.dataset.name + f", {len(names):,} imgs) ===")
-
     for ci, lab in enumerate(labels):
-        print(f"  {lab:26s} {counts[ci]:6,d}  ({100.0 * counts[ci] / max(1, len(names)):5.1f}%)")
+        print(f"  {lab:26s} {counts[ci]:6,d}  ({100.0*counts[ci]/max(1,len(names)):5.1f}%)")
 
     html = cloud_html(args.dataset, labels, list(names), assign, sims, counts, args.samples)
     args.out.write_text(html)
-    print(f"\n[shadow] wrote {args.out} ({args.out.stat().st_size / 1e6:.1f} MB)", flush = True)
+    print(f"\n[shadow] wrote {args.out} ({args.out.stat().st_size/1e6:.1f} MB)", flush=True)
 
 
 if __name__ == "__main__":

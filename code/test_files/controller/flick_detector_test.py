@@ -36,8 +36,8 @@ except ImportError as exc:
 
 # ── runtime-matching constants ──────────────────────────────────────────────
 STEERING_AXIS = 0
-DEADZONE = 0.1  # |axis| <= 0.1 counts as center (same as runtime)
-FULL_DEFLECT = 0.9  # |axis| >= 0.9 counts as "full left" to start a flick
+DEADZONE = 0.1            # |axis| <= 0.1 counts as center (same as runtime)
+FULL_DEFLECT = 0.9       # |axis| >= 0.9 counts as "full left" to start a flick
 ACTUATION_RANGE_DEG = 180.0
 QUIT_BUTTON = 15
 
@@ -45,24 +45,14 @@ _GRN, _YEL, _CYN, _DIM, _RST = "\033[92m", "\033[93m", "\033[96m", "\033[2m", "\
 
 
 def parse_args():
-    p = argparse.ArgumentParser(
-        description = __doc__, formatter_class = argparse.RawDescriptionHelpFormatter
-    )
-    p.add_argument("--flicks", type = int, default = 5, help = "how many flicks to measure (default 5)")
-    p.add_argument(
-        "--axis",
-        type = int,
-        default = STEERING_AXIS,
-        help = f"joystick axis index (default {STEERING_AXIS})",
-    )
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--flicks", type=int, default=5, help="how many flicks to measure (default 5)")
+    p.add_argument("--axis", type=int, default=STEERING_AXIS, help=f"joystick axis index (default {STEERING_AXIS})")
     return p.parse_args()
 
 
 def read_axis(joy, axis):
-    # Use the same joystick axis on successive reads. A flick is a change over time, not just a large axis value.
     pygame.event.pump()
-    # axis is a joystick axis index, not an angle. get_axis samples its current position and float returns a Python number.
-    # Detecting a flick requires comparing readings over time; this one sample cannot measure velocity.
     return float(joy.get_axis(axis))
 
 
@@ -74,11 +64,9 @@ def main():
     args = parse_args()
     pygame.init()
     pygame.joystick.init()
-
     if pygame.joystick.get_count() == 0:
         print("No joystick detected. Connect the Xbox controller and retry.")
         raise SystemExit(1)
-
     joy = pygame.joystick.Joystick(0)
     joy.init()
 
@@ -87,47 +75,38 @@ def main():
     print("For each one: hold the stick FULL LEFT, wait for 'FLICK NOW', then")
     print("snap it back to center as you normally release.\n")
 
-    peak_vels = []  # axis-units / second, peak instantaneous return speed
-    avg_vels = []  # axis-units / second, averaged over the whole return
+    peak_vels = []   # axis-units / second, peak instantaneous return speed
+    avg_vels = []    # axis-units / second, averaged over the whole return
 
     try:
         for i in range(1, args.flicks + 1):
             # 1) wait until the stick is held full left
-            print(f"Flick {i}/{args.flicks}: hold FULL LEFT ...", end = "", flush = True)
-
+            print(f"Flick {i}/{args.flicks}: hold FULL LEFT ...", end="", flush=True)
             while read_axis(joy, args.axis) > -FULL_DEFLECT:
                 if quit_pressed(joy):
                     raise KeyboardInterrupt
                 time.sleep(0.005)
-
             print(f"  {_CYN}>>> FLICK NOW! <<<{_RST}")
 
             # 2) measure the spring-back from full-left until it reaches center
             samples = []
             t0 = time.time()
             prev_t, prev_v, peak = None, None, 0.0
-
             while True:
                 v = read_axis(joy, args.axis)
                 t = time.time()
                 samples.append((t, v))
-
                 if prev_t is not None:
                     dt = t - prev_t
                     if dt > 0:
                         peak = max(peak, abs(v - prev_v) / dt)
-
                 prev_t, prev_v = t, v
-
-                if abs(v) <= DEADZONE:  # reached center
+                if abs(v) <= DEADZONE:        # reached center
                     break
-
-                if t - t0 > 3.0:  # safety timeout
+                if t - t0 > 3.0:              # safety timeout
                     break
-
                 if quit_pressed(joy):
                     raise KeyboardInterrupt
-
                 time.sleep(0.002)
 
             t_first, v_first = samples[0]
@@ -136,11 +115,9 @@ def main():
             avg = abs(v_first - v_last) / span
             peak_vels.append(peak)
             avg_vels.append(avg)
-            print(
-                f"   → returned in {span * 1000:4.0f} ms   "
-                f"avg {_YEL}{avg:5.1f}/s{_RST}   peak {_YEL}{peak:5.1f}/s{_RST}\n"
-            )
-            time.sleep(0.4)  # small gap before the next one
+            print(f"   → returned in {span * 1000:4.0f} ms   "
+                  f"avg {_YEL}{avg:5.1f}/s{_RST}   peak {_YEL}{peak:5.1f}/s{_RST}\n")
+            time.sleep(0.4)                   # small gap before the next one
     except KeyboardInterrupt:
         print("\n(stopped early)")
 
@@ -157,8 +134,8 @@ def main():
     print(f"avg return speed    : {mean_avg:.1f}/s")
     print(f"avg peak speed      : {mean_peak:.1f}/s")
     print(f"slowest flick peak  : {slowest_peak:.1f}/s")
-    # Threshold: comfortably below the slowest real flick, well above deliberate steering.
-    # Half the slowest flick peak is a safe separator.
+    # Threshold: comfortably below the slowest real flick, well above deliberate
+    # steering. Half the slowest flick peak is a safe separator.
     recommend = max(1.0, round(slowest_peak * 0.5, 1))
     print(f"\n{_GRN}Recommended flick threshold for the runtime: ~{recommend}/s{_RST}")
     print("(real releases were faster than this; deliberate steering is slower)")

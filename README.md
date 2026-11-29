@@ -43,11 +43,6 @@ I am developing Series 3 and Series 4 in parallel on the same 81,237-image Serie
 
 The six v4.0 ONNX models are supported by the live Jetson Orin Nano runtime and have been field-tested. The six v4.1 ONNX models retain the same three runtime contracts and are runtime-supported, but still require end-to-end hardware checks and supervised physical testing. v3.4 remains the field-selected default. All model links are on the [Hugging Face publishing page](docs/site/publishing/huggingface.md).
 
-## Segmentation
-
-Series 5 predicts **sidewalk or background at each pixel**, not a steering angle.
-Its offline trainers and mask viewers are separate from the live steering runtime.
-
 ## System Architecture
 
 The three computers have separate responsibilities:
@@ -110,14 +105,9 @@ Training runs on an NVIDIA RTX 6000 Ada Generation GPU. The Series 3/4 trainers 
 | `code/controller/current/` | Jetson Orin Nano inference server, Raspberry Pi 5 controller, and Zero 2 W dashboard runtime |
 | `code/ai_models_datasets/series_1_and_2/` | Series 1/2 trainer and local dataset metadata |
 | `code/ai_models_datasets/series_3_and_4/` | Series 3 trainer, six Series 4 training wrappers, and shared training code |
-| [Series 5](code/ai_models_datasets/series_5/) | Lettered training entry points and the shared segmentation trainer; `tools/data/` selects and splits photos, `tools/perception/` generates and screens masks, and `tools/outputs/` builds viewers and exports checkpoints |
 | `code/ai_models/` | Local/Hugging Face PTH and ONNX models; binaries are ignored by Git |
-| [Test and bench inventory](docs/site/code-reference/test-files.md) | Offline regression tests, hardware bench commands, calibration, dataset fixtures, and model evaluation |
-| `code/gui/` | Operator-facing interfaces, separate from the on-car control loop |
-| `code/controller/copied/` | Archived controller snapshot, not the current runtime |
-| `code/rpi-rgb-led-matrix/` | Third-party LED matrix driver, not first-party controller code |
+| `code/test_files/` | Model evaluation, hardware tests, and calibration tools |
 | `docs/site/` | MkDocs documentation source |
-| `site/` | Generated website; edit the corresponding source under `docs/site/` |
 | `docs/steering_model_report.pdf` | Generated 52-checkpoint evaluation report |
 
 ## License
