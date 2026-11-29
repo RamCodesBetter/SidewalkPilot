@@ -39,8 +39,8 @@
   const notice = (text) => {
     $("message").textContent = text;
   };
-  // This arrow function builds a key from the current frame's ID and the model side. The colon
-  // separates the two components so reviewing A cannot overwrite B's decision for the same photo.
+  // This arrow function builds a key from the current frame's ID and the model side.
+  // The colon separates the two components so reviewing A cannot overwrite B's decision for the same photo.
   const reviewKey = (side) => frame().id + ":" + side;
   const record = (f, side) =>
     side === "reference" ? f.comparison_reference || f.reference : f.predictions[side];
@@ -116,8 +116,7 @@
     if (offset !== size) throw Error("Incomplete mask.");
     return result;
   }
-  // Treat imported reviews as external data. A verdict belongs to a specific frame and model,
-  // not whatever happens to be visible now.
+  // Treat imported reviews as external data. A verdict belongs to a specific frame and model, not whatever happens to be visible now.
   function checkedReviews(incoming) {
     if (!incoming || typeof incoming !== "object" || Array.isArray(incoming))
       throw Error("Invalid reviews.");
@@ -166,8 +165,7 @@
       }
     );
   }
-  // Persist ratings separately from precomputed predictions so revisiting a frame does not
-  // rerun a model or change its scores.
+  // Persist ratings separately from precomputed predictions so revisiting a frame does not rerun a model or change its scores.
   function persist() {
     try {
       localStorage.setItem(
@@ -211,8 +209,7 @@
     updateReview();
     persist();
   }
-  // Store the decision under the selected model side; the same frame can need correction for
-  // one prediction and not the other.
+  // Store the decision under the selected model side; the same frame can need correction for one prediction and not the other.
   function rate(decision, level) {
     if (!ready) return;
     const row = { ...currentReview(), decision };

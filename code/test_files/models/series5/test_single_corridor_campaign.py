@@ -20,14 +20,13 @@ class SingleCorridorTests(unittest.TestCase):
         best, reason = instance([self.mask, self.mask], [0.69, 0.88], 0.65)
         self.assertIsNone(reason)
         self.assertEqual(best[0], 0.88)
-        # Require the computed entries to match the expected array exactly. For discrete class
-        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
-        # here.
+        # Require the computed entries to match the expected array exactly.
+        # For discrete class IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance here.
         np.testing.assert_array_equal(best[1], self.mask)
 
     def test_competing_anchored_corridors_defer(self):
-        # Two plausible near-camera regions need not describe the same path. This case should be
-        # deferred rather than resolved by proposal order.
+        # Two plausible near-camera regions need not describe the same path.
+        # This case should be deferred rather than resolved by proposal order.
         other = self.mask.copy()
         other[:, 25:50] = False
         self.assertEqual(

@@ -23,8 +23,8 @@ from pseudo_training_targets import prepare_target
 
 def anchored(mask):
     """Require exactly one region meeting a near-camera anchor; never union detached islands."""
-    # The candidate must represent the path in front of the camera. The largest disconnected
-    # patch alone could instead be pavement across the street.
+    # The candidate must represent the path in front of the camera.
+    # The largest disconnected patch alone could instead be pavement across the street.
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype("uint8"), connectivity = 8)
     h, w = mask.shape
     ids, counts = np.unique(
@@ -51,8 +51,8 @@ def timestamp(row):
 
 
 def read_mask(path):
-    # Decode str(path) into an array. With default color loading OpenCV gives BGR channel order,
-    # not PIL's RGB; an unreadable path can return None rather than a valid empty image.
+    # Decode str(path) into an array.
+    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     a = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
 
     if a is None or a.ndim != 2:
@@ -62,8 +62,7 @@ def read_mask(path):
 
 
 def iou(a, b):
-    # Count overlapping foreground pixels relative to the union, not all image pixels. A large
-    # shared background cannot inflate this agreement.
+    # Count overlapping foreground pixels relative to the union, not all image pixels. A large shared background cannot inflate this agreement.
     return np.count_nonzero(a & b) / max(1, np.count_nonzero(a | b))
 
 
@@ -133,8 +132,8 @@ def run(args):
             fg = labels == 1
             region = anchored(fg)
 
-            # Require equal shapes and corresponding values. This is an exact array comparison,
-            # not a tolerance-based floating-point comparison or a visual similarity score.
+            # Require equal shapes and corresponding values.
+            # This is an exact array comparison, not a tolerance-based floating-point comparison or a visual similarity score.
             if region is not None and np.array_equal(region, fg) and (labels == 0).mean() >= 0.03:
                 write(row, labels, "candidates")
                 row.update(status = "candidate", method = "two_prompt_consensus", area = float(fg.mean()))
@@ -181,9 +180,9 @@ def run(args):
             items.sort(key = lambda v: v[:2])
 
         def small_gray(row):
-            # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
-            # whereas image.shape starts with (height, width). Swapping them changes which
-            # geometry the model sees.
+            # Resample pixels onto a new grid.
+            # OpenCV's explicit size tuple is (width, height), whereas image.shape starts with (height, width).
+            # Swapping them changes which geometry the model sees.
             return cv2.resize(
                 cv2.imread(str(source / row["image"]), cv2.IMREAD_GRAYSCALE),
                 (320, 180),
@@ -195,8 +194,8 @@ def run(args):
                 return row
 
             items = anchors[row["recording_run"]]
-            # Find the first index where the search value could be inserted without breaking
-            # sorted order. It may point at a neighbor or the end rather than an exact match.
+            # Find the first index where the search value could be inserted without breaking sorted order.
+            # It may point at a neighbor or the end rather than an exact match.
             j = bisect_left(items, (row["time"], ""))
 
             if j == 0 or j == len(items):
@@ -242,9 +241,8 @@ def run(args):
             if region is None or not np.array_equal(region, fg):
                 return row
 
-            # Allocate a new array of the requested shape with every element set to the fill
-            # value. Subsequent indexed writes replace selected entries; unselected entries retain
-            # that initial meaning.
+            # Allocate a new array of the requested shape with every element set to the fill value.
+            # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
             labels = np.full(draft.shape, 255, "uint8")
             labels[~(draft | support[0] | support[1])] = 0
             labels[fg] = 1

@@ -53,8 +53,8 @@ def run(history, output, batch_size):
     known, counts = set(), Counter()
 
     def register(entry, root):
-        # A row must have one outcome across the screening ledger. Keep distinct frame identity
-        # separate from the number of attempts.
+        # A row must have one outcome across the screening ledger.
+        # Keep distinct frame identity separate from the number of attempts.
         fid, status = entry["id"], entry["status"]
 
         if fid not in frames or fid in known or status not in ("candidate", "deferred"):
@@ -83,8 +83,8 @@ def run(history, output, batch_size):
             identity = identity,
         )
         write_json(output / "progress.json", summary)
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         print(json.dumps(summary), flush = True)
 
     for path in sorted((previous / "loops").glob("*.json")):
@@ -112,9 +112,8 @@ def run(history, output, batch_size):
             register(entry, output)
 
     pending = sorted(frames.keys() - known)
-    # Construct a separate pseudorandom generator initialized from 20261123. Repeating its seed
-    # and input order reproduces its choices without having to reset the process-wide random
-    # stream.
+    # Construct a separate pseudorandom generator initialized from 20261123.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     random.Random(20261123).shuffle(pending)
     write_json(
         output / "sources.json",

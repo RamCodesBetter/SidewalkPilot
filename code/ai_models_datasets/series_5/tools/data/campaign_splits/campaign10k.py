@@ -12,11 +12,10 @@ from freeze_ce_partitions import digest, phash, read
 
 
 def allocate(groups, forced, seed):
-    # Allocate whole groups, not independent frames. A quota is useful only if it does not split
-    # related views across training and evaluation.
+    # Allocate whole groups, not independent frames. A quota is useful only if it does not split related views across training and evaluation.
     pool = sorted(set(groups) - forced)
-    # Construct a separate pseudorandom generator initialized from seed. Repeating its seed and
-    # input order reproduces its choices without having to reset the process-wide random stream.
+    # Construct a separate pseudorandom generator initialized from seed.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(seed)
 
     for _ in range(64):
@@ -25,8 +24,7 @@ def allocate(groups, forced, seed):
         available = pool.copy()
 
         for part in ("validation", "test"):
-            # This is a subset-sum search: each reachable frame count remembers the previous
-            # count and the group that added the difference.
+            # This is a subset-sum search: each reachable frame count remembers the previous count and the group that added the difference.
             paths = {0: None}
 
             for g in available:
@@ -45,8 +43,7 @@ def allocate(groups, forced, seed):
             selected = set()
             s = 1000
 
-            # Follow the stored predecessors backward to recover actual group IDs. A count of
-            # 1,000 alone cannot tell the packager which photos to copy.
+            # Follow the stored predecessors backward to recover actual group IDs. A count of 1,000 alone cannot tell the packager which photos to copy.
             while s:
                 s, g = paths[s]
                 selected.add(g)
@@ -86,8 +83,8 @@ def build(root, out):
 
     out.parent.mkdir(parents = True, exist_ok = True)
 
-    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
-    # up at exit, so a result meant to survive must be moved or copied out first.
+    # Create an isolated directory for the lifetime of the context.
+    # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(dir = out.parent) as tmp:
         stage = Path(tmp) / "dataset"
 
@@ -166,8 +163,8 @@ def build(root, out):
             campaign_sha256 = digest(root / "manifest.json"),
             review_package = read(root / "review30/manifest.json")["package_id"],
         )
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         (stage / "manifest.json").write_text(json.dumps(m, indent = 2) + "\n")
         sp = dict(
             partitions = ids,

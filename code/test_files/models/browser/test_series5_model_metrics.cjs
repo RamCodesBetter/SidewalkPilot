@@ -6,8 +6,7 @@ const {
 
 const p = [1, 1, 0, 0, 1, 0],
   r = [1, 0, 1, 0, 255, 255];
-// The first four known pixels cover all four confusion outcomes; the last two must not affect
-// any of the reported metrics.
+// The first four known pixels cover all four confusion outcomes; the last two must not affect any of the reported metrics.
 const binary = score(p, r, "binary-reference");
 assert.equal(binary.precision, 0.5);
 assert.equal(binary.recall, 0.5);
@@ -22,9 +21,9 @@ assert.deepEqual(
   binary,
   "Ignored predictions cannot affect metrics",
 );
-// The reference contains only known positives and 255s. Recall can be checked on those positives,
-// but there are no certified negative pixels for counting false positives. An unavailable
-// precision is not the number zero.
+// The reference contains only known positives and 255s.
+// Recall can be checked on those positives, but there are no certified negative pixels for counting false positives.
+// An unavailable precision is not the number zero.
 const partial = score(p, [1, 255, 1, 255, 255, 255], "sidewalk-positive-only");
 assert.equal(partial.precision, null);
 assert.equal(partial.f1, null);

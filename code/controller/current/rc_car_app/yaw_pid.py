@@ -51,9 +51,8 @@ class ImuReader:
         self._bias = 0.0  # residual gyro zero-offset, learned while stopped
         self._ok = False
         self._last_rx = 0.0
-        # Create a lock shared by cooperating threads. Code holding the same lock can update
-        # related fields as one logical operation; the lock does not protect accesses that bypass
-        # it.
+        # Create a lock shared by cooperating threads.
+        # Code holding the same lock can update related fields as one logical operation; the lock does not protect accesses that bypass it.
         self.lock = threading.Lock()
         self.running = False
         self.thread = None
@@ -78,9 +77,8 @@ class ImuReader:
 
     def _run(self):
         try:
-            # Open a serial-port connection. The device identifies the endpoint and the baud rate
-            # sets the bit rate; a successful open does not prove that incoming bytes are
-            # complete, valid sensor packets.
+            # Open a serial-port connection.
+            # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
             ser = serial.Serial(self.port, self.baud, timeout = 0.2)
         except Exception as exc:
             print(f"IMU disabled: failed to open {self.port}: {exc}")
@@ -139,8 +137,7 @@ class ImuReader:
         so slowly pull the bias toward the current reading. Cancels the residual
         gyro zero-offset (e.g. the -2.2 dps the firmware bias-cal left behind) WITHOUT
         a deadband, so small real turn rates still come through while driving."""
-        # A stationary interval provides a reference for sensor drift; do not interpret resting
-        # gyro bias as actual turning.
+        # A stationary interval provides a reference for sensor drift; do not interpret resting gyro bias as actual turning.
         with self.lock:
             self._bias = 0.98 * self._bias + 0.02 * self._yaw
 
@@ -255,9 +252,7 @@ class YawController:
 
         # Remember which way we last steered (wheel seating) for the hysteresis F.
         # Persists across the straight hold + brief stops; only a real turn changes it.
-        # A side must DWELL past side_dwell_sec before it counts, so a flick / spring-back
-        # that briefly overshoots center to the far side can't flip _last_side (which
-        # would apply the wrong F and read 109<->119 backwards on release).
+        # A side must DWELL past side_dwell_sec before it counts, so a flick / spring-back that briefly overshoots center to the far side can't flip _last_side (which would apply the wrong F and read 109<->119 backwards on release).
         if commanded_deg > self.center + self.straight_band:
             side = 1  # right
         elif commanded_deg < self.center - self.straight_band:
@@ -285,16 +280,13 @@ class YawController:
                 return commanded_deg
 
             target_yaw = 0.0
-            # right keeps the curvature root (~109); left bumps up to the higher
-            # left-approach center (~119) to cancel the hysteresis.
+            # right keeps the curvature root (~109); left bumps up to the higher left-approach center (~119) to cancel the hysteresis.
             ff_servo = self.lff if self._last_side < 0 else self.rff
         else:  # "full" -- shift the stick into the calibrated frame, read target off curvature(x)
             ff_servo = _clamp(commanded_deg + (self.ff_center - self.center), 0.0, self.range)
             target_yaw = self._curvature(ff_servo) * speed_mps  # deg/s the car should rotate
 
-        # Below the engage speed: PRE-POSITION the wheels at F (so there's no left
-        # lurch on launch) but DON'T run the PID -- yaw is meaningless near-standstill,
-        # and the integral must not wind while stopped.
+        # Below the engage speed: PRE-POSITION the wheels at F (so there's no left lurch on launch) but DON'T run the PID -- yaw is meaningless near-standstill, and the integral must not wind while stopped.
         if speed_mps < self.min_speed:
             self.reset()
             self.last_target_yaw = target_yaw
@@ -304,8 +296,7 @@ class YawController:
             target_yaw - measured_yaw_dps
         )  # + = yawing left of target -> raise servo (steer right)
 
-        # (B) anti-windup: cap the integral so ki*integral alone can't exceed the
-        # correction clamp -- no unbounded windup, behaviour stays repeatable.
+        # (B) anti-windup: cap the integral so ki*integral alone can't exceed the correction clamp -- no unbounded windup, behaviour stays repeatable.
         self._integral = self._integral + error * dt
 
         if self.ki > 0.0:
@@ -319,8 +310,7 @@ class YawController:
 
         self._prev_error = error
 
-        # (A) speed-normalize: servo->yaw gain grows with speed, so scale the
-        # correction by ref_speed/speed (clamped) -> one gain holds across speeds.
+        # (A) speed-normalize: servo->yaw gain grows with speed, so scale the correction by ref_speed/speed (clamped) -> one gain holds across speeds.
         speed_norm = _clamp(
             self.ref_speed / max(speed_mps, self._speed_norm_floor),
             self._speed_norm_min,

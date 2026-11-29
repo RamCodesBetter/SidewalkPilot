@@ -46,8 +46,7 @@ except Exception:
 
 
 def pulses_to_mps(pulses, seconds):
-    # Convert wheel counts over elapsed time into distance per second before relating motion to
-    # the yaw signal.
+    # Convert wheel counts over elapsed time into distance per second before relating motion to the yaw signal.
     if seconds <= 0:
         return 0.0
     return ((pulses / seconds) / C.PULSES_PER_REVOLUTION) * C.WHEEL_CIRCUMFERENCE_CM / 100.0
@@ -55,8 +54,8 @@ def pulses_to_mps(pulses, seconds):
 
 def fit_zero(points):
     """Least-squares line through (angle, curvature); return angle where curvature=0."""
-    # Fit measured curvature against servo angle. The angle where that line crosses zero
-    # estimates straight travel, which need not be the mechanical midpoint.
+    # Fit measured curvature against servo angle.
+    # The angle where that line crosses zero estimates straight travel, which need not be the mechanical midpoint.
     n = len(points)
 
     if n < 2:
@@ -99,8 +98,8 @@ def _abort_requested():
     if pygame is None:
         return False
 
-    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
-    # they are different from asking a joystick for its current axis position.
+    # Remove pending input events from Pygame's queue.
+    # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.JOYBUTTONDOWN:
             return True

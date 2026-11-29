@@ -27,9 +27,9 @@ def geometry(fg):
     # A proposal score describes confidence, not whether the region is the near-camera path.
     # Geometry is evaluated separately.
     h, w = fg.shape
-    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
-    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
-    # semantic classes like sidewalk.
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics and centroids.
+    # Index 0 represents background.
+    # Component IDs describe connected shapes, not semantic classes like sidewalk.
     _, lab, stats, _ = cv2.connectedComponentsWithStats(fg.astype("uint8"), connectivity = 8)
     ids, hits = np.unique(lab[int(0.9 * h) :, int(0.35 * w) : int(0.65 * w)], return_counts = True)
     anchors = [i for i, n in zip(ids, hits) if i and n > 0.003 * h * w]
@@ -53,8 +53,7 @@ def replay(detector, photo, stem, out):
         img = rgb.copy()
         img[mask] = 0.55 * img[mask] + 0.45 * np.array([0, 210, 150])
         name = f"{stem}-{suffix}.jpg"
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(img).save(out / name, quality = 92)
         return name
 
@@ -64,8 +63,8 @@ def replay(detector, photo, stem, out):
 
     def scoring_head(_module, _args, output):
         # Last decoder layer, before presence is folded into the detection logit.
-        # Keep the candidate and presence signals separate for diagnosis. An empty final result
-        # does not tell us which signal suppressed a proposal.
+        # Keep the candidate and presence signals separate for diagnosis.
+        # An empty final result does not tell us which signal suppressed a proposal.
         captured["logits"] = output[-1, 0, :, 0].detach().clone()
 
     def capture_components(raw, joint):
@@ -90,8 +89,7 @@ def replay(detector, photo, stem, out):
         return outputs
 
     def instance(masks, scores, threshold):
-        # Preserve individual proposal identities: merging them at this point would hide which
-        # candidates competed for the anchored sidewalk.
+        # Preserve individual proposal identities: merging them at this point would hide which candidates competed for the anchored sidewalk.
         idx = len(prompts)
         info = dict(prompt = campaign.PROMPTS[idx], threshold = threshold, candidates = [])
         prompts.append(info)
@@ -137,6 +135,8 @@ def replay(detector, photo, stem, out):
         if eligible:
             _, best, region = eligible[0]
             info["selected"] = best + 1 if picked is not None else None
+
+            # Report competing proposals with one-based viewer numbers and their overlap with the leading region.
             info["conflicts"] = [
                 [best + 1, n + 1, overlap]
                 for _, n, r in eligible[1:]
@@ -225,8 +225,8 @@ def run(history, out):
     detector = campaign.Detector()
     frames = []
 
-    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
-    # up at exit, so a result meant to survive must be moved or copied out first.
+    # Create an isolated directory for the lifetime of the context.
+    # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(dir = out.parent) as tmp:
         root = Path(tmp) / "viewer"
         root.mkdir()
@@ -262,8 +262,8 @@ def run(history, out):
             frames = frames,
         )
         campaign.write_json(root / "diagnostics.json", manifest)
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         (root / "data.js").write_text("const frames=" + json.dumps(frames) + ";")
         shutil.copyfile(
             campaign.workspace.source_path("deferred-diagnostics.html"), root / "index.html"

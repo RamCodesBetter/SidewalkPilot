@@ -27,8 +27,8 @@ def graph_bounds(nodes):
 
 def haversine(a, b):
     radius_m = 6371000
-    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
-    # degrees becomes pi/2; the physical angle has not changed.
+    # Convert an angle from degrees to radians before using trigonometric functions.
+    # Ninety degrees becomes pi/2; the physical angle has not changed.
     lat1, lon1 = math.radians(a[1]), math.radians(a[0])
     lat2, lon2 = math.radians(b[1]), math.radians(b[0])
     dlat = lat2 - lat1
@@ -38,8 +38,8 @@ def haversine(a, b):
 
 
 def project(lon, lat, bounds):
-    # Translate geographic coordinates to positions on the printable map. These page coordinates
-    # are for drawing, not for measuring walking distance.
+    # Translate geographic coordinates to positions on the printable map.
+    # These page coordinates are for drawing, not for measuring walking distance.
     min_lon, min_lat, max_lon, max_lat = bounds
     graph_w = max_lon - min_lon
     graph_h = max_lat - min_lat
@@ -118,8 +118,7 @@ def house_labels(nodes):
 
 
 def scale_bar(bounds):
-    # Base the printed scale on map distance. A line's length in page coordinates is not
-    # intrinsically a distance in meters.
+    # Base the printed scale on map distance. A line's length in page coordinates is not intrinsically a distance in meters.
     min_lon, min_lat, max_lon, max_lat = bounds
     mid_lat = (min_lat + max_lat) / 2
     graph_width_m = haversine((min_lon, mid_lat), (max_lon, mid_lat))

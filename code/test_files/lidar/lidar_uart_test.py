@@ -12,8 +12,7 @@ except Exception:
 
 
 def parse_args():
-    # Match the serial settings to the sensor before interpreting a zero packet count as
-    # hardware failure.
+    # Match the serial settings to the sensor before interpreting a zero packet count as hardware failure.
     parser = argparse.ArgumentParser(description = "Direct SidewalkPilot GPIO UART LiDAR test")
     parser.add_argument("--port", default = "/dev/ttyAMA2")
     parser.add_argument("--baud", type = int, default = 230400)
@@ -24,8 +23,8 @@ def parse_args():
 
 
 def count_lidar_packets(buffer: bytes) -> int:
-    # Count recognizable sensor packets, not just received bytes. Noise or the wrong baud rate
-    # can still produce serial traffic.
+    # Count recognizable sensor packets, not just received bytes.
+    # Noise or the wrong baud rate can still produce serial traffic.
     packets = 0
     index = 0
 
@@ -64,9 +63,8 @@ def main() -> int:
 
     try:
         with serial.Serial(args.port, args.baud, timeout = 0.1) as ser:
-            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-            # origin is unspecified, so do not interpret a reading as a date or compare it to a
-            # wall-clock timestamp.
+            # This clock is for elapsed intervals: subtract two readings to get seconds.
+            # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
             start = time.monotonic()
             next_report = start + 1.0
             total_bytes = 0

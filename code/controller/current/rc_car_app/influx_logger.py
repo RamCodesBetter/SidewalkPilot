@@ -27,8 +27,7 @@ def _esc_tag(s):  # tag keys/values: escape , space =
 
 
 def _fmt_field(key, val):
-    # InfluxDB fields carry types in their wire format. A quoted numeric string would not behave
-    # like a numeric field in queries.
+    # InfluxDB fields carry types in their wire format. A quoted numeric string would not behave like a numeric field in queries.
     if isinstance(val, bool):
         return f"{key}={'true' if val else 'false'}"
 
@@ -47,8 +46,8 @@ class InfluxLogger:
         self.base_tags = {"run_id": self.run_id, **(base_tags or {})}
         self.enabled = False
         self._q = queue.Queue(maxsize = maxq)
-        # An Event is a thread-safe flag. One thread can set it while another waits or checks
-        # is_set(); unlike a data queue, it does not count how many times it was set.
+        # An Event is a thread-safe flag.
+        # One thread can set it while another waits or checks is_set(); unlike a data queue, it does not count how many times it was set.
         self._stop = threading.Event()
         self._batch = batch
         self._flush_sec = flush_sec
@@ -87,8 +86,8 @@ class InfluxLogger:
     def log(self, fields, tags = None, ts_ms = None):
         """Enqueue one point. Non-blocking: silently drops if the queue is full."""
 
-        # The control loop enqueues telemetry instead of waiting for a network write. If logging
-        # falls behind, losing a sample is preferable to delaying control.
+        # The control loop enqueues telemetry instead of waiting for a network write.
+        # If logging falls behind, losing a sample is preferable to delaying control.
         if not self.enabled or not fields:
             return
 

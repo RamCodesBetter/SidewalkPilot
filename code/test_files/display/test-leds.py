@@ -3,8 +3,8 @@ import time
 
 # Set up GPIO
 # GPIO is the Raspberry Pi pin API; BCM selects the Broadcom numbering scheme for every pin below.
-# GPIO.setup configures direction, while GPIO.output later sets a level. Selecting the numbering
-# mode alone does not turn on any LEDs.
+# GPIO.setup configures direction, while GPIO.output later sets a level.
+# Selecting the numbering mode alone does not turn on any LEDs.
 GPIO.setmode(GPIO.BCM)
 # These numbers refer to BCM GPIO identifiers, not the physical header pin positions.
 led_pins = [4, 17, 18, 26]

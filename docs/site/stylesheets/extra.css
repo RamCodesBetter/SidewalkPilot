@@ -1,5 +1,4 @@
-/* Read the Docs defaults table cells to one unbroken line. Project tables
-   contain full descriptions, so wrap them before requiring horizontal scroll. */
+/* Read the Docs defaults table cells to one unbroken line. Project tables contain full descriptions, so wrap them before requiring horizontal scroll. */
 .wy-table-responsive table {
   width: 100%;
 }
@@ -17,8 +16,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Keep explicitly marked tokens together while allowing ordinary table prose to wrap on */
-/* narrow screens. */
+/* Keep explicitly marked tokens together while allowing ordinary table prose to wrap on narrow screens. */
 .wy-table-responsive table code.nowrap {
   white-space: nowrap;
   overflow-wrap: normal;
@@ -35,9 +33,8 @@
   background: #fff;
 }
 
-/* The space is a descendant selector: this rule applies to images inside a project-diagram */
-/* container. It controls how the browser lays out the image, not the dimensions or contents of */
-/* the source diagram file. */
+/* The space is a descendant selector: this rule applies to images inside a project-diagram container. */
+/* It controls how the browser lays out the image, not the dimensions or contents of the source diagram file. */
 .project-diagram img {
   display: block;
   width: 100%;

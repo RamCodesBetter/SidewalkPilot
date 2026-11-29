@@ -32,8 +32,7 @@ class Output:
         self.value = value
 
 
-# Simulate an actuator write failure independently of the joystick input, so the test covers the
-# takeover error path.
+# Simulate an actuator write failure independently of the joystick input, so the test covers the takeover error path.
 class FailingOutput:
     def __init__(self):
         self.attempts = []
@@ -44,9 +43,8 @@ class FailingOutput:
 
     @value.setter
     def value(self, value):
-        # This fake output records the requested value even when the write fails. The list lets
-        # the test distinguish "the controller never tried to brake" from "it tried and the output
-        # rejected the write."
+        # This fake output records the requested value even when the write fails.
+        # The list lets the test distinguish "the controller never tried to brake" from "it tried and the output rejected the write."
         self.attempts.append(value)
         raise OSError("output unavailable")
 

@@ -62,23 +62,23 @@ def validate_points(prompt, width, height):
 
 
 def choose_mask(masks, qualities, points, labels, minimum_quality = 0.7):
-    # When a point admits several masks, selecting one is a separate decision from choosing the
-    # point itself.
+    # When a point admits several masks, selecting one is a separate decision from choosing the point itself.
     masks, qualities = np.asarray(masks, dtype = bool), np.asarray(qualities)
 
     if masks.ndim != 3 or qualities.shape != (len(masks),):
         raise ValueError("Expected one quality score per two-dimensional mask")
 
+    # A candidate is consistent only if its foreground and background agree with every labeled click.
     consistent = [
         all(bool(mask[y, x]) == bool(label) for (x, y), label in zip(points, labels))
         for mask in masks
     ]
+
+    # Require a finite quality score above the cutoff as well as consistency with the clicks.
     eligible = [
         i
         for i, score in enumerate(qualities)
-        # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A
-        # finite value can still be outside the valid range, so this does not replace range
-        # checks.
+        # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite value can still be outside the valid range, so this does not replace range checks.
         if np.isfinite(score) and score >= minimum_quality and consistent[i]
     ]
     selected = max(eligible, key = lambda i: qualities[i]) if eligible else None
@@ -129,9 +129,7 @@ def main():
     parser.add_argument("--selection", type = Path, required = True)
     parser.add_argument("--output", type = Path, required = True)
     args = parser.parse_args()
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     baseline = json.loads((args.pilot / "manifest.json").read_text())
     selection = json.loads(args.selection.read_text())
     names = validate_selection(selection, baseline["images"], len(selection["images"]))
@@ -175,10 +173,9 @@ def main():
         raise RuntimeError("CUDA required")
 
     processor = Sam2Processor.from_pretrained(MODEL, revision = REVISION, local_files_only = True)
+
+    # Load the cached SAM 2 checkpoint in GPU evaluation mode so point prompts use the pinned revision.
     model = (
-        # Sam2Model names the network architecture; from_pretrained reads its configuration and
-        # learned tensors from MODEL. The returned object can predict masks once it has image
-        # features and spatial prompts. Loading it alone does not produce a prediction.
         Sam2Model.from_pretrained(MODEL, revision = REVISION, local_files_only = True).to("cuda").eval()
     )
     taxonomy = json.loads((args.pilot / "taxonomy.json").read_text())
@@ -248,9 +245,8 @@ def main():
 
     records = []
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode():
         for index, name in enumerate(names, 1):
             started = time.monotonic()
@@ -316,9 +312,8 @@ def main():
                 "labeled_fraction": float(pixels.mean()),
                 "review_status": "unreviewed",
                 "created_utc": utc_now(),
-                # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-                # origin is unspecified, so do not interpret a reading as a date or compare it to
-                # a wall-clock timestamp.
+                # This clock is for elapsed intervals: subtract two readings to get seconds.
+                # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
                 "seconds": round(time.monotonic() - started, 3),
                 "qa_flags": ["AI_assisted_points", "class_1_only_diagnostic"]
                 + ([] if selected is not None else ["no_eligible_mask"]),

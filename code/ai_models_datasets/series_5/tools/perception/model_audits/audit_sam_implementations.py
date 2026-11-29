@@ -51,8 +51,8 @@ def agreement(a, b):
     if a.shape != b.shape or a.ndim != 2:
         raise ValueError("Expected equally sized two-dimensional masks")
 
-    # Count entries other than zero. On a Boolean condition this counts True pixels; on a raw
-    # label grid it would count every nonzero ID, including an ignore ID if present.
+    # Count entries other than zero.
+    # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
     union = int(np.count_nonzero(a | b))
     return {
         "iou": float(np.count_nonzero(a & b) / union) if union else None,
@@ -63,8 +63,8 @@ def agreement(a, b):
 
 def selected_pixels(masks, scores, points, labels):
     selected, consistent = choose_mask(masks, scores, points, labels)
-    # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-    # whether that index identifies a class, a candidate, or a position in a flattened array.
+    # Return the index of a maximum, not the maximum score itself.
+    # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
     raw_best = int(np.argmax(scores))
     gated = masks[selected] if selected is not None else np.zeros_like(masks[0], dtype = bool)
     return gated, {
@@ -76,12 +76,13 @@ def selected_pixels(masks, scores, points, labels):
 
 
 def check_weights(original, converted, converter_path):
-    # Compare implementations using the intended weights; a preprocessing comparison is hard to
-    # interpret if the detector parameters also changed.
+    # Compare implementations using the intended weights; a preprocessing comparison is hard to interpret if the detector parameters also changed.
     import torch
 
     # Execute only the upstream pure key-mapping definition, not its converter CLI.
     tree = ast.parse(converter_path.read_text())
+
+    # Inspect just the weight-conversion definitions; unrelated top-level code is not part of the mapping.
     nodes = [
         n
         for n in tree.body
@@ -99,6 +100,8 @@ def check_weights(original, converted, converter_path):
     exec(compile(ast.Module(body = nodes, type_ignores = []), str(converter_path), "exec"), namespace)
     mapped = namespace["replace_keys"](original, None)
     missing = [key for key in converted if key not in mapped]
+
+    # Shared parameter names are not sufficient: compare their actual tensor values on the CPU.
     unequal = [
         key
         for key, value in converted.items()
@@ -113,8 +116,8 @@ def check_weights(original, converted, converter_path):
     }
 
     if missing or unequal:
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         raise ValueError("Checkpoints do not match: " + json.dumps(report))
 
     return report
@@ -126,8 +129,7 @@ def save_variant(out, prefix, masks, scores, points, labels, logits):
 
     for i, mask in enumerate(masks):
         relative = f"masks/{prefix}-{i}.png"
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(np.where(mask, 1, 255).astype(np.uint8)).save(out / relative)
         mask_paths.append({"path": relative, "sha256": sha256(out / relative)})
 
@@ -177,8 +179,7 @@ def main():
     for index, reason in zip(INDICES, REASONS):
         name = manifest["images"][index - 1]
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         record = json.loads((args.pilot / "records" / (Path(name).stem + ".json")).read_text())
         verify_record(args.pilot, record, source)
 
@@ -233,9 +234,9 @@ def main():
 
     checkpoint = args.dependencies / "sam2.1_hiera_large.pt"
     processor = Sam2Processor.from_pretrained(MODEL, revision = REVISION, local_files_only = True)
-    # Sam2Model names the network architecture; from_pretrained reads its configuration and
-    # learned tensors from MODEL. The returned object can predict masks once it has image features
-    # and spatial prompts. Loading it alone does not produce a prediction.
+    # Sam2Model names the network architecture; from_pretrained reads its configuration and learned tensors from MODEL.
+    # The returned object can predict masks once it has image features and spatial prompts.
+    # Loading it alone does not produce a prediction.
     hf = Sam2Model.from_pretrained(MODEL, revision = REVISION, local_files_only = True).eval()
     original_weights = torch.load(checkpoint, map_location = "cpu", weights_only = True)["model"]
     weight_report = check_weights(
@@ -285,9 +286,8 @@ def main():
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     results = []
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode():
         for number, frame in enumerate(frames, 1):
             name, record = frame["image"], frame["record"]
@@ -406,6 +406,7 @@ def main():
 
             for suffix in ("multi", "single"):
                 for first in ("hf_native", "hf_official_pixels"):
+                    # Pair each implementation's output with the native output for the same input before scoring agreement.
                     raw_parity[first + "_" + suffix] = [
                         agreement(a, b)
                         for a, b in zip(

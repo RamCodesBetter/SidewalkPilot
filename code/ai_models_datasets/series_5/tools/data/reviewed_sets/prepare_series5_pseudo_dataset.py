@@ -29,8 +29,7 @@ from pseudo_training_targets import POLICY as TARGET_POLICY, prepare_target
 
 
 def load_mixed_partition(dataset, split_path):
-    # The trainer needs to distinguish reviewed and pseudo-labeled rows even when their mask
-    # PNGs use the same integer IDs.
+    # The trainer needs to distinguish reviewed and pseudo-labeled rows even when their mask PNGs use the same integer IDs.
     dataset = Path(dataset).resolve()
     manifest = read_json(dataset / "manifest.json")
 
@@ -68,9 +67,8 @@ def load_mixed_partition(dataset, split_path):
         if (
             labels.shape != tuple(reversed(row["size"]))
             or labels.dtype != np.uint8
-            # Compare each element of labels to the permitted values and return a Boolean array of
-            # the same shape. This checks label membership; it does not remap or threshold any
-            # pixel.
+            # Compare each element of labels to the permitted values and return a Boolean array of the same shape.
+            # This checks label membership; it does not remap or threshold any pixel.
             or not np.isin(labels, (0, 1, 255)).all()
             or pixel_hash(labels) != row["pixels_sha256"]
             or pixel_counts(labels) != row["pixel_counts"]
@@ -109,8 +107,7 @@ def load_mixed_partition(dataset, split_path):
 
 
 def build(args):
-    # Assemble the mixed dataset before training so an epoch sampler cannot change who belongs
-    # to the held-out partitions.
+    # Assemble the mixed dataset before training so an epoch sampler cannot change who belongs to the held-out partitions.
     output = args.output.resolve()
     split_output = args.output_split.resolve()
 
@@ -201,8 +198,8 @@ def build(args):
 
     output.parent.mkdir(parents = True, exist_ok = True)
 
-    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
-    # up at exit, so a result meant to survive must be moved or copied out first.
+    # Create an isolated directory for the lifetime of the context.
+    # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(prefix = ".pseudo-dataset-", dir = output.parent) as tmp:
         root = Path(tmp) / "dataset"
 
@@ -215,9 +212,8 @@ def build(args):
             if row["included"]:
                 rows.append(copy.deepcopy(row))
                 for key in ("image", "mask"):
-                    # Copy file contents and attempt to preserve metadata such as modification
-                    # time. The new path is a distinct file, not a reference that follows later
-                    # changes to the source.
+                    # Copy file contents and attempt to preserve metadata such as modification time.
+                    # The new path is a distinct file, not a reference that follows later changes to the source.
                     shutil.copy2(safe_file(args.dataset, row[key]), root / row[key])
 
         for record in accepted:
@@ -238,9 +234,7 @@ def build(args):
             with Image.open(mask_path) as image:
                 labels, target_detail = prepare_target(np.array(image))
 
-            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
-            # look almost black when displayed as grayscale, even though those IDs are distinct
-            # and valid.
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
             Image.fromarray(labels).save(root / mask_name)
             rows.append(
                 dict(
@@ -322,6 +316,6 @@ if __name__ == "__main__":
         parser.add_argument("--" + key, type = Path, required = True)
 
     parser.add_argument("--visual-exclusions", type = Path)
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     print(json.dumps(build(parser.parse_args()), indent = 2))

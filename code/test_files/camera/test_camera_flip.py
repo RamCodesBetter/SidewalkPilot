@@ -21,8 +21,7 @@ try:
     print("Picamera2 initialized and started.")
     time.sleep(2)  # Allow camera to warm up
 
-    # Give the original and flipped versions a shared capture ID so the comparison does not
-    # accidentally use two different scenes.
+    # Give the original and flipped versions a shared capture ID so the comparison does not accidentally use two different scenes.
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     original_filename = os.path.join(PHOTO_DIR, f"test_original_{timestamp}.jpg")
     flipped_filename = os.path.join(PHOTO_DIR, f"test_flipped_{timestamp}.jpg")
@@ -33,8 +32,8 @@ try:
 
     # Attempt to flip with OpenCV
     print(f"Attempting to flip photo: {original_filename}")
-    # Decode original_filename into an array. With default color loading OpenCV gives BGR channel
-    # order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
+    # Decode original_filename into an array.
+    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     img = cv2.imread(original_filename)
 
     if img is not None:

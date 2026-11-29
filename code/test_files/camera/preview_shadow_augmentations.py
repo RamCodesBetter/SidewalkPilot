@@ -64,13 +64,11 @@ def draw_label(img, text):
 
 def make_grid(rows_of_images):
     """rows_of_images: list of rows, each a list of same-size BGR tiles."""
-    # Inspect the synthetic shadow against the original scene. A shadow should change
-    # illumination without relocating the sidewalk.
+    # Inspect the synthetic shadow against the original scene. A shadow should change illumination without relocating the sidewalk.
     h, w = rows_of_images[0][0].shape[:2]
     cols = max(len(r) for r in rows_of_images)
     # Allocate a new array of the requested shape with every element set to the fill value.
-    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
-    # meaning.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
     grid = np.full((len(rows_of_images) * h, cols * w, 3), 32, dtype = np.uint8)
 
     for r, row in enumerate(rows_of_images):
@@ -112,9 +110,8 @@ def main():
     rows = []
 
     for path in picks:
-        # Decode str(path) into an array. With default color loading OpenCV gives BGR channel
-        # order, not PIL's RGB; an unreadable path can return None rather than a valid empty
-        # image.
+        # Decode str(path) into an array.
+        # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
         img = cv2.imread(str(path), cv2.IMREAD_COLOR)
 
         if img is None:
@@ -125,8 +122,8 @@ def main():
 
         for label, fn in SHADOW_AUGS:
             aug = fn(base.copy())
-            # Limit values below and above the two supplied bounds. This is saturation, not
-            # rescaling: numbers already in range keep their original values.
+            # Limit values below and above the two supplied bounds.
+            # This is saturation, not rescaling: numbers already in range keep their original values.
             row.append(draw_label(np.clip(aug, 0, 255).astype(np.uint8), label))
 
         rows.append(row)

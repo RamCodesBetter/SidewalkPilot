@@ -33,8 +33,7 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def version_key(version: str) -> tuple[int, int, str]:
-    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
-    # leading text that does not belong to the expected identifier.
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
 
     if match is None:
@@ -44,8 +43,8 @@ def version_key(version: str) -> tuple[int, int, str]:
 
 
 def reports_by_version(suite: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    # Join measurements by model version before comparing machines. Files need not list
-    # experiments in the same order.
+    # Join measurements by model version before comparing machines.
+    # Files need not list experiments in the same order.
     return {str(report["model"]["version"]): report for report in suite.get("models", [])}
 
 
@@ -54,8 +53,8 @@ def percent_gain(baseline: float, comparison: float) -> float:
 
 
 def percent_reduction(baseline: float, comparison: float) -> float:
-    # For latency, a smaller measurement is better. The sign convention is opposite to a
-    # throughput gain.
+    # For latency, a smaller measurement is better.
+    # The sign convention is opposite to a throughput gain.
     return (baseline - comparison) / baseline * 100.0
 
 
@@ -328,10 +327,14 @@ def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path
     baseline = load_json(baseline_path)
     comparison = load_json(comparison_path)
     versions, baseline_reports, comparison_reports = validate_suites(baseline, comparison)
+
+    # Pair both device reports by model version so each spreadsheet row compares the same model.
     rows = [
         model_row(version, baseline_reports[version], comparison_reports[version])
         for version in versions
     ]
+
+    # Aggregate at both series and family level; individual model rows alone cannot show those totals.
     families = [
         family_summary(rows, family)
         for family in (

@@ -731,8 +731,7 @@
       let currentMapKey = "trossachs";
       let graphLoadToken = 0;
       let HOME = "PNX";
-      // Convert the assumed walking pace to meters per second so route length in meters can be
-      // translated into an estimated duration.
+      // Convert the assumed walking pace to meters per second so route length in meters can be translated into an estimated duration.
       const AVG_SPEED_MPS = (4 * 1609.344) / 3600;
       const WORLD_W = 6400;
       const WORLD_H = 7800;
@@ -1482,11 +1481,9 @@
         requestDraw();
       }
 
-      // Invert the pan and zoom before hit-testing; a mouse coordinate is not a coordinate in
-      // the graph.
-      // The browser reports x and y relative to its view. Undo the current pan and zoom to
-      // express that click in the same coordinate system as the graph; it is still not
-      // automatically a latitude/longitude pair.
+      // Invert the pan and zoom before hit-testing; a mouse coordinate is not a coordinate in the graph.
+      // The browser reports x and y relative to its view.
+      // Undo the current pan and zoom to express that click in the same coordinate system as the graph; it is still not automatically a latitude/longitude pair.
       function screenToWorld(sx, sy) {
         return { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale };
       }
@@ -1698,8 +1695,8 @@
         drawPreviewCar(physicalSegments);
       }
 
-      // Construct the visible route segments separately from the node list. Drawing and preview
-      // playback need actual geometry.
+      // Construct the visible route segments separately from the node list.
+      // Drawing and preview playback need actual geometry.
       function routeDrawableSegments() {
         const physicalSegments = [];
         for (let i = 1; i < currentRawPath.length; i++) {
@@ -1718,8 +1715,7 @@
         return segments.reduce((sum, [a, b]) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0);
       }
 
-      // Advance by distance along the segments rather than by node index so long and short
-      // edges do not take identical time to traverse.
+      // Advance by distance along the segments rather than by node index so long and short edges do not take identical time to traverse.
       function previewPointAt(segments, distance) {
         let remaining = distance;
         for (const [a, b] of segments) {
@@ -1810,8 +1806,8 @@
         ctx.textAlign = "center";
         ctx.lineJoin = "round";
         const placedRects = [];
-        // Test the label's screen rectangle before drawing it. Two distinct geographic nodes
-        // can overlap visually at this zoom.
+        // Test the label's screen rectangle before drawing it.
+        // Two distinct geographic nodes can overlap visually at this zoom.
         function canPlaceRect(rect) {
           return !placedRects.some(
             (p) => !(rect.x2 < p.x1 || rect.x1 > p.x2 || rect.y2 < p.y1 || rect.y1 > p.y2),
@@ -2066,8 +2062,7 @@
         return `${RECENT_KEY}_${currentMapKey}`;
       }
 
-      // Store route endpoints as identifiers; the current graph still determines whether that
-      // route can be drawn.
+      // Store route endpoints as identifiers; the current graph still determines whether that route can be drawn.
       function loadRecentRoutes() {
         try {
           recentRoutes = JSON.parse(localStorage.getItem(recentRoutesKey()) || "[]");
@@ -2284,8 +2279,8 @@
         requestCurrentLocation(true);
       }
 
-      // A reported geographic position and the user's screen viewport are distinct. Updating
-      // the marker need not always recenter the map.
+      // A reported geographic position and the user's screen viewport are distinct.
+      // Updating the marker need not always recenter the map.
       function updateCurrentLocation(pos, center = false) {
         currentLocation = {
           lat: pos.coords.latitude,

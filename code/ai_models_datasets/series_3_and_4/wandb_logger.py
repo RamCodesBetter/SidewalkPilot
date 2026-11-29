@@ -39,9 +39,8 @@ class WandbLogger:
         try:
             import wandb
 
-            # init opens a tracking run and returns a Run object for later log calls. entity
-            # identifies the account or team, project is the collection inside it, and name is a
-            # display label. None of these arguments chooses the neural network weights.
+            # init opens a tracking run and returns a Run object for later log calls. entity identifies the account or team, project is the collection inside it, and name is a display label.
+            # None of these arguments chooses the neural network weights.
             self.run = wandb.init(
                 entity = _ENTITY,
                 project = _PROJECT,
@@ -79,8 +78,8 @@ class WandbLogger:
     def push(self, step, metrics):
         """metrics: {name: number}. Logged as one wandb step; `epoch` added if absent."""
 
-        # Logging a batch value is observation only. Do not attach network progress or optimizer
-        # decisions to the availability of W&B.
+        # Logging a batch value is observation only.
+        # Do not attach network progress or optimizer decisions to the availability of W&B.
         if self.run is None:
             return False
 
@@ -111,8 +110,7 @@ class WandbLogger:
             return False
 
     def finish(self, exit_code = 0):
-        # End the logging session separately from the optimizer: closing a metrics stream is not
-        # saving a model checkpoint.
+        # End the logging session separately from the optimizer: closing a metrics stream is not saving a model checkpoint.
         if self.run is not None:
             try:
                 self.run.finish(exit_code = exit_code)

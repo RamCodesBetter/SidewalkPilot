@@ -142,8 +142,8 @@ def ask_label(index: int, total: int, path: Path) -> float | None:
 
 
 def default_output_path(tag: str) -> Path:
-    # Use the tag and timestamp for a separate review JSON file. Recording a label should not
-    # require changing the photograph.
+    # Use the tag and timestamp for a separate review JSON file.
+    # Recording a label should not require changing the photograph.
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in tag)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     return Path(__file__).resolve().parent / f"labels_{safe}_{stamp}.json"
@@ -158,8 +158,8 @@ def print_paste_blocks(rows: list[dict[str, object]]) -> None:
     print("\nLABEL ORDER:")
     print(", ".join(f"{float(v):g}" for v in labels))
     print("\nJSON ENTRIES:")
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     print(json.dumps(rows, indent = 2))
 
 

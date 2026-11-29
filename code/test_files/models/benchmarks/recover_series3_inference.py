@@ -19,8 +19,8 @@ from series_3_sidewalkpilot_trainer import SidewalkPilotV3
 
 
 def recover(path):
-    # The ONNX graph may already have batch normalization folded into convolutions. Rebuild
-    # equivalent inference behavior, not an original optimizer or training history.
+    # The ONNX graph may already have batch normalization folded into convolutions.
+    # Rebuild equivalent inference behavior, not an original optimizer or training history.
     dest = path.with_suffix(".pth")
 
     if dest.exists():
@@ -29,9 +29,8 @@ def recover(path):
     graph = onnx.load(path).graph
     weights = {w.name: torch.from_numpy(numpy_helper.to_array(w).copy()) for w in graph.initializer}
     model = SidewalkPilotV3().cpu().eval()
-    # PyTorch collects named parameters and persistent buffers (such as normalization statistics)
-    # into a mapping. That describes the model's numeric state, not its optimizer history or input
-    # photos.
+    # PyTorch collects named parameters and persistent buffers (such as normalization statistics) into a mapping.
+    # That describes the model's numeric state, not its optimizer history or input photos.
     state = model.state_dict()
     used = set()
     convs = [n for n in graph.node if n.op_type == "Conv"]
@@ -57,9 +56,9 @@ def recover(path):
     if set(weights) != used:
         raise ValueError("Unmapped ONNX weights")
 
-    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from state
-    # into the layers of the model already constructed here. This restores learned numbers, not
-    # the Python implementation of forward().
+    # A state_dict maps parameter and buffer names to tensors.
+    # Copy the saved values from state into the layers of the model already constructed here.
+    # This restores learned numbers, not the Python implementation of forward().
     model.load_state_dict(state, strict = True)
     session = ort.InferenceSession(str(path), providers = ["CPUExecutionProvider"])
     rng = np.random.default_rng(20261125)
@@ -71,8 +70,8 @@ def recover(path):
             rng.random((4, 3, 180, 320), dtype = np.float32),
         ]:
             expected = session.run(None, {session.get_inputs()[0].name: x})[0]
-            # Wrap x as a PyTorch tensor. When the NumPy array and tensor share CPU storage,
-            # changing one can change the other; wrapping an array does not transfer it to the
+            # Wrap x as a PyTorch tensor.
+            # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the
             # GPU.
             actual = model(torch.from_numpy(x)).numpy()
             np.testing.assert_allclose(actual, expected, rtol = 2e-4, atol = 1e-4)

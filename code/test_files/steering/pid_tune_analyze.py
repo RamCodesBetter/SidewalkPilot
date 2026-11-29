@@ -48,8 +48,7 @@ def _payload(row):
 
     try:
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         return json.loads(raw)
     except (ValueError, TypeError):
         return None
@@ -93,8 +92,7 @@ def collect(path, min_speed_mps, band_deg):
 
 
 def _rms(vals):
-    # Squaring before averaging prevents a leftward error from canceling an equally large
-    # rightward error in the summary.
+    # Squaring before averaging prevents a leftward error from canceling an equally large rightward error in the summary.
     return math.sqrt(sum(v * v for v in vals) / len(vals)) if vals else 0.0
 
 

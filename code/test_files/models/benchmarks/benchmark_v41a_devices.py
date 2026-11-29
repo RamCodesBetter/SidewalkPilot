@@ -85,8 +85,7 @@ def _cpu_name() -> str:
 
 
 def _proc_memory_bytes() -> tuple[int, int]:
-    # Measure the process separately from system-wide memory, which can include unrelated
-    # applications and caches.
+    # Measure the process separately from system-wide memory, which can include unrelated applications and caches.
     values: dict[str, int] = {}
 
     for line in _read_text("/proc/self/status").splitlines():
@@ -143,8 +142,7 @@ def _load_cudart() -> Any:
 
 
 def _cuda_memory_snapshot(enabled: bool) -> dict[str, Any]:
-    # GPU allocation and system RAM are different resources. A host memory reading alone does
-    # not say how much room remains on the device.
+    # GPU allocation and system RAM are different resources. A host memory reading alone does not say how much room remains on the device.
     if not enabled:
         return {"available": False, "reason": "CUDA provider not active"}
 
@@ -181,8 +179,8 @@ def _memory_snapshot(cuda_enabled: bool = False) -> dict[str, Any]:
 
 
 def _sha256(path: Path) -> str:
-    # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not visual
-    # similarity: re-encoding the same photograph can change the hash.
+    # Build a SHA-256 digest from bytes.
+    # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
     digest = hashlib.sha256()
 
     with path.open("rb") as handle:
@@ -273,8 +271,8 @@ def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
 
     for record in records:
         digest.update(str(record["file"]).encode("utf-8"))
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         digest.update(json.dumps(record["target_history"]).encode("utf-8"))
 
         with (image_dir / str(record["file"])).open("rb") as handle:
@@ -291,8 +289,7 @@ def _load_mini_dataset_manifest(
 
     try:
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         manifest = json.loads(manifest_path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(
@@ -325,8 +322,8 @@ def _mini_dataset_feed(
     use_clahe: bool,
 ) -> dict[str, np.ndarray]:
     path = image_dir / str(record["file"])
-    # Decode str(path) into an array. With default color loading OpenCV gives BGR channel order,
-    # not PIL's RGB; an unreadable path can return None rather than a valid empty image.
+    # Decode str(path) into an array.
+    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     image = cv2.imread(str(path), cv2.IMREAD_COLOR)
 
     if image is None:
@@ -335,9 +332,9 @@ def _mini_dataset_feed(
     if use_clahe:
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
         h_channel, s_channel, v_channel = cv2.split(hsv)
-        # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram
-        # peaks and the grid size controls the tile layout. The constructor returns an operator;
-        # apply() performs the actual equalization.
+        # Construct a contrast equalizer for local image tiles.
+        # The clip limit curbs histogram peaks and the grid size controls the tile layout.
+        # The constructor returns an operator; apply() performs the actual equalization.
         clahe = cv2.createCLAHE(clipLimit = 2.0, tileGridSize = (8, 8))
         image = cv2.cvtColor(
             cv2.merge((h_channel, s_channel, clahe.apply(v_channel))),
@@ -349,8 +346,8 @@ def _mini_dataset_feed(
 
     tensor = image.astype(np.float32) / 255.0
     tensor = (tensor - 0.5) / 0.5
-    # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to C,H,W
-    # changes where the channel index goes, not whether channel zero is red or blue.
+    # Reorder axes without reinterpreting channel values.
+    # For an image, changing H,W,C to C,H,W changes where the channel index goes, not whether channel zero is red or blue.
     tensor = np.transpose(tensor, (2, 0, 1))[np.newaxis, ...].astype(np.float32)
     feeds = {image_name: tensor}
 
@@ -443,8 +440,8 @@ class _GpuLoadSampler:
         self.enabled = enabled
         self.interval_sec = interval_sec
         self.values: list[float] = []
-        # An Event is a thread-safe flag. One thread can set it while another waits or checks
-        # is_set(); unlike a data queue, it does not count how many times it was set.
+        # An Event is a thread-safe flag.
+        # One thread can set it while another waits or checks is_set(); unlike a data queue, it does not count how many times it was set.
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -479,9 +476,7 @@ class _GpuLoadSampler:
 
 
 def _percentile(values: list[float], percentile: float) -> float:
-    # Sort conceptually by value and find the requested percentile of the sample, interpolating if
-    # needed. A percentile is in the same units as the original data, not a percentage of their
-    # sum.
+    # Sort conceptually by value and find the requested percentile of the sample, interpolating if needed. A percentile is in the same units as the original data, not a percentage of their sum.
     return float(np.percentile(np.asarray(values, dtype = np.float64), percentile))
 
 
@@ -517,8 +512,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
     load_started = time.perf_counter()
-    # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model; creating
-    # it is separate from supplying input arrays to session.run().
+    # Open an ONNX graph in ONNX Runtime.
+    # The returned session holds an executable model; creating it is separate from supplying input arrays to session.run().
     session = ort.InferenceSession(str(model_path), sess_options = options, providers = providers)
     load_seconds = time.perf_counter() - load_started
     contract = _validate_contract(session)
@@ -547,9 +542,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             contract["history_steps"],
             use_clahe,
         )
-        # ONNX Runtime matches input arrays to graph input names in the feed dictionary. It
-        # returns requested outputs as a list of arrays, even for a graph with one output; the
-        # list index is not a class ID.
+        # ONNX Runtime matches input arrays to graph input names in the feed dictionary.
+        # It returns requested outputs as a list of arrays, even for a graph with one output; the list index is not a class ID.
         output = session.run(None, feeds)[0]
         output_shape = list(output.shape)
 
@@ -561,9 +555,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     gpu_sampler = _GpuLoadSampler(cuda_enabled)
     gpu_sampler.start()
     local_pipeline_cpu_started = time.process_time()
-    # Read a high-resolution elapsed-time clock. Only the difference between two readings
-    # represents a duration; a GPU operation may require synchronization before its completion is
-    # actually timed.
+    # Read a high-resolution elapsed-time clock.
+    # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
     measured_started = time.perf_counter()
 
     for index in range(args.runs):
@@ -594,8 +587,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if output_shape is None or list(output.shape) != output_shape:
         raise SystemExit(f"Output shape changed during the run: {list(output.shape)}")
 
-    # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite
-    # value can still be outside the valid range, so this does not replace range checks.
+    # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite value can still be outside the valid range, so this does not replace range checks.
     if not np.all(np.isfinite(output)):
         raise SystemExit("Model output contains a non-finite value.")
 

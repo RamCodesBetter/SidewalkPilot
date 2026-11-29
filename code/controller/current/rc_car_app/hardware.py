@@ -40,8 +40,7 @@ from .config import (
 )
 
 
-# Allow setup paths to be exercised without a physical PWM output. A successful dummy write is
-# not evidence of movement.
+# Allow setup paths to be exercised without a physical PWM output. A successful dummy write is not evidence of movement.
 class DummyPWM:
     def __init__(self, *args, **kwargs):
         self.value = 0.0
@@ -85,8 +84,8 @@ class DummyServo:
 def logical_to_reference_steering_degrees(
     logical_angle_deg: float, actuation_range_deg: float
 ) -> float:
-    # Logical steering and physical servo travel use different ranges. Convert before applying
-    # hardware-specific trim.
+    # Logical steering and physical servo travel use different ranges.
+    # Convert before applying hardware-specific trim.
     actuation_range = max(1.0, float(actuation_range_deg))
     center_angle = actuation_range / 2.0
     logical = max(0.0, min(actuation_range, float(logical_angle_deg)))
@@ -134,9 +133,8 @@ class CenteredServoAdapter:
         center_preload: float = 0.0,
         center_preload_window: float = 0.0,
     ):
-        # Save the supplied servo object by reference. The adapter can translate logical steering
-        # requests before forwarding them to that same object; assigning this field does not
-        # construct another physical servo.
+        # Save the supplied servo object by reference.
+        # The adapter can translate logical steering requests before forwarding them to that same object; assigning this field does not construct another physical servo.
         self._servo = servo
         self._actuation_range_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG)
         self._center_offset = max(-1.0, min(1.0, center_offset))

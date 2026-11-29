@@ -40,8 +40,7 @@ except ImportError:
 
 
 def _percentile(values, percentile):
-    # Interpolate between ordered samples when a percentile falls between two observations
-    # instead of treating its index as a duration.
+    # Interpolate between ordered samples when a percentile falls between two observations instead of treating its index as a duration.
     ordered = sorted(float(value) for value in values)
 
     if not ordered:
@@ -59,8 +58,7 @@ def _percentile(values, percentile):
 
 
 def _latency_stats(values):
-    # Tail latency and typical latency answer different questions. A few delayed replies may
-    # matter even when the average looks good.
+    # Tail latency and typical latency answer different questions. A few delayed replies may matter even when the average looks good.
     samples = list(values)
 
     if not samples:
@@ -124,8 +122,8 @@ class JetsonSteeringClient:
             self.sock = None
 
     def _recv_exact(self, n):
-        # TCP is a byte stream: a single read can return less than one full reply. Assemble the
-        # requested bytes before decoding its fields.
+        # TCP is a byte stream: a single read can return less than one full reply.
+        # Assemble the requested bytes before decoding its fields.
         buf = b""
 
         while len(buf) < n:
@@ -149,8 +147,8 @@ class JetsonSteeringClient:
 
         request_started = time.perf_counter()
         encode_started = time.perf_counter()
-        # Compress the image array into an in-memory encoded buffer. The first return value
-        # signals success; the bytes in the second are an encoded image, not raw BGR triples.
+        # Compress the image array into an in-memory encoded buffer.
+        # The first return value signals success; the bytes in the second are an encoded image, not raw BGR triples.
         ok, jpg = cv2.imencode(
             ".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality]
         )
@@ -170,9 +168,8 @@ class JetsonSteeringClient:
                 raise ValueError("invalid steering history")
 
             history_payload = struct.pack(f">{len(history)}f", *history) if history else b""
-            # Read a high-resolution elapsed-time clock. Only the difference between two readings
-            # represents a duration; a GPU operation may require synchronization before its
-            # completion is actually timed.
+            # Read a high-resolution elapsed-time clock.
+            # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
             socket_started = time.perf_counter()
             self.sock.sendall(
                 bytes([0x80 | len(vbytes)])
@@ -189,9 +186,8 @@ class JetsonSteeringClient:
             if reply is None:
                 raise OSError("short reply")
 
-            # Decode packed bytes according to the format string. Byte order and field widths
-            # determine the numeric values; the return is a tuple even when the format describes
-            # one number.
+            # Decode packed bytes according to the format string.
+            # Byte order and field widths determine the numeric values; the return is a tuple even when the format describes one number.
             v = struct.unpack(">15f", reply)
 
             if not all(math.isfinite(value) for value in v):
@@ -302,6 +298,8 @@ class AsyncJetsonSteeringClient:
         self.inference_request_ms = 0.0
         self.submit_to_result_ms = 0.0
         self.capture_to_result_ms = 0.0
+
+        # Keep separate bounded timing histories; JPEG, network, and model latency measure different costs.
         self._latency_samples = {
             name: deque(maxlen = self.latency_window_size)
             for name in (
@@ -341,9 +339,8 @@ class AsyncJetsonSteeringClient:
             if not self._running:
                 return 0
 
-            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-            # origin is unspecified, so do not interpret a reading as a date or compare it to a
-            # wall-clock timestamp.
+            # This clock is for elapsed intervals: subtract two readings to get seconds.
+            # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
             submitted_at = time.monotonic()
             frame_captured_at = submitted_at if captured_at is None else float(captured_at)
 
@@ -455,8 +452,8 @@ class AsyncJetsonSteeringClient:
             if self._latest_result is None:
                 return None
 
-            # A reply can be recent and still belong to the previous autonomous
-            # sequence or model. Age alone cannot establish that it is usable.
+            # A reply can be recent and still belong to the previous autonomous sequence or model.
+            # Age alone cannot establish that it is usable.
             if self._latest_result_generation != self._sequence_generation:
                 return None
 
@@ -577,8 +574,7 @@ class AsyncJetsonSteeringClient:
                         self._latest_result_sequence = sequence
                         self._latest_result_source_frame_sequence = source_frame_sequence
                         self._latest_result_model = model_version
-                        # Freshness starts at camera capture, not after queueing,
-                        # reconnecting, loading a model, or completing inference.
+                        # Freshness starts at camera capture, not after queueing, reconnecting, loading a model, or completing inference.
                         self._latest_result_time = captured_at
                         self._latest_result_generation = generation
 
@@ -592,9 +588,8 @@ class AsyncJetsonSteeringClient:
                         steering = max(0.0, min(180.0, float(result[0])))
                         self._record_target_locked(steering, completed_at)
 
-                # A status-only request resets Series 4 temporal history on the
-                # Jetson. Keep postponing it while inference frames are active;
-                # manual/idle mode still gets a poll after one full idle interval.
+                # A status-only request resets Series 4 temporal history on the Jetson.
+                # Keep postponing it while inference frames are active; manual/idle mode still gets a poll after one full idle interval.
                 next_status_poll = completed_at + self.status_interval_sec
                 continue
 
@@ -628,8 +623,8 @@ def _main():
     if cv2 is None:
         raise SystemExit("opencv-python required")
 
-    # Decode args.image into an array. With default color loading OpenCV gives BGR channel order,
-    # not PIL's RGB; an unreadable path can return None rather than a valid empty image.
+    # Decode args.image into an array.
+    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     frame = cv2.imread(args.image)
 
     if frame is None:

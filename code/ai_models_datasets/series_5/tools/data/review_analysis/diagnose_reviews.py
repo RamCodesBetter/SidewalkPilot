@@ -21,9 +21,7 @@ from label_grounded_sam2 import sha256, verify_record, write_json
 
 
 def review_rows(pilot, review):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     manifest = json.loads((pilot / "manifest.json").read_text())
     value = json.loads(review.read_text())
     expected = (
@@ -103,13 +101,11 @@ def select_diagnostics(rows):
 
 
 def focus_overlay(image, mask):
-    # Highlight disagreement on the photograph so a reviewer can distinguish a missing sidewalk
-    # edge from spill into adjacent pavement.
+    # Highlight disagreement on the photograph so a reviewer can distinguish a missing sidewalk edge from spill into adjacent pavement.
     raw = np.asarray(image).copy()
     selected = mask == 1
     raw[selected] = (raw[selected] * 0.55 + np.array([38, 190, 148]) * 0.45).astype(np.uint8)
-    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-    # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
     return Image.fromarray(raw)
 
 
@@ -167,8 +163,8 @@ def compare(pilot, candidate, selection_path, output):
 
         panel.save(output / f"{number:02d}.jpg", quality = 92)
         panels.append(panel)
-        # Count entries other than zero. On a Boolean condition this counts True pixels; on a raw
-        # label grid it would count every nonzero ID, including an ignore ID if present.
+        # Count entries other than zero.
+        # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
         union = np.count_nonzero((before == 1) | (after == 1))
         rows.append(
             {
@@ -247,9 +243,9 @@ def main():
             "images": rows,
         },
     )
+
+    # Print the decision counts and number of examples written so the operator can locate the diagnostic set.
     print(
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
         json.dumps(
             {
                 "counts": dict(Counter(r["decision"] for r in rows)),

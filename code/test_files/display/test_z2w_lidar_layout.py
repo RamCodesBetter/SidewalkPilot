@@ -107,12 +107,16 @@ class LidarDashboardLayoutTest(unittest.TestCase):
         value._draw_lidar_page({"lidar_points": [[0.0, 2.0]], "lidar_point_count": 1})
 
         base_x = 28
+
+        # Derive expected lit pixels from the letter bitmap, with the highest-order bit on the left.
         expected = {
             (base_x + bit, row)
             for row, row_bits in enumerate(value.letter_map["C"])
             for bit in range(8)
             if row_bits & (1 << (7 - bit))
         }
+
+        # Check for the clear-lane color at the expected glyph pixels, not merely a nonempty canvas.
         actual = {
             point for point in expected if value.canvas.pixels.get(point) == D.LIDAR_LANE_CLEAR
         }
@@ -142,9 +146,8 @@ class LidarDashboardLayoutTest(unittest.TestCase):
             {
                 "lidar_points": [
                     [
-                        # atan2 takes two components and preserves their signs to recover the
-                        # quadrant. Its result is an angle in radians, not a distance; argument
-                        # order matters.
+                        # atan2 takes two components and preserves their signs to recover the quadrant.
+                        # Its result is an angle in radians, not a distance; argument order matters.
                         math.degrees(math.atan2(lateral_m, forward_m)),
                         math.hypot(lateral_m, forward_m),
                     ]

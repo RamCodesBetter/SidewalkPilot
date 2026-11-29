@@ -17,8 +17,8 @@ from sam3_assisted_review import load_selection
 
 class Sam3AssistedTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -48,8 +48,7 @@ class Sam3AssistedTests(unittest.TestCase):
         write_json(self.package / "manifest.json", self.manifest)
 
     def test_selection_uses_originals_without_loading_parent_masks(self):
-        # The comparison needs the original photograph, not an older mask masquerading as
-        # independent evidence.
+        # The comparison needs the original photograph, not an older mask masquerading as independent evidence.
         selection = load_selection(self.package)
         self.assertEqual(selection["count"], 3)
         self.assertEqual(selection["frames"][0]["source_pair_id"], "old-1")
@@ -83,8 +82,7 @@ class Sam3AssistedTests(unittest.TestCase):
             if kind == "hash":
                 write_json(self.package / "manifest.json", dict(self.manifest, package_id = "bad"))
 
-            # Associate a case label with an individual trial inside one test. A failure
-            # identifies the particular inputs rather than only the enclosing test method.
+            # Associate a case label with an individual trial inside one test. A failure identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(kind = kind), self.assertRaises((ValueError, FileNotFoundError)):
                 load_selection(self.package)
 

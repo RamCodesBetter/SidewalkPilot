@@ -54,9 +54,8 @@ def prepare(args):
     if not 1 <= args.count <= total:
         raise ValueError("Not enough eligible training-day images")
 
-    # Construct a separate pseudorandom generator initialized from args.seed. Repeating its seed
-    # and input order reproduces its choices without having to reset the process-wide random
-    # stream.
+    # Construct a separate pseudorandom generator initialized from args.seed.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(args.seed)
     chosen = []
     ordered = sorted(groups)
@@ -75,6 +74,8 @@ def prepare(args):
 
     if args.references_only:
         train_ids = set(split["partitions"]["train"])
+
+        # Use only binary references from the training partition as examples, not validation or test masks.
         chosen = [
             source / r["source_name"]
             for r in base["records"]
@@ -193,8 +194,7 @@ def load_runtime():
 
 
 def panel(path, image, proposals, labels, detail):
-    # A color overlay lets a reviewer inspect boundaries; it is not the integer mask read by the
-    # training loss.
+    # A color overlay lets a reviewer inspect boundaries; it is not the integer mask read by the training loss.
     views = [np.array(image)]
 
     for mask in (*proposals, labels == 1):
@@ -214,8 +214,7 @@ def panel(path, image, proposals, labels, detail):
 
     for n, (view, title) in enumerate(zip(views, titles)):
         x, y = (n % 2) * 640, (n // 2) * 384
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         sheet.paste(Image.fromarray(view).resize((640, 360)), (x, y + 24))
         draw.text((x + 6, y + 6), title, fill = "black")
 
@@ -265,10 +264,10 @@ def run(args):
     reasons = Counter()
     began = time.monotonic()
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode(), torch.autocast(device_type = "cuda", dtype = torch.bfloat16):
+        # Encode each prompt once on the GPU; its text features can be reused across photos.
         text = {
             prompt: model.backbone.forward_text([prompt], device = "cuda")
             for prompt in POLICY["prompts"]
@@ -372,8 +371,7 @@ def run(args):
                     "deferred": n - accepted,
                     "reasons": dict(reasons),
                     # This clock is for elapsed intervals: subtract two readings to get seconds.
-                    # Its origin is unspecified, so do not interpret a reading as a date or
-                    # compare it to a wall-clock timestamp.
+                    # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
                     "elapsed_seconds": time.monotonic() - began,
                 }
                 write_json(output / "progress.json", progress)
@@ -406,8 +404,8 @@ def main():
     label.add_argument("--panels", type = int, default = 40)
     label.add_argument("--resume", action = "store_true")
     args = parser.parse_args()
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     print(json.dumps(prepare(args) if args.command == "prepare" else run(args), indent = 2))
 
 

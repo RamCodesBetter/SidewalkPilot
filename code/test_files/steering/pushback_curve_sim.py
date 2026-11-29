@@ -56,9 +56,8 @@ DEFAULT_COEFFS = [160.0, -0.64]  # c0=intercept, c1=slope -> your starting line
 
 # ---------------------------------------------------------------- polynomial
 def poly_eval(coeffs, r):
-    # enumerate supplies k=0,1,2,... and the corresponding coefficient c. For [a,b,c] this is a +
-    # b*r + c*r*r; the constant term comes first, unlike polynomial APIs that expect highest
-    # degree first.
+    # enumerate supplies k=0,1,2,... and the corresponding coefficient c.
+    # For [a,b,c] this is a + b*r + c*r*r; the constant term comes first, unlike polynomial APIs that expect highest degree first.
     return sum(c * (r**k) for k, c in enumerate(coeffs))
 
 
@@ -134,8 +133,7 @@ def _gauss_solve(A, b):
 
 
 def r_squared(xs, ys, coeffs):
-    # This score describes fit to the supplied points. A close fit is not a guarantee that the
-    # curve extrapolates well outside the sampled range.
+    # This score describes fit to the supplied points. A close fit is not a guarantee that the curve extrapolates well outside the sampled range.
     mean = sum(ys) / len(ys)
     ss_tot = sum((y - mean) ** 2 for y in ys) or 1e-9
     ss_res = sum((y - poly_eval(coeffs, x)) ** 2 for x, y in zip(xs, ys))

@@ -47,8 +47,8 @@ S3 = _load_series3_module()
 
 
 def _select_device() -> str:
-    # The RTX workstation can briefly report CUDA unavailable while the driver
-    # finishes initializing. Never silently launch a full training run on CPU.
+    # The RTX workstation can briefly report CUDA unavailable while the driver finishes initializing.
+    # Never silently launch a full training run on CPU.
     for _ in range(5):
         try:
             torch.empty(1, device = "cuda")
@@ -96,8 +96,7 @@ class TemporalSample:
 
 
 def parse_photo_identity(path: Path, root: Path) -> tuple[str, float | None]:
-    # Recover the recording and timestamp from the capture name, not the directory listing
-    # order; filenames from different drives can sort together.
+    # Recover the recording and timestamp from the capture name, not the directory listing order; filenames from different drives can sort together.
     match = _PHOTO_NAME_RE.match(path.name)
 
     if match is None:
@@ -195,8 +194,7 @@ def frozen_series3_split(
     frames: Sequence[FrameRecord], val_fraction: float = 0.10, window_size: int = 100
 ) -> tuple[dict[int, str], dict[str, int]]:
     """Reproduce the Series 3 path-sorted, strided 100-frame validation split."""
-    # Reuse the earlier frame partition before constructing temporal windows, so a comparison is
-    # not confounded by changing which examples were held out.
+    # Reuse the earlier frame partition before constructing temporal windows, so a comparison is not confounded by changing which examples were held out.
     order = sorted(range(len(frames)), key = lambda i: str(frames[i].path))
     count = len(order)
     window_size = max(1, int(window_size))
@@ -228,8 +226,7 @@ def frozen_series3_split(
 
 
 def _window_has_bad_gap(frames: Sequence[FrameRecord], max_gap_sec: float) -> bool:
-    # Two adjacent entries in a list need not be adjacent camera frames. A long recording gap
-    # invalidates the motion history between them.
+    # Two adjacent entries in a list need not be adjacent camera frames. A long recording gap invalidates the motion history between them.
     if max_gap_sec <= 0:
         return False
 
@@ -307,8 +304,8 @@ def build_temporal_samples(
 
 
 def mirror_angles(values: np.ndarray) -> np.ndarray:
-    # Reflect the entire steering sequence about straight ahead. Reflecting just the image would
-    # reverse the meaning of a turn.
+    # Reflect the entire steering sequence about straight ahead.
+    # Reflecting just the image would reverse the meaning of a turn.
     return 180.0 - values
 
 
@@ -391,9 +388,8 @@ class Series4Dataset(Dataset):
 
     def __getitem__(self, index: int):
         sample = self.samples[index]
-        # Decode str(sample.anchor.path) into an array. With default color loading OpenCV gives
-        # BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid
-        # empty image.
+        # Decode str(sample.anchor.path) into an array.
+        # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
         image = cv2.imread(str(sample.anchor.path), cv2.IMREAD_COLOR)
 
         if image is None:
@@ -452,9 +448,8 @@ class Series4Dataset(Dataset):
 
         return (
             S3.image_to_tensor(image),
-            # Wrap history.astype(np.float32, copy=False) as a PyTorch tensor. When the NumPy
-            # array and tensor share CPU storage, changing one can change the other; wrapping an
-            # array does not transfer it to the GPU.
+            # Wrap history.astype(np.float32, copy=False) as a PyTorch tensor.
+            # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the GPU.
             torch.from_numpy(history.astype(np.float32, copy = False)),
             torch.from_numpy(targets.astype(np.float32, copy = False)),
         )
@@ -493,10 +488,9 @@ class SidewalkPilotV4(nn.Module):
             raise ValueError("bounded_residual fusion requires target history")
 
         self.backbone = S3.SidewalkPilotV3().backbone
+
+        # Reduce the visual grid to a fixed-size vector before combining it with driving history.
         self.image_encoder = nn.Sequential(
-            # Pool each channel down to the requested output grid. The output size is specified in
-            # cells, not as a fixed kernel width, so the following layer can receive a predictable
-            # spatial shape.
             nn.AdaptiveAvgPool2d((6, 10)),
             nn.Flatten(),
             nn.Linear(160 * 6 * 10, 512),
@@ -508,10 +502,8 @@ class SidewalkPilotV4(nn.Module):
         )
 
         if self.history_steps and self.history_fusion_mode == "full":
+            # Project the configured number of history steps into 64 learned features per example.
             self.history_encoder = nn.Sequential(
-                # Register a learned weight matrix and optional bias. The last input dimension
-                # must match in_features; each output feature is a weighted sum across that
-                # dimension, not a separate copy of the input.
                 nn.Linear(self.history_steps, 32),
                 nn.ELU(inplace = True),
                 nn.Linear(32, 64),
@@ -568,10 +560,8 @@ class SidewalkPilotV4(nn.Module):
             raise ValueError("This Series 4 model requires target_history.")
 
         if self.history_steps and self.history_fusion_mode == "full":
+            # Concatenate history and visual features along the feature axis, preserving the batch dimension.
             fused = self.fusion(
-                # Join tensors along an existing dimension. The dimension of concatenation grows
-                # by the sum of their sizes; all other dimensions must agree. This differs from
-                # stacking, which creates a new dimension.
                 torch.cat(
                     (visual, self.history_encoder(self.history_features(target_history))), dim = 1
                 )
@@ -600,14 +590,14 @@ class SidewalkPilotV4(nn.Module):
 
 
 def split_hybrid_output(output: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    # Slice only the last axis: temporal variants keep their separate horizon
-    # and batch dimensions. Unlike the Series 3 head, there is no throttle slot.
+    # Slice only the last axis: temporal variants keep their separate horizon and batch dimensions.
+    # Unlike the Series 3 head, there is no throttle slot.
     return output[..., :NUM_STEER_CLASSES], output[..., NUM_STEER_CLASSES:]
 
 
 def decode_hybrid(output: torch.Tensor) -> torch.Tensor:
-    # A steering bucket gives the rough direction. Combine it with the offset for that bucket to
-    # recover a continuous steering angle.
+    # A steering bucket gives the rough direction.
+    # Combine it with the offset for that bucket to recover a continuous steering angle.
     logits, offset_raw = split_hybrid_output(output)
     classes = torch.argmax(logits, dim = -1)
     offsets = torch.sigmoid(offset_raw).gather(-1, classes.unsqueeze(-1)).squeeze(-1)
@@ -645,8 +635,8 @@ def temporal_hybrid_loss(
         target = targets[:, horizon]
         true_class, true_offset = S3.steer_target_class_offset(target)
         logits, offset_raw = split_hybrid_output(output[:, horizon])
-        # The first argument is raw class scores, not winning class IDs. Cross-entropy applies
-        # log-softmax across classes and uses the target ID to select the correct-class penalty.
+        # The first argument is raw class scores, not winning class IDs.
+        # Cross-entropy applies log-softmax across classes and uses the target ID to select the correct-class penalty.
         # Taking argmax first would discard the gradient this loss needs.
         cross_entropy = F.cross_entropy(logits, true_class, weight = class_weights, reduction = "none")
         class_loss = (
@@ -703,8 +693,8 @@ def make_class_weights(dataset: Series4Dataset, power: float) -> tuple[torch.Ten
 def make_sampler(dataset: Series4Dataset, samples_per_epoch: int, balance_power: float):
     counts = class_counts(dataset)
     nonzero = [count for count in counts if count]
-    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
-    # outlier can shift the mean much more than it shifts this estimate.
+    # The median is the middle ordered sample (or the mean of the two middle values).
+    # An extreme outlier can shift the mean much more than it shifts this estimate.
     median = float(np.median(nonzero)) if nonzero else 1.0
     weights = []
 
@@ -714,8 +704,8 @@ def make_sampler(dataset: Series4Dataset, samples_per_epoch: int, balance_power:
         weights.append(balance * S3.source_weight(sample.anchor.source))
 
     count = int(samples_per_epoch) if int(samples_per_epoch) > 0 else len(dataset)
-    # Give dataset indices different selection probabilities. These weights affect which examples
-    # enter a batch, not the labels stored in those examples or the class weights inside the loss.
+    # Give dataset indices different selection probabilities.
+    # These weights affect which examples enter a batch, not the labels stored in those examples or the class weights inside the loss.
     return WeightedRandomSampler(weights, num_samples = count, replacement = True)
 
 
@@ -733,9 +723,8 @@ def build_loader(dataset, batch_size: int, workers: int, sampler = None, shuffle
     if workers > 0:
         kwargs.update(persistent_workers = True, prefetch_factor = 2)
 
-    # Wrap a dataset in a batch iterator. The dataset defines one example; batching and sampling
-    # determine which examples are returned together. A loader does not decide which photos are
-    # legally in the test partition.
+    # Wrap a dataset in a batch iterator.
+    # The dataset defines one example; batching and sampling determine which examples are returned together. A loader does not decide which photos are legally in the test partition.
     return DataLoader(**kwargs)
 
 
@@ -753,8 +742,7 @@ def evaluate(
     histories = []
 
     # Inside this block PyTorch does not build the gradient graph for normal tensor operations.
-    # The forward calculation still runs; disabling gradients and changing dropout or
-    # normalization behavior are separate choices.
+    # The forward calculation still runs; disabling gradients and changing dropout or normalization behavior are separate choices.
     with torch.no_grad():
         for images, history, targets in loader:
             images = images.to(DEVICE, non_blocking = True)
@@ -784,9 +772,8 @@ def evaluate(
     errors = current_predicted - current_actual
     predicted_classes = np.asarray([S3.steer_class_index(value) for value in current_predicted])
     actual_classes = np.asarray([S3.steer_class_index(value) for value in current_actual])
-    # Treat each nonnegative integer in predicted_classes as a bin index. The output at index k
-    # counts occurrences of k, so a connected-component ID grid can be reduced to component areas
-    # without one loop per region.
+    # Treat each nonnegative integer in predicted_classes as a bin index.
+    # The output at index k counts occurrences of k, so a connected-component ID grid can be reduced to component areas without one loop per region.
     predicted_bucket_counts = np.bincount(predicted_classes, minlength = NUM_STEER_CLASSES).astype(
         np.int64
     )
@@ -844,8 +831,8 @@ def evaluate(
 def make_counterfactual_history(history: torch.Tensor) -> torch.Tensor:
     """Create plausible but image-independent trends for history robustness training."""
 
-    # Hold the camera evidence fixed while changing the supplied history. Differences expose how
-    # much the model relies on previous commands.
+    # Hold the camera evidence fixed while changing the supplied history.
+    # Differences expose how much the model relies on previous commands.
     if history.shape[1] < 3:
         raise ValueError("Counterfactual history requires at least three values.")
 
@@ -877,8 +864,8 @@ def evaluate_history_robustness(
     if not model.history_steps:
         return {}
 
-    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
-    # returns the same module; it neither computes a prediction nor disables gradient tracking.
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior.
+    # It returns the same module; it neither computes a prediction nor disables gradient tracking.
     model.eval()
     neutral_errors = []
     trend_spans = []
@@ -973,8 +960,7 @@ def evaluate_closed_loop(
 ) -> dict[str, float]:
     """Evaluate PC/PCF using each preceding prediction as the next history value."""
 
-    # Feeding model decisions back into history asks a different question from evaluating with
-    # recorded driver history at every step.
+    # Feeding model decisions back into history asks a different question from evaluating with recorded driver history at every step.
     if not model.history_steps:
         return {}
 
@@ -1038,10 +1024,8 @@ def evaluate_closed_loop(
 
 
 def checkpoint_payload(model: SidewalkPilotV4, experiment: str, contract: str, args) -> dict:
+    # Save learned tensors alongside the Series 4 contract so a loader can reconstruct and interpret the model.
     return {
-        # PyTorch collects named parameters and persistent buffers (such as normalization
-        # statistics) into a mapping. That describes the model's numeric state, not its optimizer
-        # history or input photos.
         "model_state_dict": model.state_dict(),
         "series4_config": {
             "experimental": True,
@@ -1064,8 +1048,8 @@ def add_wandb_bucket_metrics(
     metrics: dict[str, float | list[float] | list[int]],
 ) -> None:
     for class_index, (bucket_name, _, _) in enumerate(S3.STEER_CLASS_BINS):
-        # Keep the Series 3 names for direct cross-run W&B charts. Target
-        # counts distinguish an absent validation class from prediction collapse.
+        # Keep the Series 3 names for direct cross-run W&B charts.
+        # Target counts distinguish an absent validation class from prediction collapse.
         payload[f"bucket_{bucket_name}"] = metrics["predicted_bucket_counts"][class_index]
         payload[f"target_bucket_{bucket_name}"] = metrics["target_bucket_counts"][class_index]
         payload[f"recall_{bucket_name}"] = metrics["bucket_recalls"][class_index]
@@ -1086,9 +1070,9 @@ def load_checkpoint(path: Path, device: str = DEVICE) -> tuple[SidewalkPilotV4, 
         history_logit_residual_scale = config.get("history_logit_residual_scale", 0.35),
         history_offset_residual_scale = config.get("history_offset_residual_scale", 0.35),
     ).to(device)
-    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from
-    # payload['model_state_dict'] into the layers of the model already constructed here. This
-    # restores learned numbers, not the Python implementation of forward().
+    # A state_dict maps parameter and buffer names to tensors.
+    # Copy the saved values from payload['model_state_dict'] into the layers of the model already constructed here.
+    # This restores learned numbers, not the Python implementation of forward().
     model.load_state_dict(payload["model_state_dict"], strict = True)
     model.eval()
     return model, config
@@ -1116,9 +1100,8 @@ def export_onnx(checkpoint_path: Path, output_path: Path, opset: int = 17) -> Pa
         input_names = ["image"]
         dynamic_axes = {"image": {0: "batch"}, "steering_raw": {0: "batch"}}
 
-    # Trace or capture the model's tensor computations for the example inputs and serialize that
-    # inference graph. The ONNX file describes operations and weights, not the Python training
-    # loop that produced them.
+    # Trace or capture the model's tensor computations for the example inputs and serialize that inference graph.
+    # The ONNX file describes operations and weights, not the Python training loop that produced them.
     torch.onnx.export(
         model,
         inputs,
@@ -1317,8 +1300,8 @@ def run_fixed_experiment(
         history_logit_residual_scale = args.history_logit_residual_scale,
         history_offset_residual_scale = args.history_offset_residual_scale,
     ).to(DEVICE)
-    # Yield parameter tensors registered by the network's layers. An optimizer needs the
-    # parameters themselves, not just their names or copies of their current values.
+    # Yield parameter tensors registered by the network's layers.
+    # An optimizer needs the parameters themselves, not just their names or copies of their current values.
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
 
     with torch.no_grad():
@@ -1339,9 +1322,9 @@ def run_fixed_experiment(
     sampler = make_sampler(train_dataset, args.samples_per_epoch, args.sampler_balance_power)
     train_loader = build_loader(train_dataset, args.batch_size, args.workers, sampler = sampler)
     val_loader = build_loader(val_dataset, args.batch_size, max(0, args.workers // 2))
-    # Construct an optimizer around the supplied parameters. AdamW tracks gradient statistics for
-    # adaptive updates and applies weight decay separately from the loss gradient. Creating it
-    # does not take a training step.
+    # Construct an optimizer around the supplied parameters.
+    # AdamW tracks gradient statistics for adaptive updates and applies weight decay separately from the loss gradient.
+    # Creating it does not take a training step.
     optimizer = optim.AdamW(model.parameters(), lr = args.lr, weight_decay = args.weight_decay)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max = max(1, args.epochs))
 
@@ -1460,9 +1443,8 @@ def run_fixed_experiment(
                 trajectory_loss_value = float(trajectory_loss.detach().item())
 
             optimizer.zero_grad(set_to_none = True)
-            # Differentiate this scalar loss with respect to the trainable tensors used to compute
-            # it. PyTorch accumulates the results in each parameter's .grad; this call does not
-            # itself change a weight.
+            # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
+            # PyTorch accumulates the results in each parameter's .grad; this call does not itself change a weight.
             loss.backward()
             gradient_norm = float(
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
@@ -1564,8 +1546,7 @@ def run_fixed_experiment(
             best_mae = float(metrics["mae"])
             best_epoch = epoch
             # Serialize checkpoint_payload(model, experiment, contract, args) into a checkpoint.
-            # The contents depend on the object passed here: model tensors alone are enough for
-            # some inference paths but not for an exact optimizer resume.
+            # The contents depend on the object passed here: model tensors alone are enough for some inference paths but not for an exact optimizer resume.
             torch.save(checkpoint_payload(model, experiment, contract, args), best_path)
             print(
                 f"[save] best {best_version}: epoch={epoch} MAE={best_mae:.3f} "

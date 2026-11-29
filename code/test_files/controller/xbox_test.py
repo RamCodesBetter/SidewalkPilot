@@ -54,8 +54,7 @@ MAX_MESSAGES = 15
 
 def add_message(msg, color = WHITE):
     """Adds a message to the display list."""
-    # Keep event history visible: a momentary button transition may already be over by the time
-    # someone looks at the current controller state.
+    # Keep event history visible: a momentary button transition may already be over by the time someone looks at the current controller state.
     messages.append({"text": msg, "color": color, "timestamp": time.time()})
 
     if len(messages) > MAX_MESSAGES:
@@ -69,8 +68,8 @@ add_message("Look at the console for detailed output.", GREEN)
 add_message("Press ESC or close window to quit.", GREEN)
 
 while running:
-    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
-    # they are different from asking a joystick for its current axis position.
+    # Remove pending input events from Pygame's queue.
+    # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
@@ -89,14 +88,12 @@ while running:
                 print(msg)
                 add_message(msg, WHITE)
             elif event.type == pygame.JOYAXISMOTION:
-                # Axis values typically range from -1.0 to 1.0
-                # Triggers might be 0.0 to 1.0 or -1.0 to 1.0 depending on controller/driver
+                # Axis values typically range from -1.0 to 1.0 Triggers might be 0.0 to 1.0 or -1.0 to 1.0 depending on controller/driver
                 msg = f"Axis {event.axis} moved to {event.value:.3f}"
                 print(msg)
                 add_message(msg)
             elif event.type == pygame.JOYHATMOTION:
-                # Hat values are tuples (x, y) where -1, 0, 1 represent direction
-                # E.g., (1, 0) is right, (0, 1) is up, (-1, -1) is down-left
+                # Hat values are tuples (x, y) where -1, 0, 1 represent direction E.g., (1, 0) is right, (0, 1) is up, (-1, -1) is down-left
                 msg = f"Hat {event.hat} moved to {event.value}"
                 print(msg)
                 add_message(msg)
@@ -125,8 +122,8 @@ while running:
         screen.blit(text_surface, (50, y_offset))
         y_offset += text_surface.get_height() + 5
 
-    # Present the newly drawn surface in the display window. Changing pixels on the drawing
-    # surface and making that frame visible are separate steps.
+    # Present the newly drawn surface in the display window.
+    # Changing pixels on the drawing surface and making that frame visible are separate steps.
     pygame.display.flip()
     pygame.time.Clock().tick(30)  # Limit frame rate
 

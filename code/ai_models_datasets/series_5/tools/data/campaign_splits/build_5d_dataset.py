@@ -19,8 +19,7 @@ def build(history, output):
     if digest(old / "manifest.json") != split["manifest_sha256"]:
         raise ValueError("Prior split manifest mismatch")
 
-    # Index prior image IDs by partition. A frame already used for C/E testing must not reappear
-    # as new D training data.
+    # Index prior image IDs by partition. A frame already used for C/E testing must not reappear as new D training data.
     pinned = {i: k for k, ids in split["partitions"].items() for i in ids}
     first, full = history / "strict-pass-10000", history / "series5-df-screen"
     invpath = history / "series5-5CD-labeling/manifest.json"
@@ -71,9 +70,11 @@ def build(history, output):
         row = photos[i]
         path = source / row["image"]
         h = phash(path)
-        # At most four differing bits cannot change all five chunks. Only images
-        # sharing a chunk need the full Hamming-distance check.
+        # At most four differing bits cannot change all five chunks.
+        # Only images sharing a chunk need the full Hamming-distance check.
         keys = [(k, (h >> (13 * k)) & 8191) for k in range(5)]
+
+        # Link hash-bin candidates only if their fingerprints differ in at most four bits.
         neighbors = {
             find(j) for key in keys for v, j in bins[key].items() if (v ^ h).bit_count() <= 4
         }
@@ -84,9 +85,8 @@ def build(history, output):
             neighbors.update(
                 find(j)
                 for _, j in entries[
-                    # Find the first index where the search value could be inserted without
-                    # breaking sorted order. It may point at a neighbor or the end rather than an
-                    # exact match.
+                    # Find the first index where the search value could be inserted without breaking sorted order.
+                    # It may point at a neighbor or the end rather than an exact match.
                     bisect_left(entries, (t - 0.5, "")) : bisect_right(entries, (t + 0.5, "z"))
                 ]
                 if j in parent
@@ -98,8 +98,8 @@ def build(history, output):
             labels.add(pinned[i])
 
         if len(labels) > 1:
-            # A new frame can resemble train AND test. Dropping that bridge keeps
-            # both old assignments intact instead of leaking one scene across splits.
+            # A new frame can resemble train AND test.
+            # Dropping that bridge keeps both old assignments intact instead of leaking one scene across splits.
             if i in pinned:
                 raise ValueError("Old split already crosses groups")
 
@@ -138,9 +138,8 @@ def build(history, output):
         len(free),
         flush = True,
     )
-    # Construct a separate pseudorandom generator initialized from 20261122. Repeating its seed
-    # and input order reproduces its choices without having to reset the process-wide random
-    # stream.
+    # Construct a separate pseudorandom generator initialized from 20261122.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     random.Random(20261122).shuffle(free)
     n = len(parent)
     target = round(n * 0.1)
@@ -235,8 +234,8 @@ def build(history, output):
                 )
 
         def save(name, data):
-            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
-            # or a socket is a separate operation.
+            # Serialize Python values to JSON text.
+            # This returns a string; writing bytes to a file or a socket is a separate operation.
             (d / name).write_text(json.dumps(data, indent = 2) + "\n")
 
         save(

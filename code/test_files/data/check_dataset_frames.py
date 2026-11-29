@@ -33,15 +33,13 @@ ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 def check_one(path):
     """Return (path, [flags]). Empty flag list == clean frame."""
-    # Inspect individual frames rather than trusting file extensions; a file can be present in a
-    # dataset but not decode as a valid image.
+    # Inspect individual frames rather than trusting file extensions; a file can be present in a dataset but not decode as a valid image.
     flags = []
 
     # 1) header parse / corruption
     try:
         # Pillow can identify a file and read its header before decompressing all the pixels.
-        # Opening successfully therefore isn't the same as proving the whole frame can be decoded;
-        # the context closes the file handle afterward.
+        # Opening successfully therefore isn't the same as proving the whole frame can be decoded; the context closes the file handle afterward.
         with Image.open(path) as im:
             im.verify()
     except Exception:

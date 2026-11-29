@@ -30,8 +30,8 @@ from prepare_reviewed_dataset import (
 
 class ReviewedDatasetTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -47,8 +47,7 @@ class ReviewedDatasetTests(unittest.TestCase):
         source = self.inputs / name
         Image.new("RGB", tuple(reversed(pixels.shape)), (self.number * 30, 100, 30)).save(source)
         mask = source.with_suffix(".png")
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(pixels).save(mask)
         evidence = source.with_suffix(".json")
         value = {"schema": "fixture-review", "decision": "correct"}
@@ -78,8 +77,8 @@ class ReviewedDatasetTests(unittest.TestCase):
                 ],
             }
 
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         evidence.write_text(json.dumps(value))
         return {
             "source_name": name,
@@ -118,16 +117,15 @@ class ReviewedDatasetTests(unittest.TestCase):
     def test_binary_uncertainty_is_preserved(self):
         pixels = np.array([[0, 1, 255]], dtype = np.uint8)
         labels, kind = binary_labels(pixels, "binary-class1-reference")
-        # Require the computed entries to match the expected array exactly. For discrete class
-        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
-        # here.
+        # Require the computed entries to match the expected array exactly.
+        # For discrete class IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance here.
         np.testing.assert_array_equal(labels, pixels)
         self.assertEqual(kind, "binary-reference")
         self.assertFalse(np.shares_memory(labels, pixels))
 
     def test_unreviewed_classes_and_zero_become_ignore(self):
-        # Positive-only annotations cannot establish what the unmarked surface is. Preserve that
-        # limitation when preparing training targets.
+        # Positive-only annotations cannot establish what the unmarked surface is.
+        # Preserve that limitation when preparing training targets.
         pixels = np.array([[0, 1, 2, 11, 255]], dtype = np.uint8)
         labels, kind = binary_labels(pixels, "class-1-only")
         np.testing.assert_array_equal(labels, [[255, 1, 255, 255, 255]])
@@ -146,8 +144,7 @@ class ReviewedDatasetTests(unittest.TestCase):
             (np.array([1], dtype = np.uint8), "class-1-only"),
             (np.array([[1]], dtype = np.uint8), "unknown"),
         ):
-            # Associate a case label with an individual trial inside one test. A failure
-            # identifies the particular inputs rather than only the enclosing test method.
+            # Associate a case label with an individual trial inside one test. A failure identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(scope = scope, pixels = pixels), self.assertRaises(ValueError):
                 binary_labels(pixels, scope)
 
@@ -196,8 +193,7 @@ class ReviewedDatasetTests(unittest.TestCase):
         candidate = self.candidate([[0, 1, 255]], correction = True)
         path = Path(candidate["evidence_path"])
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         original = json.loads(path.read_text())
 
         for change in (

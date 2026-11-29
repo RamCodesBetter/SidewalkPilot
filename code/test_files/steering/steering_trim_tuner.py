@@ -71,8 +71,7 @@ def clamp(value: float, min_value: float, max_value: float) -> float:
 
 
 def print_trim(angle_deg: float) -> None:
-    # Report the trim separately from the center command: the physical linkage can need an
-    # offset even when the logical steering request is straight.
+    # Report the trim separately from the center command: the physical linkage can need an offset even when the logical steering request is straight.
     center_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
     delta_deg = angle_deg - center_deg
     center_offset = delta_deg / center_deg if center_deg else 0.0
@@ -129,8 +128,8 @@ def main() -> int:
     print("  Share: quit")
     print_trim(angle)
 
-    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
-    # change to the display hardware's refresh setting.
+    # Create a clock that can pace successive frames.
+    # Its tick rate is a loop timing tool, not a change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
     previous_hat_x = 0
     previous_buttons = {

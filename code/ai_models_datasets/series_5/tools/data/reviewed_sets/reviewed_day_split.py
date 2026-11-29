@@ -10,8 +10,7 @@ PARTITIONS = ("train", "validation", "test")
 
 
 def recording_day(row):
-    # Grouping by date puts separate drives from that day on the same side of the split, unlike
-    # grouping only by run ID.
+    # Grouping by date puts separate drives from that day on the same side of the split, unlike grouping only by run ID.
     # For "2026_07_02_run_2", rsplit("_run_", 1) splits once from the right into ["2026_07_02",
     # "2"]. Index [0] keeps the date. That is why runs 1 and 2 on the same day produce the same
     # grouping key.
@@ -19,8 +18,8 @@ def recording_day(row):
 
 
 def validate_split(manifest, split, manifest_hash):
-    # Check memberships when loading as well as when creating them. Edited or stale manifests
-    # must not introduce leakage silently.
+    # Check memberships when loading as well as when creating them.
+    # Edited or stale manifests must not introduce leakage silently.
     if (
         split.get("schema") != "sidewalkpilot-binary-day-split-v1"
         or split["manifest_sha256"] != manifest_hash
@@ -92,6 +91,8 @@ def create_split(dataset, output, days):
         "limitations": "Same-day runs stay together. Different days may revisit the same route; visual/geographic independence is not established. These labels were already reviewed during development.",
     }
     partitions = validate_split(manifest, split, split["manifest_sha256"])
+
+    # Report achieved split sizes and supervision mix rather than assuming the target fractions were exact.
     split["summary"] = {
         name: {
             "images": len(rows),

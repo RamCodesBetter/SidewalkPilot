@@ -6,9 +6,8 @@ import datetime
 def init_csv_logger(csv_filename, csv_headers):
     try:
         csv_file = open(csv_filename, "a", newline = "")
-        # The writer encodes fields in CSV order; it does not infer their meaning from variable
-        # names. The file handle owns the stream, while writerow sends one sequence of fields to
-        # it.
+        # The writer encodes fields in CSV order; it does not infer their meaning from variable names.
+        # The file handle owns the stream, while writerow sends one sequence of fields to it.
         csv_writer = csv.writer(csv_file)
 
         if csv_file.tell() == 0:
@@ -22,8 +21,8 @@ def init_csv_logger(csv_filename, csv_headers):
 
 
 def log_data_to_csv(csv_file, csv_writer, state, metrics, cpu_percent, memory_percent, cpu_temp):
-    # Keep related telemetry in the same row. Matching a steering output to the wrong sample
-    # would distort later takeover analysis.
+    # Keep related telemetry in the same row.
+    # Matching a steering output to the wrong sample would distort later takeover analysis.
     if not csv_writer:
         return
 

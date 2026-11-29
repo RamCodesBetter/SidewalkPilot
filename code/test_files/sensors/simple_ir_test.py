@@ -4,8 +4,8 @@ import time
 import RPi.GPIO as GPIO  # Using RPi.GPIO for cleanup robustness
 
 # --- CONFIGURATION ---
-# This board reports an obstacle as a low signal. Do not interpret a one as obstacle-present
-# when comparing the output to its indicator LED.
+# This board reports an obstacle as a low signal.
+# Do not interpret a one as obstacle-present when comparing the output to its indicator LED.
 IR_SENSOR_PIN = (
     27  # <<< IMPORTANT: Make sure this matches the GPIO pin your IR sensor's OUT is connected to
 )
@@ -18,8 +18,7 @@ print(" - Object in front:   Sensor LED ON,  Script output: Value 0 (LOW)")
 print("Press Ctrl+C to exit.")
 print("---------------------------------")
 
-# Use BCM pin numbering for gpiozero compatibility if mixing with RPi.GPIO
-# gpiozero uses BCM by default.
+# Use BCM pin numbering for gpiozero compatibility if mixing with RPi.GPIO gpiozero uses BCM by default.
 # GPIO.setmode(GPIO.BCM) # This line is not strictly needed if only using gpiozero
 
 try:
@@ -33,9 +32,7 @@ try:
     time.sleep(2)  # Give a moment before starting loop
 
     while True:
-        # value is gpiozero's logical activation state, not a voltage in volts. pull_up and
-        # active-state conventions matter when comparing that number to the sensor LED or a
-        # multimeter reading on the pin.
+        # value is gpiozero's logical activation state, not a voltage in volts. pull_up and active-state conventions matter when comparing that number to the sensor LED or a multimeter reading on the pin.
         sensor_value = ir_sensor.value
 
         if sensor_value == 0:
@@ -56,8 +53,7 @@ finally:
         ir_sensor.close()
         print(f"GPIO {IR_SENSOR_PIN} closed (via gpiozero).")
 
-    # Fallback cleanup using RPi.GPIO if direct gpiozero close isn't enough or for general cleanup
-    # This is more for robustness in a standalone script.
+    # Fallback cleanup using RPi.GPIO if direct gpiozero close isn't enough or for general cleanup This is more for robustness in a standalone script.
     # In your main app, gpiozero's close() on each device in the finally block is usually sufficient.
     try:
         GPIO.cleanup(IR_SENSOR_PIN)  # Clean up the specific pin

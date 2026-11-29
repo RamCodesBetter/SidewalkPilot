@@ -68,8 +68,8 @@ def parse_float(value: object, default: float = 0.0) -> float:
 
 
 def parse_optional_float(value: object) -> float | None:
-    # A missing telemetry field is different from a measured zero. Keep absence explicit when
-    # summarizing older logs.
+    # A missing telemetry field is different from a measured zero.
+    # Keep absence explicit when summarizing older logs.
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -112,8 +112,7 @@ def model_from_row(row: dict[str, str]) -> str:
 
     try:
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         payload = json.loads(raw)
     except (TypeError, ValueError):
         return ""
@@ -135,8 +134,7 @@ def classify_disengagement(
     min_segment_s: float,
     allow_unknown: bool,
 ) -> tuple[bool, str]:
-    # Use recorded context to classify the interruption. A disengagement alone does not
-    # establish that the steering model caused it.
+    # Use recorded context to classify the interruption. A disengagement alone does not establish that the steering model caused it.
     if segment_s < min_segment_s:
         return False, f"segment shorter than {min_segment_s:g}s"
 

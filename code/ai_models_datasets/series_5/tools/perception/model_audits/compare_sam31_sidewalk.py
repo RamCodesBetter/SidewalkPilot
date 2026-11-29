@@ -40,6 +40,7 @@ def detector_state(checkpoint):
     if not checkpoint or any(not k.startswith(("detector.", "tracker.")) for k in checkpoint):
         raise ValueError("Unexpected checkpoint root keys")
 
+    # Strip the detector namespace so checkpoint keys match the standalone detector module.
     detector = {
         k.removeprefix("detector."): v for k, v in checkpoint.items() if k.startswith("detector.")
     }
@@ -61,8 +62,7 @@ def load_detector(source, checkpoint, torch, native_sam3_control = False):
         model = builder.build_sam3_image_model(
             device = "cpu", load_from_HF = False, enable_inst_interactivity = False
         )
-        # Retain the checkpoint's auxiliary neck for strict loading, without
-        # constructing a tracker or using its outputs for image grounding.
+        # Retain the checkpoint's auxiliary neck for strict loading, without constructing a tracker or using its outputs for image grounding.
         model.backbone.vision_backbone = builder._create_vision_backbone(
             enable_inst_interactivity = True
         )
@@ -99,14 +99,14 @@ def load_detector(source, checkpoint, torch, native_sam3_control = False):
         "missing_detector_keys": [],
         "unexpected_detector_keys": [],
     }
-    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
-    # returns the same module; it neither computes a prediction nor disables gradient tracking.
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior.
+    # It returns the same module; it neither computes a prediction nor disables gradient tracking.
     return model.eval().to("cuda"), report
 
 
 def hf_outputs(raw, joint_scores):
-    # The postprocessor expects scores in a particular representation. If presence is already
-    # folded into a candidate score, applying it again would change which masks pass.
+    # The postprocessor expects scores in a particular representation.
+    # If presence is already folded into a candidate score, applying it again would change which masks pass.
     from torchvision.ops import box_convert
 
     logits = raw["pred_logits"]
@@ -231,9 +231,7 @@ def main():
     if head != COMMIT or dirty or sha256(args.checkpoint) != expected_hash:
         raise ValueError("Official source or checkpoint differs from the pinned diagnostic")
 
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     old_config = json.loads((args.sam3_results / "config.json").read_text())
 
     for filename, digest in old_config["checkpoint_files"].items():
@@ -323,9 +321,8 @@ def main():
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     rows = []
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode(), torch.autocast(device_type = "cuda", dtype = torch.bfloat16):
         for number, frame in enumerate(selection["frames"], 1):
             identity = frame if explicit_selection else frame["record"]
@@ -342,9 +339,8 @@ def main():
             inputs = hf_processor(images = image, text = args.prompt, return_tensors = "pt")
             pixels = inputs.pixel_values.to("cuda")
             torch.cuda.synchronize()
-            # Read a high-resolution elapsed-time clock. Only the difference between two readings
-            # represents a duration; a GPU operation may require synchronization before its
-            # completion is actually timed.
+            # Read a high-resolution elapsed-time clock.
+            # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
             start = time.perf_counter()
             backbone = (
                 model.backbone.forward_image(pixels)
@@ -373,6 +369,7 @@ def main():
             if not all(torch.isfinite(raw[k]).all().item() for k in keys):
                 raise ValueError("Non-finite detector output")
 
+            # Move detached outputs to CPU arrays; compact mode omits the large per-instance mask tensor.
             raw_arrays = {
                 k: raw[k].detach().float().cpu().numpy()
                 for k in keys
@@ -388,6 +385,8 @@ def main():
             union = union_instances(masks, (image.height, image.width))
             raw_path = f"raw/{number:02d}.npz"
             np.savez_compressed(out / raw_path, **raw_arrays)
+
+            # Save each proposal separately so a merged mask cannot hide disagreement between instances.
             instances = [
                 save_binary(out, f"{number:02d}-instance-{i:03d}", mask)
                 for i, mask in enumerate(masks)
@@ -398,9 +397,8 @@ def main():
                 "size": identity["size"],
                 "source_sha256": identity["source_sha256"],
                 "model_forward_seconds": seconds,
-                # Build a SHA-256 digest from bytes. The digest identifies the exact byte
-                # sequence, not visual similarity: re-encoding the same photograph can change the
-                # hash.
+                # Build a SHA-256 digest from bytes.
+                # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
                 "pixel_values_sha256": hashlib.sha256(
                     inputs.pixel_values.numpy().tobytes()
                 ).hexdigest(),
@@ -425,9 +423,8 @@ def main():
                 with Image.open(old_path) as handle:
                     prior = np.asarray(handle) == 1
 
-                # Count entries other than zero. On a Boolean condition this counts True pixels;
-                # on a raw label grid it would count every nonzero ID, including an ignore ID if
-                # present.
+                # Count entries other than zero.
+                # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
                 row["sam3_mask_different_pixels"] = int(np.count_nonzero(union != prior))
                 views.append(("SAM 3 / HF baseline, sidewalk / 0.5", prior))
 
@@ -440,9 +437,9 @@ def main():
             )
             write_json(out / "records" / f"{number:02d}.json", row)
             rows.append(row)
+
+            # Report per-photo progress using union area so overlapping SAM proposals do not count sidewalk pixels twice.
             print(
-                # Serialize Python values to JSON text. This returns a string; writing bytes to a
-                # file or a socket is a separate operation.
                 json.dumps(
                     {
                         "completed": number,

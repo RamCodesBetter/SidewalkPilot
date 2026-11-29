@@ -31,16 +31,16 @@ class Logits(torch.nn.Module):
         self.model = model
 
     def forward(self, image):
-        # Export raw logits as the ONNX output. Keeping the class decision outside the graph
-        # lets the parity check compare scores, not just winning IDs.
+        # Export raw logits as the ONNX output.
+        # Keeping the class decision outside the graph lets the parity check compare scores, not just winning IDs.
         return self.model(image)["out"]
 
 
 def export(checkpoint, output, name):
-    # Check the exported graph against the loaded PyTorch checkpoint, not merely that an ONNX
-    # file was written successfully.
+    # Check the exported graph against the loaded PyTorch checkpoint, not merely that an ONNX file was written successfully.
     from series_5_sidewalkpilot_trainer import ConvNeXtRecipe
 
+    # Checkpoint suffixes identify different selections, not different C/E network architectures.
     families = {
         "SidewalkPilot-v5." + suffix: ConvNeXtRecipe
         for suffix in ("C", "Cb", "Cs", "E", "Eb", "Es")
@@ -57,9 +57,8 @@ def export(checkpoint, output, name):
     output.mkdir(parents = True, exist_ok = True)
     target = output / (name + ".onnx")
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode():
         expected = model(sample).numpy()
         torch.onnx.export(
@@ -75,8 +74,8 @@ def export(checkpoint, output, name):
     onnx.checker.check_model(str(target))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
-    # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model; creating
-    # it is separate from supplying input arrays to session.run().
+    # Open an ONNX graph in ONNX Runtime.
+    # The returned session holds an executable model; creating it is separate from supplying input arrays to session.run().
     session = ort.InferenceSession(
         str(target), sess_options = options, providers = ["CPUExecutionProvider"]
     )
@@ -98,8 +97,8 @@ def export(checkpoint, output, name):
         max_absolute_error = float(np.abs(actual - expected).max()),
         files = {p.name: sha256(p) for p in (pth, target)},
     )
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     (output / (name + "-export.json")).write_text(json.dumps(report, indent = 2) + "\n")
     print(json.dumps(report), flush = True)
 

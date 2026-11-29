@@ -33,16 +33,16 @@ def _normalized_angle_deg(point) -> float:
 
 def center_forward_distance(scan) -> float:
     """Return the nearest forward distance inside the car-relative center corridor."""
-    # Radial distance alone does not tell whether a point blocks the path. Restrict the search
-    # to the forward corridor first.
+    # Radial distance alone does not tell whether a point blocks the path.
+    # Restrict the search to the forward corridor first.
     nearest = _MAX_RANGE_M
 
     for point in scan or []:
         if not _valid(point):
             continue
 
-        # Convert an angle from degrees to radians before using trigonometric functions. Ninety
-        # degrees becomes pi/2; the physical angle has not changed.
+        # Convert an angle from degrees to radians before using trigonometric functions.
+        # Ninety degrees becomes pi/2; the physical angle has not changed.
         angle_rad = math.radians(_normalized_angle_deg(point))
         distance_m = float(point.distance_mm) / 1000.0
         lateral_m = distance_m * math.sin(angle_rad)

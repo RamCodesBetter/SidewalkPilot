@@ -42,8 +42,7 @@ def steering_bucket(value: float) -> int:
 
 
 def evenly_spaced(items: list[dict[str, object]], count: int) -> list[dict[str, object]]:
-    # Spread selections through the candidate sequence rather than taking only consecutive
-    # frames from the start of a run.
+    # Spread selections through the candidate sequence rather than taking only consecutive frames from the start of a run.
     if len(items) < count:
         raise ValueError(f"need {count} candidates, found {len(items)}")
 
@@ -55,8 +54,8 @@ def evenly_spaced(items: list[dict[str, object]], count: int) -> list[dict[str, 
 
 
 def file_sha256(path: Path) -> str:
-    # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not visual
-    # similarity: re-encoding the same photograph can change the hash.
+    # Build a SHA-256 digest from bytes.
+    # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
     digest = hashlib.sha256()
 
     with path.open("rb") as handle:
@@ -71,8 +70,7 @@ def load_candidates(dataset: Path) -> dict[int, list[dict[str, object]]]:
 
     try:
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         labels = json.loads(label_path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read {label_path}: {exc}") from exc
@@ -139,9 +137,9 @@ def build(args: argparse.Namespace) -> None:
             if image is None:
                 raise SystemExit(f"Could not decode source image: {source}")
 
-            # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
-            # whereas image.shape starts with (height, width). Swapping them changes which
-            # geometry the model sees.
+            # Resample pixels onto a new grid.
+            # OpenCV's explicit size tuple is (width, height), whereas image.shape starts with (height, width).
+            # Swapping them changes which geometry the model sees.
             resized = cv2.resize(image, (320, 180), interpolation = cv2.INTER_AREA)
             filename = f"b{bucket_index}_{sample_index:02d}.jpg"
             destination = output / filename
@@ -183,9 +181,9 @@ def build(args: argparse.Namespace) -> None:
         "records": manifest_records,
     }
     manifest_path = output / "manifest.json"
+
+    # Save the fixture manifest with sorted keys so rebuilding it does not depend on dictionary insertion order.
     manifest_path.write_text(
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
         json.dumps(manifest, indent = 2, sort_keys = True) + "\n", encoding = "utf-8"
     )
     total_bytes = sum(path.stat().st_size for path in output.iterdir())

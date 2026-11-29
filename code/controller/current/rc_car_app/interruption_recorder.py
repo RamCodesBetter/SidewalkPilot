@@ -62,16 +62,14 @@ class InterruptionClipRecorder:
         if not self.enabled:
             return
 
-        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
-        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
-        # timestamp.
+        # This clock is for elapsed intervals: subtract two readings to get seconds.
+        # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
         now = time.monotonic()
 
         if is_autonomous and not self._prev_auto:  # rising edge -> segment starts
             self._auto_start = now
 
-        # Append only fresh autonomous frames (identity guard: infer() may not have run
-        # this loop, leaving last_jpeg unchanged -- don't record the same frame twice).
+        # Append only fresh autonomous frames (identity guard: infer() may not have run this loop, leaving last_jpeg unchanged -- don't record the same frame twice).
         if is_autonomous and jpeg_bytes is not None and jpeg_bytes is not self._last_jpeg:
             self._buf.append((now, jpeg_bytes))
             self._last_jpeg = jpeg_bytes
@@ -94,21 +92,20 @@ class InterruptionClipRecorder:
         self._prev_auto = is_autonomous
 
     def _snapshot(self, edge_ts):
-        # Capture the interruption context before handing it to the writer. The live frame
-        # buffer will keep changing while the clip is written.
+        # Capture the interruption context before handing it to the writer.
+        # The live frame buffer will keep changing while the clip is written.
         start = edge_ts - self.clip_seconds
         sl = [(ts, jpg) for (ts, jpg) in self._buf if ts >= start]
 
         if len(sl) >= 2:
             span = sl[-1][0] - sl[0][0]
-            # N captured frames span N-1 intervals. Use capture times so a slow
-            # inference loop doesn't make the saved takeover clip play too fast.
+            # N captured frames span N-1 intervals.
+            # Use capture times so a slow inference loop doesn't make the saved takeover clip play too fast.
             fps = (len(sl) - 1) / span if span > 1e-3 else 30.0
             self._q.put(([jpg for _, jpg in sl], fps))
 
     def _writer_loop(self):
-        # Move file I/O off the live capture path so saving one clip does not consume the next
-        # frame's capture time.
+        # Move file I/O off the live capture path so saving one clip does not consume the next frame's capture time.
         while True:
             item = self._q.get()
 

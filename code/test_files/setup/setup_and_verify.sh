@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Resolve paths against the script itself so running setup from another directory does not
-# change which verification scripts it finds.
+# Resolve paths against the script itself so running setup from another directory does not change which verification scripts it finds.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
@@ -10,9 +9,8 @@ print_section() {
     printf '\n== %s ==\n' "$1"
 }
 
-# Inside this shell function "$@" expands to one word per original argument and preserves embedded
-# spaces. Executing that expansion runs the command itself; printing it with printf is only the
-# diagnostic preview.
+# Inside this shell function "$@" expands to one word per original argument and preserves embedded spaces.
+# Executing that expansion runs the command itself; printing it with printf is only the diagnostic preview.
 run_cmd() {
     printf '\n$ %s\n' "$*"
     "$@"

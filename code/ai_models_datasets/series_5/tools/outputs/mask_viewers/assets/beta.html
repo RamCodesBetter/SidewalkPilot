@@ -26,9 +26,8 @@
         </button>
       </div>
     </header>
-    <!-- The file input returns a user-selected File object. accept narrows the chooser to -->
-    <!-- JSON, but neither parses the file nor verifies it belongs to this review. The -->
-    <!-- JavaScript import path must perform those checks. -->
+    <!-- The file input returns a user-selected File object. accept narrows the chooser to JSON, but neither parses the file nor verifies it belongs to this review. -->
+    <!-- The JavaScript import path must perform those checks. -->
     <input type="file" id="import-file" accept="application/json" hidden />
     <main>
       <fieldset id="model-picker"><legend>Compare models</legend></fieldset>
@@ -154,8 +153,7 @@
         ><button data-level="3" title="Major corrections (3)">3 - Major</button>
       </div>
     </dialog>
-    <!-- Load this bundle's frame records before the viewer logic so opening the HTML -->
-    <!-- locally needs no dataset request. -->
+    <!-- Load this bundle's frame records before the viewer logic so opening the HTML locally needs no dataset request. -->
     <script src="data.js"></script>
     <script src="lucide.min.js"></script>
     <script src="model_metrics.js"></script>

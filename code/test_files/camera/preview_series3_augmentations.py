@@ -22,8 +22,7 @@ from series_3_sidewalkpilot_trainer import (  # noqa: E402
 
 
 def draw_label(img, text):
-    # Put the label on the preview rather than a training frame, so the model cannot learn the
-    # answer from rendered text.
+    # Put the label on the preview rather than a training frame, so the model cannot learn the answer from rendered text.
     out = img.copy()
     cv2.rectangle(out, (0, 0), (out.shape[1], 24), (0, 0, 0), -1)
     cv2.putText(out, text, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
@@ -31,14 +30,12 @@ def draw_label(img, text):
 
 
 def make_grid(images, columns):
-    # Compare transformed examples side by side so a plausible-looking augmentation with a
-    # mismatched steering label is easier to spot.
+    # Compare transformed examples side by side so a plausible-looking augmentation with a mismatched steering label is easier to spot.
     columns = max(1, int(columns))
     rows = int(math.ceil(len(images) / columns))
     height, width = images[0].shape[:2]
     # Allocate a new array of the requested shape with every element set to the fill value.
-    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
-    # meaning.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
     grid = np.full((rows * height, columns * width, 3), 32, dtype = np.uint8)
 
     for index, image in enumerate(images):
@@ -78,8 +75,8 @@ def main():
         random.seed(args.seed)
         np.random.seed(args.seed)
 
-    # Decode str(args.image) into an array. With default color loading OpenCV gives BGR channel
-    # order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
+    # Decode str(args.image) into an array.
+    # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     image = cv2.imread(str(args.image), cv2.IMREAD_COLOR)
 
     if image is None:

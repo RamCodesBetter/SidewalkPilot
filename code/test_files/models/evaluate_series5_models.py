@@ -20,16 +20,14 @@ from evaluate_sidewalkpilot_models import make_table, add_metric_gradients, plt
 
 
 def counts(frames):
-    # Count agreement at known reference pixels first; per-class precision, recall and IoU all
-    # use different combinations of these same four counts.
+    # Count agreement at known reference pixels first; per-class precision, recall and IoU all use different combinations of these same four counts.
     return tuple(
         sum(f["matrix"][i][j] for f in frames) for i, j in [(0, 0), (0, 1), (1, 0), (1, 1)]
     )
 
 
 def scores(frames):
-    # Use the appropriate denominator for each class. A flood into background hurts sidewalk
-    # precision even if sidewalk recall remains high.
+    # Use the appropriate denominator for each class. A flood into background hurts sidewalk precision even if sidewalk recall remains high.
     tn, fp, fn, tp = counts(frames)
 
     def ratio(x, y):
@@ -67,8 +65,8 @@ def read_labels(root, record, allowed):
     with Image.open(path) as im:
         pixels = np.array(im)
 
-    # Compare each element of pixels to the permitted values and return a Boolean array of the
-    # same shape. This checks label membership; it does not remap or threshold any pixel.
+    # Compare each element of pixels to the permitted values and return a Boolean array of the same shape.
+    # This checks label membership; it does not remap or threshold any pixel.
     if pixels.ndim != 2 or not np.isin(pixels, allowed).all():
         raise ValueError(f"Expected class IDs, not a visible preview: {path.name}")
 
@@ -89,8 +87,8 @@ def evaluate(bundle, history):
         name = model["name"]
         raw = (history / RUNS[name[:3]] / "split.json").read_bytes()
 
-        # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not
-        # visual similarity: re-encoding the same photograph can change the hash.
+        # Build a SHA-256 digest from bytes.
+        # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
         if hashlib.sha256(raw).hexdigest() != model["data_identity"]["split_sha256"]:
             raise ValueError(f"Changed split for {name}")
 
@@ -112,9 +110,8 @@ def evaluate(bundle, history):
             if ref.shape != pred.shape:
                 raise ValueError("Unaligned masks")
 
-            # Treat each nonnegative integer in 2 * ref[valid] + pred[valid] as a bin index. The
-            # output at index k counts occurrences of k, so a connected-component ID grid can be
-            # reduced to component areas without one loop per region.
+            # Treat each nonnegative integer in 2 * ref[valid] + pred[valid] as a bin index.
+            # The output at index k counts occurrences of k, so a connected-component ID grid can be reduced to component areas without one loop per region.
             matrix = np.bincount(2 * ref[valid] + pred[valid], minlength = 4).reshape(2, 2).tolist()
             models[manifest["models"][key]["name"]]["frames"].append(
                 dict(
@@ -130,9 +127,7 @@ def evaluate(bundle, history):
         raise ValueError("Incomplete predictions")
 
     source = history / "series5-ce-grouped/campaign-only-v1"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     inventory = json.loads((source / "manifest.json").read_text())["records"]
     runs_by_id = {r["id"]: r["recording_run"] for r in inventory}
     test_ids = json.loads((source / "split.json").read_text())["partitions"]["test"]
@@ -155,6 +150,8 @@ def evaluate(bundle, history):
 def render(data, output, bundle):
     models = data["checkpoints"]
     excluded = set().union(*data["overlap"].values())
+
+    # Apply the same exclusion set to every model before comparing scores.
     clean = {
         n: [f for f in m["frames"] if f["image_id"] not in excluded] for n, m in models.items()
     }
@@ -339,9 +336,7 @@ def render(data, output, bundle):
             [
                 n,
                 fs[int(np.argmin(vals))]["position"],
-                # Sort conceptually by value and find the requested percentile of the sample,
-                # interpolating if needed. A percentile is in the same units as the original data,
-                # not a percentage of their sum.
+                # Sort conceptually by value and find the requested percentile of the sample, interpolating if needed. A percentile is in the same units as the original data, not a percentage of their sum.
                 *map(pct, [min(vals), np.percentile(vals, 10), np.median(vals), mean(vals)]),
             ]
         )
@@ -406,8 +401,8 @@ def write_report(root, history, out):
     result = evaluate(root, history)
     out.mkdir(parents = True, exist_ok = True)
     render(result, out / "series_5_model_report.pdf", root)
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     (out / "series_5_evaluation.json").write_text(json.dumps(result, indent = 2) + "\n")
 
 
@@ -437,13 +432,15 @@ if __name__ == "__main__":
         from package_model_lab import package
 
         names = ("5.A", "5.B", "5.C", "5.Cb", "5.Cs", "5.E", "5.Eb", "5.Es")
+
+        # Resolve baseline best.pt files separately from the named C/E checkpoint variants.
         checkpoints = [
             (n, args.history / RUNS[n[:3]] / ("best.pt" if n in ("5.A", "5.B") else n + ".pt"))
             for n in names
         ]
 
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "predictions"
             package(

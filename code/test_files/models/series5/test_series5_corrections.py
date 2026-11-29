@@ -27,6 +27,8 @@ from evaluate_class1_corrections import (
 class CorrectionTests(unittest.TestCase):
     def test_candidate_ties_do_not_create_false_class_assignment_failure(self):
         ref = np.array([[1, 1, 0]], np.uint8)
+
+        # Exercise class filtering with two proposals over the same pixels but different class IDs.
         masks = [
             ({"class_id": cid, "raw_sam_mask": str(cid), "phrase": str(cid)}, ref == 1)
             for cid in (3, 1)
@@ -40,9 +42,9 @@ class CorrectionTests(unittest.TestCase):
     def test_browser_runs_round_trip_and_raw_hash(self):
         pixels = decode_runs([0, 2, 1, 2, 255, 2], (2, 3))
         np.testing.assert_array_equal(pixels, [[0, 0, 1], [1, 255, 255]])
+
+        # Hash the decoded pixels rather than PNG bytes so the check is independent of compression.
         self.assertEqual(
-            # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence,
-            # not visual similarity: re-encoding the same photograph can change the hash.
             hashlib.sha256(pixels.tobytes()).hexdigest(),
             hashlib.sha256(bytes([0, 0, 1, 1, 255, 255])).hexdigest(),
         )
@@ -66,8 +68,8 @@ class CorrectionTests(unittest.TestCase):
                 decode_runs(value, (2, 3))
 
     def test_reference_uncertainty_excluded_not_prediction_abstention(self):
-        # The reviewer decides which reference pixels are unknown. Letting predictions abstain
-        # would let a model improve its score by hiding mistakes.
+        # The reviewer decides which reference pixels are unknown.
+        # Letting predictions abstain would let a model improve its score by hiding mistakes.
         ref = np.array([[1, 1, 0, 0, 255]], dtype = np.uint8)
         pred = np.array([[True, False, True, False, True]])
         scores = metrics(pred, ref)
@@ -81,8 +83,7 @@ class CorrectionTests(unittest.TestCase):
 
     def test_empty_and_all_ignored_are_not_perfect_scores(self):
         # Allocate a new array of the requested shape with every element set to the fill value.
-        # Subsequent indexed writes replace selected entries; unselected entries retain that
-        # initial meaning.
+        # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
         for ref in (np.zeros((2, 2), np.uint8), np.full((2, 2), 255, np.uint8)):
             self.assertIsNone(metrics(np.zeros((2, 2), bool), ref)["iou"])
 
@@ -97,8 +98,8 @@ class CorrectionTests(unittest.TestCase):
             metric_counts(np.zeros((2, 2), bool), np.full((2, 2), 2))
 
     def test_asset_path_cannot_escape_input_tree(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "inside").mkdir()
@@ -148,9 +149,8 @@ class CorrectionTests(unittest.TestCase):
             path = root / "export.json"
             path.write_text(json.dumps(export))
 
-            # The test succeeds only if the block raises the requested exception and its message
-            # matches the pattern. Raising some other error is not evidence that the intended
-            # guard worked.
+            # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+            # Raising some other error is not evidence that the intended guard worked.
             with self.assertRaisesRegex(ValueError, "drafts"):
                 load_references(path, selection, False)
 

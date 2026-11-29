@@ -127,8 +127,7 @@ class Hub75MatrixTest:
         self.outputs[self.pin_oe].on()
 
     def cleanup(self) -> None:
-        # Release the test's display resources on exit so the regular dashboard can acquire them
-        # again.
+        # Release the test's display resources on exit so the regular dashboard can acquire them again.
         self.blank()
 
         if self.use_rpi_gpio:
@@ -197,9 +196,8 @@ class Hub75MatrixTest:
         self._write(self.pin_oe, True)
 
     def show_frame(self, frame: Frame, duration: float, row_on_time: float = 0.00025) -> None:
-        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
-        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
-        # timestamp.
+        # This clock is for elapsed intervals: subtract two readings to get seconds.
+        # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
         end_time = time.monotonic() + duration
         while time.monotonic() < end_time:
             for row_pair in range(16):

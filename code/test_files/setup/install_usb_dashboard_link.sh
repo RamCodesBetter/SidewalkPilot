@@ -15,12 +15,11 @@ Permanent USB dashboard link:
 EOF
 }
 
-# The two ends of the USB link need different addresses. Select the role of the machine running
-# this installer, not the role of its peer.
+# The two ends of the USB link need different addresses.
+# Select the role of the machine running this installer, not the role of its peer.
 ROLE="${1:-}"
-# The /24 suffix specifies a network prefix for interface configuration. A peer address used as a
-# connection target has no /24 suffix. In shell assignments the equals sign must touch the name
-# and value.
+# The /24 suffix specifies a network prefix for interface configuration. A peer address used as a connection target has no /24 suffix.
+# In shell assignments the equals sign must touch the name and value.
 RPI_IP="192.168.10.1/24"
 Z2W_IP="192.168.10.2/24"
 RPI_PEER="192.168.10.1"

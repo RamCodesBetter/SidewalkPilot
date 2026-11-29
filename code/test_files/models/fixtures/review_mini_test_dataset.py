@@ -56,15 +56,14 @@ def parse_args() -> argparse.Namespace:
 
 def load_records(dataset_dir: Path) -> list[dict]:
     manifest_path = dataset_dir / "manifest.json"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     payload = json.loads(manifest_path.read_text())
     records = payload.get("records")
 
     if not isinstance(records, list):
         raise ValueError(f"{manifest_path} does not contain a records list")
 
+    # List every missing manifest photo so an incomplete dataset is visible before review starts.
     missing = [
         str(dataset_dir / record["file"])
         for record in records
@@ -78,8 +77,7 @@ def load_records(dataset_dir: Path) -> list[dict]:
 
 
 def load_existing(output: Path) -> list[dict[str, str]]:
-    # Restore prior review decisions so reopening the tool does not turn an already reviewed
-    # example back into a fresh one.
+    # Restore prior review decisions so reopening the tool does not turn an already reviewed example back into a fresh one.
     if not output.is_file():
         return []
 
@@ -93,8 +91,7 @@ def load_existing(output: Path) -> list[dict[str, str]]:
 
 
 def save_rows(output: Path, rows: list[dict[str, object]]) -> None:
-    # Keep decisions as separate records so revising a review does not modify the camera pixels
-    # used for evaluation.
+    # Keep decisions as separate records so revising a review does not modify the camera pixels used for evaluation.
     output.parent.mkdir(parents = True, exist_ok = True)
     temporary = output.with_suffix(output.suffix + ".tmp")
 

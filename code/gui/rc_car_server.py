@@ -36,10 +36,7 @@ HALL_SENSOR_GPIO_PIN = 24  # GPIO pin for the Hall sensor (connected to E1A)
 
 # --- MOTOR CONTROL PINS (Yahboom Dual MD Module) ---
 # Based on your clarification: Motor A is on the RIGHT, Motor B is on the LEFT.
-# AIN1: Motor 1 drive signal 1 (Motor A / Right Motor Reverse)
-# AIN2: Motor 1 drive signal 2 (Motor A / Right Motor Forward)
-# BIN1: Motor 2 drive signal 1 (Motor B / Left Motor Reverse)
-# BIN2: Motor 2 drive signal 2 (Motor B / Left Motor Forward)
+# AIN1: Motor 1 drive signal 1 (Motor A / Right Motor Reverse) AIN2: Motor 1 drive signal 2 (Motor A / Right Motor Forward) BIN1: Motor 2 drive signal 1 (Motor B / Left Motor Reverse) BIN2: Motor 2 drive signal 2 (Motor B / Left Motor Forward)
 
 # Chosen GPIO pins on Raspberry Pi 5 (avoiding existing used pins)
 MOTOR_RIGHT_FWD_PIN = 19  # Connect to AIN2 on motor driver (for Motor A / Right)
@@ -50,8 +47,7 @@ MOTOR_LEFT_BWD_PIN = 13  # Connect to BIN1 on motor driver (for Motor B / Left)
 
 # --- STEERING CALIBRATION & SETTINGS ---
 STEERING_CENTER_OFFSET = 0.0
-# Increased IDLE_STEERING_THRESHOLD to make the servo return to center more readily
-# This means a wider dead zone around the center where the servo will detach.
+# Increased IDLE_STEERING_THRESHOLD to make the servo return to center more readily This means a wider dead zone around the center where the servo will detach.
 IDLE_STEERING_THRESHOLD = 0.25  # Original was 0.18
 
 # --- MOTOR ACCELERATION/BRAKING SETTINGS ---
@@ -70,15 +66,13 @@ SPEED_SMOOTHING_ALPHA = (
 # Constants for speed calculation
 # Circumference = pi * D (in cm)
 WHEEL_CIRCUMFERENCE_CM = math.pi * WHEEL_DIAMETER_CM
-# Convert cm/s to mph: (cm/s) * (1 m / 100 cm) * (1 km / 1000 m) * (1 mile / 1.60934 km) * (3600 s / 1 hour)
-# Simplified: (cm/s) * (3600 / (100 * 1000 * 1.60934)) = (cm/s) * 0.0223694
+# Convert cm/s to mph: (cm/s) * (1 m / 100 cm) * (1 km / 1000 m) * (1 mile / 1.60934 km) * (3600 s / 1 hour) Simplified: (cm/s) * (3600 / (100 * 1000 * 1.60934)) = (cm/s) * 0.0223694
 CM_PER_SEC_TO_MPH = 0.0223694
 
 gpio_initialized = False
 
 # --- GLOBAL SPEED VARIABLES ---
-# These are global because they are updated by an interrupt (pulse_detected)
-# and read by the main loop/GPIO update function.
+# These are global because they are updated by an interrupt (pulse_detected) and read by the main loop/GPIO update function.
 g_pulse_count = 0
 g_last_pulse_time = time.time()
 g_previous_pulse_count = 0  # To calculate pulses in a given time interval
@@ -131,9 +125,8 @@ def take_photo():
 
             # Post-process with OpenCV for flipping based on CAMERA_FLIP_MODE
             try:
-                # Decode filename into an array. With default color loading OpenCV gives BGR
-                # channel order, not PIL's RGB; an unreadable path can return None rather than a
-                # valid empty image.
+                # Decode filename into an array.
+                # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
                 img = cv2.imread(filename)
                 if img is not None:
                     flipped_img = None
@@ -304,8 +297,7 @@ try:
         frame_width = 20 / 1000,
     )
 
-    # Motor control initialization using selected GPIO pins
-    # These assignments map the logical "fwd" and "bwd" to their respective physical pins.
+    # Motor control initialization using selected GPIO pins These assignments map the logical "fwd" and "bwd" to their respective physical pins.
     # We will handle any necessary inversion in the update_gpio function based on observed behavior.
     motor_left_fwd = PWMOutputDevice(
         MOTOR_LEFT_FWD_PIN, frequency = 1000, initial_value = 0
@@ -506,8 +498,8 @@ def calculate_speed(dt):
     Calculates the current speed in MPH based on Hall sensor pulses.
     Applies exponential moving average for smoothing.
     """
-    # Wheel pulses measure increments of motion. Their timing is needed to convert a pulse count
-    # into a speed estimate.
+    # Wheel pulses measure increments of motion.
+    # Their timing is needed to convert a pulse count into a speed estimate.
     global g_previous_pulse_count, g_previous_speed_calculation_time
     global g_current_raw_mph, g_smoothed_speed_mph
 
@@ -533,9 +525,7 @@ def calculate_speed(dt):
             # Convert cm/s to MPH
             g_current_raw_mph = speed_cm_per_sec * CM_PER_SEC_TO_MPH
 
-            # Apply Exponential Moving Average (EMA) for smoothing
-            # If this is the first real calculation, or speed changes drastically,
-            # initialize smoothing with the raw value.
+            # Apply Exponential Moving Average (EMA) for smoothing If this is the first real calculation, or speed changes drastically, initialize smoothing with the raw value.
             if (
                 g_smoothed_speed_mph == 0.0 or abs(g_current_raw_mph - g_smoothed_speed_mph) > 5.0
             ):  # If large jump, reset smoothing
@@ -545,8 +535,7 @@ def calculate_speed(dt):
                     (1.0 - SPEED_SMOOTHING_ALPHA) * g_smoothed_speed_mph
                 )
 
-            # Ensure speed doesn't go negative or too high due to noise
-            # If motors are off and speed is very low, set to 0 to prevent drift
+            # Ensure speed doesn't go negative or too high due to noise If motors are off and speed is very low, set to 0 to prevent drift
             if abs(state["current_motor_pwm"]) < 0.01 and g_current_raw_mph < 0.5:
                 g_smoothed_speed_mph = 0.0
                 g_current_raw_mph = 0.0
@@ -647,8 +636,7 @@ def update_gpio(dt):
                 # A positive error (speed too low) should increase PWM, negative error (speed too high) decrease PWM.
                 cc_adjustment = error * Kp
 
-                # Combine current motor PWM with adjustment to find the next desired state
-                # Ensure this desired PWM is within [0, 1.0] for forward movement
+                # Combine current motor PWM with adjustment to find the next desired state Ensure this desired PWM is within [0, 1.0] for forward movement
                 desired_motor_pwm = max(0.0, min(1.0, state["current_motor_pwm"] + cc_adjustment))
 
                 # If target speed is 0 and current speed is low, ensure motors stop
@@ -669,8 +657,7 @@ def update_gpio(dt):
                 ]  # This is 0 or 1.0 from GUI for forward movement
 
     # Smooth transition for motor PWM
-    # Determine if we are accelerating or decelerating in magnitude
-    # and apply the appropriate rate.
+    # Determine if we are accelerating or decelerating in magnitude and apply the appropriate rate.
 
     # Check if the magnitude of the desired PWM is greater than the current PWM magnitude.
     # This indicates an attempt to accelerate (either forward or backward).
@@ -709,8 +696,7 @@ def update_gpio(dt):
         if abs(state["current_motor_pwm"] - desired_motor_pwm) < 0.01:
             state["current_motor_pwm"] = desired_motor_pwm
 
-    # Apply motor PWM to correct pins based on current_motor_pwm
-    # Reset all motors first to ensure no conflicting signals
+    # Apply motor PWM to correct pins based on current_motor_pwm Reset all motors first to ensure no conflicting signals
     motor_left_fwd.value = 0.0
     motor_left_bwd.value = 0.0
     motor_right_fwd.value = 0.0
@@ -849,10 +835,7 @@ def cmd_thread():
                                         break
 
                                     json_str = decoded_data_str[: idx + 1]
-                                    # Parse JSON text into Python values: objects become
-                                    # dictionaries and arrays become lists. A filename string
-                                    # inside the result is still just a string; parsing the
-                                    # manifest does not open the referenced file.
+                                    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
                                     command = json.loads(json_str)
                                     data_buffer = data_buffer[
                                         idx + 1 :
@@ -924,8 +907,7 @@ def cmd_thread():
 
                                     state["horn"] = bool(command.get("horn", state["horn"]))
 
-                                    # Cruise control can only be active if not braking (manual or AEB) AND in Drive mode
-                                    # Also, ensure it's not activated if gas is currently pressed (client_throttle_request > 0).
+                                    # Cruise control can only be active if not braking (manual or AEB) AND in Drive mode Also, ensure it's not activated if gas is currently pressed (client_throttle_request > 0).
                                     if (
                                         not state["aeb_active"]
                                         and not state["brake"]
@@ -985,8 +967,8 @@ def cmd_thread():
                                         if video_recording_active
                                         else 0,  # Send start time
                                     }
-                                    # Serialize Python values to JSON text. This returns a string;
-                                    # writing bytes to a file or a socket is a separate operation.
+                                    # Serialize Python values to JSON text.
+                                    # This returns a string; writing bytes to a file or a socket is a separate operation.
                                     conn.sendall(json.dumps(response).encode("utf-8"))
 
                                 except json.JSONDecodeError:

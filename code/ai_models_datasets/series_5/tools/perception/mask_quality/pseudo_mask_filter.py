@@ -35,12 +35,11 @@ POLICY = {
 
 
 def remove_specks(mask, maximum):
-    # Size limits describe detached components, not every small feature. Removed pixels are
-    # uncertain evidence, not confirmed background.
+    # Size limits describe detached components, not every small feature.
+    # Removed pixels are uncertain evidence, not confirmed background.
     labels, count = ndimage.label(mask, structure = np.ones((3, 3), dtype = np.uint8))
-    # Treat each nonnegative integer in labels.ravel() as a bin index. The output at index k
-    # counts occurrences of k, so a connected-component ID grid can be reduced to component areas
-    # without one loop per region.
+    # Treat each nonnegative integer in labels.ravel() as a bin index.
+    # The output at index k counts occurrences of k, so a connected-component ID grid can be reduced to component areas without one loop per region.
     sizes = np.bincount(labels.ravel())
     keep = sizes > maximum
     keep[0] = False
@@ -49,23 +48,21 @@ def remove_specks(mask, maximum):
 
 
 def filter_masks(main, alternative, scores, policy = POLICY):
-    # Prompt agreement is a screening rule, not a human reference. A mask can pass geometry
-    # tests and still include a strip of curb.
+    # Prompt agreement is a screening rule, not a human reference. A mask can pass geometry tests and still include a strip of curb.
     main, alternative = np.asarray(main), np.asarray(alternative)
 
     if main.ndim != 2 or main.shape != alternative.shape or not main.size:
         raise ValueError("Expected matching nonempty 2D masks")
 
-    # Compare each element of alternative to the permitted values and return a Boolean array of
-    # the same shape. This checks label membership; it does not remap or threshold any pixel.
+    # Compare each element of alternative to the permitted values and return a Boolean array of the same shape.
+    # This checks label membership; it does not remap or threshold any pixel.
     if not np.isin(main, (0, 1)).all() or not np.isin(alternative, (0, 1)).all():
         raise ValueError("Expected binary proposals")
 
     if len(scores) != 2 or any(not np.isfinite(s) or not 0 <= s <= 1 for s in scores):
         raise ValueError("Expected two finite top scores")
 
-    # Scale an island's pixel-area threshold with image area. A border radius is a length, so it
-    # uses the square root of that scale instead.
+    # Scale an island's pixel-area threshold with image area. A border radius is a length, so it uses the square root of that scale instead.
     area_scale = main.size / (1280 * 720)
     maximum = max(1, round(policy["maximum_speck_pixels_at_720p"] * area_scale))
     radius = max(1, round(policy["boundary_ignore_pixels_at_720p"] * np.sqrt(area_scale)))
@@ -76,12 +73,11 @@ def filter_masks(main, alternative, scores, policy = POLICY):
     # Image borders are not object boundaries: do not erase the bottom sidewalk edge.
     positive = ndimage.binary_erosion(intersection, iterations = radius, border_value = 1)
     negative = ndimage.binary_erosion(~union, iterations = radius, border_value = 1)
-    # Even if a removed speck is outside both cleaned masks, it was originally disputed. Do not
-    # turn cleanup into false negative supervision.
+    # Even if a removed speck is outside both cleaned masks, it was originally disputed.
+    # Do not turn cleanup into false negative supervision.
     negative &= ~(removed_a | removed_b)
     # Allocate a new array of the requested shape with every element set to the fill value.
-    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
-    # meaning.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
     result = np.full(main.shape, 255, dtype = np.uint8)
     result[negative], result[positive] = 0, 1
     reasons = []

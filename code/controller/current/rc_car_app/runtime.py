@@ -137,8 +137,8 @@ from .vision import (
     WebcamVisionProcessor,
 )
 
-# An Event is a thread-safe flag. One thread can set it while another waits or checks is_set();
-# unlike a data queue, it does not count how many times it was set.
+# An Event is a thread-safe flag.
+# One thread can set it while another waits or checks is_set(); unlike a data queue, it does not count how many times it was set.
 shutdown_flag = threading.Event()
 current_photo_run_dir: Path | None = None
 photo_status: str = "GOOD"
@@ -151,9 +151,8 @@ DASHBOARD_LIDAR_UPDATE_INTERVAL_SEC = HUB75_DASHBOARD_SEND_INTERVAL_SEC
 class AsyncDashboardSender:
     def __init__(self, sender: Hub75DashboardSender):
         self.sender = sender
-        # Create a lock shared by cooperating threads. Code holding the same lock can update
-        # related fields as one logical operation; the lock does not protect accesses that bypass
-        # it.
+        # Create a lock shared by cooperating threads.
+        # Code holding the same lock can update related fields as one logical operation; the lock does not protect accesses that bypass it.
         self.lock = threading.Lock()
         self.sender_lock = threading.Lock()
         self.latest_args = None
@@ -307,8 +306,7 @@ def normalize_trigger_axis(raw_value):
 
 
 def split_shared_trigger_axis(raw_value):
-    # Some controllers report brake and accelerator on opposite halves of one axis rather than
-    # two independent inputs.
+    # Some controllers report brake and accelerator on opposite halves of one axis rather than two independent inputs.
     raw = float(raw_value)
 
     if not math.isfinite(raw):
@@ -355,8 +353,7 @@ def steering_degrees_to_normalized(servo_degrees: float) -> float:
 
 
 def apply_steering_deadzone(raw_value: float) -> float:
-    # Suppress small commands around neutral without treating every small joystick fluctuation
-    # as an intentional turn.
+    # Suppress small commands around neutral without treating every small joystick fluctuation as an intentional turn.
     numeric = float(raw_value)
 
     if not math.isfinite(numeric):
@@ -390,8 +387,7 @@ def center_steering(state):
 
 def reset_model_steering_state(state) -> None:
     """Start model smoothing from the steering target physically active right now."""
-    # Clear steering history across mode transitions so stale autonomous commands do not become
-    # the starting point for a new session.
+    # Clear steering history across mode transitions so stale autonomous commands do not become the starting point for a new session.
     current = clamp_servo_degrees(
         state.get("steering_servo_deg", float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0)
     )
@@ -428,6 +424,7 @@ def format_lidar_dashboard_points(lidar_scan, max_points: int = 180) -> list[lis
     if not lidar_scan:
         return []
 
+    # Only valid positive-range, positive-confidence returns belong in the displayed LiDAR scan.
     valid_points = [
         point
         for point in lidar_scan
@@ -440,6 +437,8 @@ def format_lidar_dashboard_points(lidar_scan, max_points: int = 180) -> list[lis
         return []
 
     stride = max(1, len(valid_points) // max_points)
+
+    # Bound the display payload and convert millimeters to meters; scan angles remain in degrees.
     return [
         [
             round(float(getattr(point, "angle_deg", 0.0)), 1),
@@ -472,8 +471,8 @@ def cycle_steering_model(webcam_vision, current_choice: str, direction: int) -> 
     return current_choice
 
 
-# page number -> (vertical, horizontal) grid position. Page NUMBERS keep their draw
-# function + gates; only their grid position is set here to match the target layout.
+# page number -> (vertical, horizontal) grid position.
+# Page NUMBERS keep their draw function + gates; only their grid position is set here to match the target layout.
 DASHBOARD_PAGE_COORDS = {
     1: (1, 1),  # V1H1 main (speed/PRND/CC/AEB/dir)
     2: (1, 2),  # V1H2 SRVO/TTLE/BRKE/MODE
@@ -567,8 +566,8 @@ def adjust_steering_center_trim(state, hardware, direction: int) -> None:
 
 # --- On-device steering tuning page (dashboard page 13 / v1h3) ---------------
 # Rows the d-pad up/down cycles through; left/right adjusts the selected one.
-# TUNE page rows: trim + the live yaw-PID gains. D-pad up/down picks the row,
-# left/right dec/inc. No SAVE -- gains are tuned live in memory.
+# TUNE page rows: trim + the live yaw-PID gains. D-pad up/down picks the row, left/right dec/inc.
+# No SAVE -- gains are tuned live in memory.
 TUNE_ROWS = ("DELT", "KP", "KI", "KD")
 
 
@@ -623,9 +622,8 @@ def dashboard_axis_turn_ready(
         setattr(metrics, last_repeat_attr, 0.0)
         return 0
 
-    # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
-    # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
-    # timestamp.
+    # This clock is for elapsed intervals: subtract two readings to get seconds.
+    # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
     now = time.monotonic()
 
     if direction != getattr(metrics, direction_attr):
@@ -657,8 +655,8 @@ def dashboard_axis_turn_ready(
     return 0
 
 
-# Hold-to-repeat for the TUNE page left/right adjust. Start matches the d-pad
-# default; interval is a touch slower so values step up gently while held.
+# Hold-to-repeat for the TUNE page left/right adjust.
+# Start matches the d-pad default; interval is a touch slower so values step up gently while held.
 TUNE_ADJUST_REPEAT_START_SEC = 0.6
 TUNE_ADJUST_REPEAT_INTERVAL_SEC = 0.0667  # ~15 adjustments/second while held
 
@@ -886,8 +884,7 @@ def update_dashboard_page_selection(state, metrics) -> None:
 
 
 def apply_hard_stop_state(state, reason: str):
-    # Updating the desired stop state and writing the stop to hardware are separate steps; a
-    # changed Python value alone does not stop the motor.
+    # Updating the desired stop state and writing the stop to hardware are separate steps; a changed Python value alone does not stop the motor.
     state["target_heading_deg"] = 0.0
     center_steering(state)
     state["throttle"] = 0.0
@@ -1347,8 +1344,8 @@ def cleanup_photo_run_dir() -> None:
 def current_forward_throttle_label(state) -> float:
     """Return absolute physical PWM for training labels (55% remains 0.55)."""
 
-    # Store a forward-driving target in the training label convention. This need not be the raw
-    # command sent to the motor driver.
+    # Store a forward-driving target in the training label convention.
+    # This need not be the raw command sent to the motor driver.
     if state is None:
         return 0.0
 
@@ -1406,8 +1403,8 @@ def finalize_photo_run(run_dir: Path | None) -> None:
             except ValueError:
                 continue
 
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         (run_dir / f"{run_dir.name}.json").write_text(json.dumps(labels, indent = 2) + "\n")
         print(f"Finalized photo run: {len(labels)} labels -> {run_dir.name}.json")
     except Exception as exc:
@@ -1476,8 +1473,8 @@ def take_photo(webcam_vision = None, state = None, metrics = None, quiet = False
 
 def schedule_next_auto_photo(metrics, now: float | None = None) -> float:
     # Continuous high-rate capture: next frame one capture-period away.
-    # Sample images at the capture cadence, not once per control iteration. The two consumers
-    # have different timing requirements.
+    # Sample images at the capture cadence, not once per control iteration.
+    # The two consumers have different timing requirements.
     delay_sec = 1.0 / max(1.0, float(PHOTO_RUN_CAPTURE_FPS))
     metrics.auto_photo_next_time = (time.time() if now is None else now) + delay_sec
     return delay_sec
@@ -1510,11 +1507,9 @@ def update_auto_photo(state, metrics, webcam_vision, dashboard_sender = None):
     if now < metrics.auto_photo_next_time:
         return
 
-    # Don't capture while the car is stopped: stationary frames are near-
-    # duplicates that bias the dataset and waste the image budget without
-    # teaching steering. Require BOTH ~0 speed AND ~0 throttle so a flaky hall
-    # sensor (speed stuck at 0) can't silently kill capture while you're
-    # actually driving. Defer (no reschedule) -> resumes the moment you move.
+    # Don't capture while the car is stopped: stationary frames are near- duplicates that bias the dataset and waste the image budget without teaching steering.
+    # Require BOTH ~0 speed AND ~0 throttle so a flaky hall sensor (speed stuck at 0) can't silently kill capture while you're actually driving.
+    # Defer (no reschedule) -> resumes the moment you move.
     if (
         float(getattr(metrics, "smoothed_speed_mph", 0.0)) < 0.1
         and float(state.get("throttle", 0.0)) < 0.05
@@ -1594,8 +1589,7 @@ def calculate_speed(state, metrics, dt):
 
     # --- autonomy metrics (V2H2), edge-detected off autonomous_mode ---
     # A stint under AUTONOMY_MIN_SEGMENT_S (6s) is a tap in/out, not a real segment:
-    # it's excluded from AUT (avg uptime) + IPKM (interventions), but still counts for
-    # ADT (distance, accumulated below) and ICSE (last cause code, set on every disengage).
+    # it's excluded from AUT (avg uptime) + IPKM (interventions), but still counts for ADT (distance, accumulated below) and ICSE (last cause code, set on every disengage).
     engaged = bool(state["autonomous_mode"])
 
     if engaged and not metrics.auto_prev_engaged:  # engage -> start a segment timer
@@ -1743,9 +1737,9 @@ def apply_autonomous_controls(
     }
     model_frame_is_stale = True
 
-    # The Raspberry Pi 5 sends the live frame and active model choice through a
-    # latest-frame worker. Network, JPEG, and inference waits stay off the control
-    # loop. If the Jetson result is missing, mismatched, or stale, autonomy stops.
+    # The Raspberry Pi 5 sends the live frame and active model choice through a latest-frame worker.
+    # Network, JPEG, and inference waits stay off the control loop.
+    # If the Jetson result is missing, mismatched, or stale, autonomy stops.
     if jetson_client is not None:
         frame_sample = None
 
@@ -1789,8 +1783,8 @@ def apply_autonomous_controls(
         if jon_sample is not None:
             jon_result = jon_sample["result"]
             jon_steer_deg, _jon_throttle = jon_result
-            # Temporal smoothing (EMA): the v3.1 hybrid head can flip steering buckets
-            # frame-to-frame (blocky output). Blend with the previous command to damp it.
+            # Temporal smoothing (EMA): the v3.1 hybrid head can flip steering buckets frame-to-frame (blocky output).
+            # Blend with the previous command to damp it.
             # Apply the EMA once per completed inference, not once per control tick.
             jon_sequence = int(jon_sample["sequence"])
 
@@ -1886,10 +1880,9 @@ def apply_autonomous_controls(
     state["lidar_heading_confidence"] = 0.0
     state["lidar_forward_clearance_m"] = state["lidar_front_dist"]
 
-    # LiDAR never commands steering. It can only cap throttle or request an emergency
-    # stop in the center corridor, and the complete policy follows the AEB toggle.
-    # debug (throttled ~1s, autonomous only): shows WHY the car does/doesn't roll --
-    # forward clearance, avoidance code/stop, governed throttle, model confidence + source.
+    # LiDAR never commands steering.
+    # It can only cap throttle or request an emergency stop in the center corridor, and the complete policy follows the AEB toggle.
+    # debug (throttled ~1s, autonomous only): shows WHY the car does/doesn't roll -- forward clearance, avoidance code/stop, governed throttle, model confidence + source.
     _adbg_now = time.time()
 
     if _adbg_now >= state.get("_autodbg_next", 0.0):
@@ -2054,10 +2047,9 @@ def update_gpio(
         servo_degrees = center_degrees
 
     # --- IMU yaw-rate closed loop (mode "off" = no-op passthrough = baseline) ---
-    # The open-loop pushback/settle kick has been removed; the IMU loop now owns
-    # drift correction. When engaged it REPLACES the open-loop value above, feeding
-    # the raw model/joystick command into the PID. Disengaged (off / not moving /
-    # lidar override) it leaves the open-loop servo_degrees untouched.
+    # The open-loop pushback/settle kick has been removed; the IMU loop now owns drift correction.
+    # When engaged it REPLACES the open-loop value above, feeding the raw model/joystick command into the PID.
+    # Disengaged (off / not moving / lidar override) it leaves the open-loop servo_degrees untouched.
     if yaw_controller is not None and yaw_controller.mode != "off":
         # apply the live-tuned gains (dashboard TUNE page) and reset on any change
         yaw_controller.kp = float(state.get("yaw_kp", 0.0))
@@ -2078,8 +2070,7 @@ def update_gpio(
             imu_reader.note_stationary()  # stopped -> true yaw is 0, learn out the residual bias
 
         measured_yaw = imu_reader.get_yaw() if imu_fresh else 0.0
-        # No IMU correction in REVERSE -- yaw-rate feedback inverts driving backward,
-        # so just keep plain open-loop steering (+17D trim) there.
+        # No IMU correction in REVERSE -- yaw-rate feedback inverts driving backward, so just keep plain open-loop steering (+17D trim) there.
         allow = (
             imu_fresh
             and not state.get("lidar_override_active", False)
@@ -2301,8 +2292,8 @@ def run(model_choice = None, inference_host = None):
     gps_reader = GpsReader()
     gps_reader.start()
 
-    # IMU yaw-rate closed-loop steering (MG24 on the GPIO UART). Only opens the
-    # serial port when armed; mode "off" leaves steering exactly open-loop.
+    # IMU yaw-rate closed-loop steering (MG24 on the GPIO UART).
+    # Only opens the serial port when armed; mode "off" leaves steering exactly open-loop.
     yaw_controller = YawController(
         mode = STEERING_YAW_PID_MODE,
         kp = STEERING_YAW_PID_KP,
@@ -2353,9 +2344,8 @@ def run(model_choice = None, inference_host = None):
         "frames and applies fresh returned steering values."
     )
 
-    # Interruption clip recorder: rolling buffer of the exact JPEGs sent to Jon; on every
-    # autonomous->manual takeover it saves the 2s-before as a clip (background thread), and
-    # ships them to Jon at quit. Only meaningful when Jon is the inference source.
+    # Interruption clip recorder: rolling buffer of the exact JPEGs sent to Jon; on every autonomous->manual takeover it saves the 2s-before as a clip (background thread), and ships them to Jon at quit.
+    # Only meaningful when Jon is the inference source.
     clip_recorder = InterruptionClipRecorder(
         clip_seconds = INTERRUPTION_CLIP_SECONDS,
         out_dir = INTERRUPTION_CLIP_DIR,
@@ -2376,8 +2366,8 @@ def run(model_choice = None, inference_host = None):
         webcam_vision = None
 
     csv_file, csv_writer = init_csv_logger(CSV_FILENAME, CSV_HEADERS)
-    # The all-time photo count can be expensive with a large dataset. Scan once before
-    # entering the real-time loop; successful captures increment this cached value.
+    # The all-time photo count can be expensive with a large dataset.
+    # Scan once before entering the real-time loop; successful captures increment this cached value.
     metrics.dashboard_photos_all = count_photos_all()
 
     if ENABLE_HUB75_DASHBOARD_TELEMETRY:
@@ -2425,8 +2415,8 @@ def run(model_choice = None, inference_host = None):
         f"Runtime rates: control/safety={CONTROL_LOOP_HZ} Hz, "
         f"camera target={CAMERA_FPS} FPS, dashboard={DASHBOARD_TELEMETRY_HZ} Hz."
     )
-    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
-    # change to the display hardware's refresh setting.
+    # Create a clock that can pace successive frames.
+    # Its tick rate is a loop timing tool, not a change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
     last_update_time = time.monotonic()
     last_log_time = time.monotonic()
@@ -2473,8 +2463,8 @@ def run(model_choice = None, inference_host = None):
                     flush = True,
                 )
 
-            # Remove pending input events from Pygame's queue. These are transitions since the
-            # last drain; they are different from asking a joystick for its current axis position.
+            # Remove pending input events from Pygame's queue.
+            # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if DEBUG_CONTROLLER_INPUTS and event.type in (
                     pygame.JOYAXISMOTION,
@@ -2729,8 +2719,7 @@ def run(model_choice = None, inference_host = None):
                     hat_x, hat_y = event.value
                     current_dashboard_page = int(state.get("dashboard_page", 1))
                     on_tuning_page = current_dashboard_page == STEERING_TRIM_DASHBOARD_PAGE
-                    # Track hat_x on the tuning page so hold-to-repeat can keep
-                    # adjusting the selected value; clear it elsewhere/on release.
+                    # Track hat_x on the tuning page so hold-to-repeat can keep adjusting the selected value; clear it elsewhere/on release.
                     state["dpad_x_value"] = int(hat_x) if on_tuning_page else 0
 
                     if hat_x:
@@ -2801,8 +2790,7 @@ def run(model_choice = None, inference_host = None):
             update_auto_photo(state, metrics, webcam_vision, dashboard_sender)
 
             if jetson_client is not None and not state["autonomous_mode"]:
-                # Series 4 PC/PCF starts from the operator's actual last three
-                # steering targets instead of an artificial centered history.
+                # Series 4 PC/PCF starts from the operator's actual last three steering targets instead of an artificial centered history.
                 jetson_client.observe_manual_steering(state["steering_servo_deg"])
 
             latest_scan = []
@@ -2883,8 +2871,8 @@ def run(model_choice = None, inference_host = None):
                 metrics.dashboard_cpu_temp_c = get_cpu_temp()
                 metrics.dashboard_cpu_temp_last_sample_time = current_loop_time
 
-                # The asynchronous client refreshes these fields in its worker. Reading
-                # cached values here cannot wait on a powered-off or unreachable Jon.
+                # The asynchronous client refreshes these fields in its worker.
+                # Reading cached values here cannot wait on a powered-off or unreachable Jon.
                 if jetson_client is not None and not state["autonomous_mode"]:
                     state["jon_cpu_temp_c"] = jetson_client.jon_cpu_temp_c
                     state["jon_gpu_temp_c"] = jetson_client.jon_gpu_temp_c
@@ -2931,9 +2919,8 @@ def run(model_choice = None, inference_host = None):
                             )
                         navigation_operator_last = nav_operator
 
-            # Motion-based page swap: tune on v1h3 (TUNE) while stopped, show v1h4
-            # (YAW telemetry) while driving. Only toggles between these two pages,
-            # so it never yanks you off any other page.
+            # Motion-based page swap: tune on v1h3 (TUNE) while stopped, show v1h4 (YAW telemetry) while driving.
+            # Only toggles between these two pages, so it never yanks you off any other page.
             speed_now_mph = float(getattr(metrics, "smoothed_speed_mph", 0.0))
             current_page_now = int(state.get("dashboard_page", 1))
 

@@ -20,8 +20,7 @@ from rc_car_app.vision import STEERING_MODEL_VERSIONS  # noqa: E402
 
 def hybrid18(bucket, offset_raw = 0.0):
     # Allocate a new array of the requested shape with every element set to the fill value.
-    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
-    # meaning.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
     output = np.full(18, -20.0, dtype = np.float32)
     output[int(bucket)] = 20.0
     output[9 + int(bucket)] = float(offset_raw)
@@ -57,8 +56,7 @@ class JetsonSeries4RuntimeTests(unittest.TestCase):
         self.assertTrue(expected.issubset(set(STEERING_MODEL_VERSIONS)))
 
     def test_series4_decodes_current_horizon_only(self):
-        # Give the horizons different answers; otherwise a decoder taking a future prediction by
-        # mistake could pass this test.
+        # Give the horizons different answers; otherwise a decoder taking a future prediction by mistake could pass this test.
         output = np.stack(
             (
                 hybrid18(1),
@@ -74,8 +72,8 @@ class JetsonSeries4RuntimeTests(unittest.TestCase):
 
         self.assertAlmostEqual(steering, 52.5, places = 4)
         self.assertEqual(throttle, 0.0)
-        # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-        # whether that index identifies a class, a candidate, or a position in a flattened array.
+        # Return the index of a maximum, not the maximum score itself.
+        # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
         self.assertEqual(int(np.argmax(probabilities)), 1)
         self.assertAlmostEqual(float(np.sum(probabilities)), 1.0, places = 5)
 
@@ -99,9 +97,8 @@ class JetsonSeries4RuntimeTests(unittest.TestCase):
                 jis._validate_series4_contract(version, history_steps, output_shape)
 
     def test_mislabeled_series4_contract_fails_closed(self):
-        # The test succeeds only if the block raises the requested exception and its message
-        # matches the pattern. Raising some other error is not evidence that the intended guard
-        # worked.
+        # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+        # Raising some other error is not evidence that the intended guard worked.
         with self.assertRaisesRegex(RuntimeError, "contract mismatch"):
             jis._validate_series4_contract("4.1f", 3, ["batch", 1, 18])
 

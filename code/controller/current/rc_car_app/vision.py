@@ -43,10 +43,9 @@ STEERING_MODEL_VERSIONS = (
     "2.3b",
     "2.4",
     "2.4b",
-    # Series 3/4 hybrid models. Every listed family runs on the Jetson Orin Nano;
-    # the Raspberry Pi stores only the selected version and sends it with frames.
-    # 3.0/3.0b = 2-output regression; 3.1+ = 19-output hybrid (9 class logits +
-    # 9 within-bucket offsets + 1 throttle), decoded on Jon by output length.
+    # Series 3/4 hybrid models.
+    # Every listed family runs on the Jetson Orin Nano; the Raspberry Pi stores only the selected version and sends it with frames.
+    # 3.0/3.0b = 2-output regression; 3.1+ = 19-output hybrid (9 class logits + 9 within-bucket offsets + 1 throttle), decoded on Jon by output length.
     "3.0",
     "3.0b",
     "3.1",
@@ -76,17 +75,16 @@ STEERING_MODEL_VERSIONS = (
     "4.1c",
 )
 STEERING_MODEL_CHOICES = {version: version for version in STEERING_MODEL_VERSIONS}
-# v3.4 won the 2026-07-13 shadow/turn field comparison. Keep newer and b checkpoints
-# selectable, but do not infer the live research default from list order.
+# v3.4 won the 2026-07-13 shadow/turn field comparison.
+# Keep newer and b checkpoints selectable, but do not infer the live research default from list order.
 DEFAULT_STEERING_MODEL_CHOICE = os.environ.get("RC_CAR_STEERING_MODEL", "3.4")
 YOLO_IMGSZ = 640
 YOLO_CONF = 0.20
 CAMERA_FRAME_WIDTH = 1280
 CAMERA_FRAME_HEIGHT = 720
 CAMERA_FPS = CONTROL_LOOP_HZ
-# Camera Module 3's 2304x1296 mode preserves the full IMX708 field of view and
-# supports up to 56 FPS. Pin it so requesting 50 FPS cannot select the cropped
-# 1536x864/120 FPS sensor mode and change the view learned by the models.
+# Camera Module 3's 2304x1296 mode preserves the full IMX708 field of view and supports up to 56 FPS.
+# Pin it so requesting 50 FPS cannot select the cropped 1536x864/120 FPS sensor mode and change the view learned by the models.
 CAMERA_SENSOR_WIDTH = 2304
 CAMERA_SENSOR_HEIGHT = 1296
 CAMERA_SENSOR_BIT_DEPTH = 10
@@ -117,9 +115,9 @@ class _PiCameraCapture:
             return False
 
         self.camera = Picamera2(camera_num = self.camera_num)
+
+        # Configure the BGR stream dimensions separately from the sensor mode used to capture it.
         config_kwargs = {
-            # Keep the frame in OpenCV-style BGR order for the rest of the
-            # pipeline and avoid any extra channel swaps.
             "main": {"size": (CAMERA_FRAME_WIDTH, CAMERA_FRAME_HEIGHT), "format": "BGR888"},
             "sensor": {
                 "output_size": (CAMERA_SENSOR_WIDTH, CAMERA_SENSOR_HEIGHT),
@@ -183,8 +181,7 @@ class _PiCameraCapture:
 
 
 def _empty_analysis():
-    # No visible path is a distinct state. A neutral heading paired with zero confidence is not
-    # evidence that the path ahead is straight.
+    # No visible path is a distinct state. A neutral heading paired with zero confidence is not evidence that the path ahead is straight.
     return {
         "heading_bias": 0.0,
         "confidence": 0.0,
@@ -305,9 +302,9 @@ def _extract_yolo_component(frame, model):
         mask = (mask > 0.5).astype(np.uint8) * 255
 
         if mask.shape[:2] != (roi_height, roi_width):
-            # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
-            # whereas image.shape starts with (height, width). Swapping them changes which
-            # geometry the model sees.
+            # Resample pixels onto a new grid.
+            # OpenCV's explicit size tuple is (width, height), whereas image.shape starts with (height, width).
+            # Swapping them changes which geometry the model sees.
             mask = cv2.resize(mask, (roi_width, roi_height), interpolation = cv2.INTER_NEAREST)
 
         component_mask, component_score = _find_sidewalk_component(mask, roi_width, roi_height)
@@ -329,9 +326,9 @@ def _extract_yolo_component(frame, model):
 
 
 def _find_sidewalk_component(mask, roi_width, roi_height):
-    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
-    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
-    # semantic classes like sidewalk.
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics and centroids.
+    # Index 0 represents background.
+    # Component IDs describe connected shapes, not semantic classes like sidewalk.
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity = 8)
 
     if num_labels <= 1:
@@ -379,8 +376,8 @@ def _find_sidewalk_component(mask, roi_width, roi_height):
 
 
 def _extract_seeded_component(mask, roi_width, roi_height):
-    # A seed constrains which connected region is eligible. Similar-looking colors outside that
-    # region are not sufficient evidence by themselves.
+    # A seed constrains which connected region is eligible.
+    # Similar-looking colors outside that region are not sufficient evidence by themselves.
     seed_y = min(roi_height - 4, int(roi_height * 0.92))
     seed_xs = np.linspace(int(roi_width * 0.35), int(roi_width * 0.65), 9).astype(int)
 
@@ -435,8 +432,8 @@ def _fit_edges_from_mask(component_mask):
     row_y = np.array([p[1] for p in left_points], dtype = np.float32)
     width_samples = np.array([p[0] for p in right_points]) - np.array([p[0] for p in left_points])
 
-    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
-    # outlier can shift the mean much more than it shifts this estimate.
+    # The median is the middle ordered sample (or the mean of the two middle values).
+    # An extreme outlier can shift the mean much more than it shifts this estimate.
     left_edge_x = float(np.median(left_x))
     right_edge_x = float(np.median(right_x))
     corridor_center_x = (left_edge_x + right_edge_x) / 2.0
@@ -448,9 +445,7 @@ def _fit_edges_from_mask(component_mask):
     left_spread = float(np.std(left_x))
     right_spread = float(np.std(right_x))
     width_stability = float(np.std(width_samples))
-    # Sort conceptually by value and find the requested percentile of the sample, interpolating if
-    # needed. A percentile is in the same units as the original data, not a percentage of their
-    # sum.
+    # Sort conceptually by value and find the requested percentile of the sample, interpolating if needed. A percentile is in the same units as the original data, not a percentage of their sum.
     bottom_width = float(np.median(width_samples[row_y >= np.percentile(row_y, 65)]))
     top_width = float(np.median(width_samples[row_y <= np.percentile(row_y, 35)]))
     width_ratio_top_to_bottom = top_width / max(1.0, bottom_width)
@@ -458,8 +453,7 @@ def _fit_edges_from_mask(component_mask):
     center_samples = (np.array(left_x) + np.array(right_x)) / 2.0
     center_stability = float(np.std(center_samples))
 
-    # Sidewalks under perspective generally get narrower with distance,
-    # but should not collapse into a tiny slit.
+    # Sidewalks under perspective generally get narrower with distance, but should not collapse into a tiny slit.
     if width_ratio_top_to_bottom < 0.18 or width_ratio_top_to_bottom > 1.1:
         return None
 
@@ -498,8 +492,8 @@ def _edge_fallback(normalized):
     if left_band.size == 0 or right_band.size == 0:
         return None
 
-    # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-    # whether that index identifies a class, a candidate, or a position in a flattened array.
+    # Return the index of a maximum, not the maximum score itself.
+    # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
     left_idx = int(np.argmax(left_band))
     right_idx = int(np.argmax(right_band) + int(roi_width * 0.52))
     left_peak = float(left_band[left_idx])
@@ -537,8 +531,8 @@ def estimate_path_bias_from_frame(frame):
     roi = frame[roi_top:roi_bottom_exclusive, :]
     roi_height, roi_width = roi.shape[:2]
 
-    # The conversion flag names the source and destination color conventions. It transforms data
-    # values or channel order; simply naming a variable rgb would not convert a BGR image.
+    # The conversion flag names the source and destination color conventions.
+    # It transforms data values or channel order; simply naming a variable rgb would not convert a BGR image.
     lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     normalized = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -747,9 +741,8 @@ class WebcamVisionProcessor:
 
     def __init__(self, model_choice = None):
         self.capture = None
-        # Create a lock shared by cooperating threads. Code holding the same lock can update
-        # related fields as one logical operation; the lock does not protect accesses that bypass
-        # it.
+        # Create a lock shared by cooperating threads.
+        # Code holding the same lock can update related fields as one logical operation; the lock does not protect accesses that bypass it.
         self.lock = threading.Lock()
         self.running = False
         self.thread = None
@@ -761,8 +754,7 @@ class WebcamVisionProcessor:
         self.latest_frame_captured_at = 0.0
         self.frame_sequence = 0
         self.model_choice = model_choice or DEFAULT_STEERING_MODEL_CHOICE
-        # async JPEG writer: keep the slow cv2.imwrite OFF the control loop so
-        # high-rate run capture doesn't stutter steering or the dashboard.
+        # async JPEG writer: keep the slow cv2.imwrite OFF the control loop so high-rate run capture doesn't stutter steering or the dashboard.
         # Bound queued raw 1280x720 frames to roughly three seconds of capture.
         # A 240-frame queue could retain hundreds of MB and pressure the control loop.
         self._save_q: "queue.Queue" = queue.Queue(maxsize = 30)
@@ -956,9 +948,8 @@ class WebcamVisionProcessor:
             try:
                 ok, frame = self.capture.read()
             except Exception as exc:
-                # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-                # origin is unspecified, so do not interpret a reading as a date or compare it to
-                # a wall-clock timestamp.
+                # This clock is for elapsed intervals: subtract two readings to get seconds.
+                # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
                 now = time.monotonic()
 
                 if now >= self._capture_error_next_log:

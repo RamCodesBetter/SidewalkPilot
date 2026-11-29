@@ -66,8 +66,8 @@ def python_candidates(explicit: str | None) -> list[Path]:
 
 
 def inspect_onnxruntime(candidates: list[Path]) -> dict[str, object]:
-    # Probe the selected Python environment's execution providers. Having CUDA installed on the
-    # host does not guarantee that its ONNX Runtime can use CUDA.
+    # Probe the selected Python environment's execution providers.
+    # Having CUDA installed on the host does not guarantee that its ONNX Runtime can use CUDA.
     probe = (
         "import json,onnxruntime as ort;"
         "print(json.dumps({'version':ort.__version__,"
@@ -88,9 +88,7 @@ def inspect_onnxruntime(candidates: list[Path]) -> dict[str, object]:
             continue
 
         try:
-            # Parse JSON text into Python values: objects become dictionaries and arrays become
-            # lists. A filename string inside the result is still just a string; parsing the
-            # manifest does not open the referenced file.
+            # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
             payload = json.loads(str(result["output"]).splitlines()[-1])
         except (json.JSONDecodeError, IndexError):
             attempt["error"] = "ONNX Runtime probe returned invalid JSON"
@@ -145,6 +143,8 @@ def main() -> int:
     repo = Path(args.repo).expanduser().resolve()
     model_dir = repo / "code/ai_models"
     server_path = repo / "code/controller/current/rc_car_app/jetson_inference_server.py"
+
+    # Check all supported weight extensions for the requested version instead of assuming ONNX.
     model_paths = [
         model_dir / f"SidewalkPilot-v{args.model}{extension}"
         for extension in (".onnx", ".pt", ".pth")
@@ -215,8 +215,8 @@ def main() -> int:
         "deployment_ready": deployment_ready,
         "runtime_healthy": runtime_healthy,
     }
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     print(json.dumps(payload, indent = 2 if args.human else None, sort_keys = args.human))
     return 0
 

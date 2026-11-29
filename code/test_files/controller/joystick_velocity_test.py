@@ -46,8 +46,8 @@ def parse_args():
 
 
 def main():
-    # Inspect stick motion as a time series. The same pair of positions can imply different
-    # velocities depending on the sampling interval.
+    # Inspect stick motion as a time series.
+    # The same pair of positions can imply different velocities depending on the sampling interval.
     args = parse_args()
     pygame.init()
     pygame.joystick.init()
@@ -75,9 +75,8 @@ def main():
             v = float(joy.get_axis(args.axis))
             t = time.time()
             dt = t - prev_t
-            # Subtract the previous axis position from the current one and divide the absolute
-            # displacement by dt seconds. The result is axis-units per second, not servo degrees
-            # per second; the dt guard avoids dividing by a nearly zero interval.
+            # Subtract the previous axis position from the current one and divide the absolute displacement by dt seconds.
+            # The result is axis-units per second, not servo degrees per second; the dt guard avoids dividing by a nearly zero interval.
             speed = abs(v - prev_v) / dt if dt > 1e-4 else 0.0
 
             if speed > peak:

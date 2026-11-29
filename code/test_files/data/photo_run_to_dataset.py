@@ -60,8 +60,7 @@ def find_label_json(run_dir):
 
 
 def convert_run(run_dir, mode):
-    # Translate one recording's labels into the dataset convention before combining it with
-    # other runs.
+    # Translate one recording's labels into the dataset convention before combining it with other runs.
     label_path = find_label_json(run_dir)
 
     if not label_path:
@@ -69,8 +68,7 @@ def convert_run(run_dir, mode):
 
     try:
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         labels = json.loads(label_path.read_text())
     except Exception as exc:
         print(f"  [skip] {run_dir.name}: unreadable label json ({exc})")
@@ -116,9 +114,8 @@ def convert_run(run_dir, mode):
             dst.unlink()
 
         if mode == "copy":
-            # Copy file contents and attempt to preserve metadata such as modification time. The
-            # new path is a distinct file, not a reference that follows later changes to the
-            # source.
+            # Copy file contents and attempt to preserve metadata such as modification time.
+            # The new path is a distinct file, not a reference that follows later changes to the source.
             shutil.copy2(src, dst)
         else:
             dst.symlink_to(os.path.relpath(src, out_dir))
@@ -139,8 +136,7 @@ def aggregate_runs(runs, out_dir, mode, default_throttle):
     spanning multiple days. Old runs may store labels as a bare steering number and
     may lack throttle; both are normalized (missing throttle -> default_throttle).
     Filenames are prefixed with the run name to stay collision-proof across days."""
-    # Keep recording identities when combining runs; matching timestamps or frame positions
-    # alone are not unique across drives.
+    # Keep recording identities when combining runs; matching timestamps or frame positions alone are not unique across drives.
     out_dir.mkdir(parents = True, exist_ok = True)
     out_labels = {}
     per_run = {}
@@ -205,8 +201,8 @@ def aggregate_runs(runs, out_dir, mode, default_throttle):
         total += run_count
         print(f"  {run_dir.name}: {run_count} images")
 
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     (out_dir / "labels.json").write_text(json.dumps(out_labels, indent = 2) + "\n")
     print(
         f"\nAggregated {total} images from {len(per_run)} run(s) "

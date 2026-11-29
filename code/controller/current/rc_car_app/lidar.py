@@ -26,8 +26,7 @@ SCAN_STALE_SEC = 1.0
 
 
 def resolve_lidar_serial_port(port):
-    # Identify the sensor port before parsing packets. A device path existing does not establish
-    # that it belongs to the LiDAR.
+    # Identify the sensor port before parsing packets. A device path existing does not establish that it belongs to the LiDAR.
     configured = str(port or "").strip()
 
     if not configured or configured.lower() == "auto":
@@ -50,8 +49,8 @@ class LidarPoint:
 
     def calculate_cartesian(self):
         distance_m = self.distance_mm / 1000.0
-        # Convert an angle from degrees to radians before using trigonometric functions. Ninety
-        # degrees becomes pi/2; the physical angle has not changed.
+        # Convert an angle from degrees to radians before using trigonometric functions.
+        # Ninety degrees becomes pi/2; the physical angle has not changed.
         angle_rad = math.radians(self.angle_deg)
         self.x = distance_m * math.sin(angle_rad)
         self.y = distance_m * math.cos(angle_rad)
@@ -65,9 +64,8 @@ class LidarParser:
         self.buffer = b""
         self.current_scan_points = []
         self.last_full_scan_points = []
-        # Create a lock shared by cooperating threads. Code holding the same lock can update
-        # related fields as one logical operation; the lock does not protect accesses that bypass
-        # it.
+        # Create a lock shared by cooperating threads.
+        # Code holding the same lock can update related fields as one logical operation; the lock does not protect accesses that bypass it.
         self.lock = threading.Lock()
         self.last_reconnect_attempt = 0.0
         self.reconnect_interval = RECONNECT_INTERVAL_SEC
@@ -79,9 +77,8 @@ class LidarParser:
         self.thread = None
 
     def log_connect_status(self, message, force = False):
-        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
-        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
-        # timestamp.
+        # This clock is for elapsed intervals: subtract two readings to get seconds.
+        # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
         now = time.monotonic()
         if (
             force
@@ -106,9 +103,8 @@ class LidarParser:
 
         try:
             self.disconnect()
-            # Open a serial-port connection. The device identifies the endpoint and the baud rate
-            # sets the bit rate; a successful open does not prove that incoming bytes are
-            # complete, valid sensor packets.
+            # Open a serial-port connection.
+            # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
             self.ser = serial.Serial(port, self.baudrate, timeout = 0)
             self.buffer = b""
             self.connected = True
@@ -223,9 +219,8 @@ class LidarParser:
                 continue
 
             try:
-                # Decode packed bytes according to the format string. Byte order and field widths
-                # determine the numeric values; the return is a tuple even when the format
-                # describes one number.
+                # Decode packed bytes according to the format string.
+                # Byte order and field widths determine the numeric values; the return is a tuple even when the format describes one number.
                 _, start_angle_raw = struct.unpack("<H H", packet[2:6])
                 start_angle = start_angle_raw / 100.0
                 data_bytes = packet[6:42]
@@ -261,8 +256,7 @@ class LidarParser:
             self.buffer = self.buffer[PACKET_LENGTH:]
 
     def get_latest_scan(self):
-        # Read the scan as a snapshot so a consumer does not observe a scan that is still being
-        # assembled.
+        # Read the scan as a snapshot so a consumer does not observe a scan that is still being assembled.
         scan, _fresh = self.get_latest_scan_state()
         return scan
 

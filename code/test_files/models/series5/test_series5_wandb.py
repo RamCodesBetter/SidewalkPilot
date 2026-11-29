@@ -28,8 +28,7 @@ class FakeSummary(dict):
         return super().update(d)
 
 
-# Record log calls locally so the test can verify what would be published without sending
-# metrics to a real project.
+# Record log calls locally so the test can verify what would be published without sending metrics to a real project.
 class FakeRun:
     def __init__(self, resumed = False, epoch = 0):
         self.resumed = resumed
@@ -51,8 +50,8 @@ class FakeRun:
 
 class WandbTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name)
@@ -102,9 +101,8 @@ class WandbTests(unittest.TestCase):
         for extra, expected in (([], True), (["--no-wandb"], False), (["--wandb"], True)):
             with (
                 mock.patch.object(sys, "argv", command + extra),
-                # Temporarily replace the object at the named lookup path and restore it on
-                # context exit. Patch the name the code under test actually reads, not merely the
-                # original definition elsewhere.
+                # Temporarily replace the object at the named lookup path and restore it on context exit.
+                # Patch the name the code under test actually reads, not merely the original definition elsewhere.
                 mock.patch("series_5_sidewalkpilot_trainer.train", return_value = {}) as train,
             ):
                 main()
@@ -114,9 +112,8 @@ class WandbTests(unittest.TestCase):
         self.sdk.init.side_effect = RuntimeError("network down")
         self.assertFalse(WandbLogger("legacy").enabled)
 
-        # The test succeeds only if the block raises the requested exception and its message
-        # matches the pattern. Raising some other error is not evidence that the intended guard
-        # worked.
+        # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+        # Raising some other error is not evidence that the intended guard worked.
         with self.assertRaisesRegex(RuntimeError, "connection failed"):
             WandbLogger("5.A", required = True)
 
@@ -136,8 +133,7 @@ class WandbTests(unittest.TestCase):
         self.assertFalse(options["save_code"])
         self.assertTrue(options["settings"]["disable_git"])
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         receipt = json.loads((self.output / "wandb-run.json").read_text())
         self.assertEqual(receipt["url"], self.run.url)
         self.assertEqual(receipt["id"], options["id"])

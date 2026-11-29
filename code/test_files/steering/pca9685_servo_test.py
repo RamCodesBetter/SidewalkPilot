@@ -25,12 +25,11 @@ def parse_args():
 
 
 def main():
-    # This sweep sends real servo commands. The requested endpoint angles must be within the
-    # installed linkage's usable range.
+    # This sweep sends real servo commands.
+    # The requested endpoint angles must be within the installed linkage's usable range.
     args = parse_args()
-    # SCL is the clock wire and SDA the data wire. I2C constructs the shared bus interface, not a
-    # servo. The controller address selects the chip on that bus; a channel selects one of that
-    # chip's outputs.
+    # SCL is the clock wire and SDA the data wire. I2C constructs the shared bus interface, not a servo.
+    # The controller address selects the chip on that bus; a channel selects one of that chip's outputs.
     i2c = busio.I2C(board.SCL, board.SDA)
     kit = ServoKit(channels = 16, i2c = i2c, address = args.address, frequency = FREQUENCY_HZ)
     servo = kit.servo[args.channel]

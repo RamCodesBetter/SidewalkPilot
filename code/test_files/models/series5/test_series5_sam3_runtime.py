@@ -55,22 +55,19 @@ class Sam3RuntimeTests(unittest.TestCase):
         result = self.instances()
         self.assertEqual(tuple(result["masks"].shape), (1, 4, 6))
         self.assertTrue(union_instances(result["masks"].numpy(), (4, 6)).all())
-        # Compare tensor values using allowed numerical error. Matching dimensions alone would
-        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
-        # implementations.
+        # Compare tensor values using allowed numerical error.
+        # Matching dimensions alone would miss a wrong prediction, while exact bit equality can be too strict for floating-point implementations.
         torch.testing.assert_close(result["boxes"], torch.tensor([[1.5, 1.0, 4.5, 3.0]]))
         expected = torch.sigmoid(torch.tensor(10.0)) ** 2
         torch.testing.assert_close(result["scores"], expected.reshape(1))
 
     def test_empty_instances_yield_original_size_empty_union(self):
-        # No detections should produce an empty mask in photo coordinates, not an absent image
-        # or a mask at the model's internal resolution.
+        # No detections should produce an empty mask in photo coordinates, not an absent image or a mask at the model's internal resolution.
         self.outputs.presence_logits.fill_(-10.0)
         result = self.instances()
         self.assertEqual(len(result["masks"]), 0)
-        # Require the computed entries to match the expected array exactly. For discrete class
-        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
-        # here.
+        # Require the computed entries to match the expected array exactly.
+        # For discrete class IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance here.
         np.testing.assert_array_equal(
             union_instances(result["masks"].numpy(), (4, 6)),
             np.zeros((4, 6), bool),
@@ -89,8 +86,7 @@ class Sam3RuntimeTests(unittest.TestCase):
         np.testing.assert_array_equal(actual, expected)
 
     def test_sam31_joint_confidence_is_not_multiplied_twice(self):
-        # Applying presence twice would reject some candidates even though the detector already
-        # included it in the joint score.
+        # Applying presence twice would reject some candidates even though the detector already included it in the joint score.
         raw = {
             "pred_logits": torch.logit(torch.tensor([[[0.6]]])),
             "presence_logit_dec": torch.logit(torch.tensor([[0.7]])),

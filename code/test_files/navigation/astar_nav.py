@@ -76,8 +76,8 @@ def effective_edge_cost(edge, nodes):
 
 def haversine(a, b):
     radius_m = 6371000
-    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
-    # degrees becomes pi/2; the physical angle has not changed.
+    # Convert an angle from degrees to radians before using trigonometric functions.
+    # Ninety degrees becomes pi/2; the physical angle has not changed.
     lat1, lon1 = math.radians(a["lat"]), math.radians(a["lon"])
     lat2, lon2 = math.radians(b["lat"]), math.radians(b["lon"])
 
@@ -89,8 +89,7 @@ def haversine(a, b):
 
 
 def edge_allowed(edge, nodes):
-    # Discard forbidden edges before route scoring. A shorter forbidden shortcut must not beat a
-    # longer legal path.
+    # Discard forbidden edges before route scoring. A shorter forbidden shortcut must not beat a longer legal path.
     a, b = edge[:2]
     kind = edge[3] if len(edge) > 3 else "way"
 
@@ -135,8 +134,7 @@ def build_graph(edges, nodes):
 
 
 def turn_amount(prev_node, current_node, next_node):
-    # The geometric turn at a node uses both the incoming and outgoing segment. A node
-    # coordinate alone does not determine a turning angle.
+    # The geometric turn at a node uses both the incoming and outgoing segment. A node coordinate alone does not determine a turning angle.
     before = bearing(prev_node, current_node)
     after = bearing(current_node, next_node)
     return abs((after - before + 540) % 360 - 180)
@@ -251,8 +249,8 @@ def bearing(a, b):
 
     x = math.sin(dlon) * math.cos(lat2)
     y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
-    # atan2 takes two components and preserves their signs to recover the quadrant. Its result is
-    # an angle in radians, not a distance; argument order matters.
+    # atan2 takes two components and preserves their signs to recover the quadrant.
+    # Its result is an angle in radians, not a distance; argument order matters.
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
 
@@ -612,6 +610,8 @@ def resolve_target(raw, nodes):
 
     if address_query:
         house_number, street = address_query
+
+        # When a street is specified, match the number and normalized street rather than the number alone.
         matches = [
             nid
             for nid, node in nodes.items()
@@ -638,6 +638,7 @@ def resolve_target(raw, nodes):
         print(f"Could not find address: {raw}")
         sys.exit(1)
 
+    # House-number-only lookup can find several nodes; keep the matches for ambiguity handling.
     matches = [
         nid
         for nid, node in nodes.items()
@@ -773,8 +774,8 @@ def main():
         print("\n".join(segment_plan_summary(segments)))
 
     if args.robot:
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         print(json.dumps(payload, indent = 2))
 
     if selected_output:

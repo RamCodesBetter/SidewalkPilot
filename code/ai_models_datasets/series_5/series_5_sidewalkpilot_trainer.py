@@ -96,10 +96,8 @@ def validate_state(state):
 class ConvNeXtEncoder(nn.Module):
     def __init__(self, weights):
         super().__init__()
-        # convnext_tiny is a factory: it builds a network, optionally loading the torchvision
-        # weight set passed as weights. .features takes its spatial feature extractor rather than
-        # the final ImageNet classifier. A segmentation decoder needs a grid of features, not one
-        # class vector for the whole photograph.
+        # convnext_tiny builds the encoder and loads the requested weights, or starts from scratch if weights is None.
+        # Keep .features: the decoder needs a spatial grid, not one ImageNet class vector for the whole photo.
         self.features = convnext_tiny(weights = weights).features
 
     def forward(self, image):
@@ -114,10 +112,8 @@ class ConvNeXtEncoder(nn.Module):
 
 
 def conv_block(inputs, outputs):
+    # Mix neighboring decoder features with padded 3-by-3 convolutions while retaining spatial resolution.
     return nn.Sequential(
-        # Construct a layer with learned spatial filters. in_channels describes the depth of each
-        # input patch; out_channels counts the feature maps produced. Constructing the layer
-        # registers weights; passing a tensor through it applies them.
         nn.Conv2d(inputs, outputs, 3, padding = 1, bias = False),
         nn.GroupNorm(8, outputs),
         nn.GELU(),
@@ -130,16 +126,14 @@ def conv_block(inputs, outputs):
 class SkipBlock(nn.Module):
     def __init__(self, inputs, skip_channels, outputs):
         super().__init__()
-        # skip_channels is the number of feature values at each encoder position. A 1-by-1
-        # convolution converts that vector into outputs learned values without mixing neighboring
-        # positions. The next layer can then fuse those channels with the upsampled decoder
-        # channels.
+        # skip_channels is the number of feature values at each encoder position. A 1-by-1 convolution converts that vector into outputs learned values without mixing neighboring positions.
+        # The next layer can then fuse those channels with the upsampled decoder channels.
         self.skip_projection = nn.Conv2d(skip_channels, outputs, 1)
         self.fusion = conv_block(inputs + outputs, outputs)
 
     def forward(self, value, skip):
-        # Resize to the skip tensor's actual height and width. Concatenation joins feature
-        # channels, so the two spatial grids must already match.
+        # Resize to the skip tensor's actual height and width.
+        # Concatenation joins feature channels, so the two spatial grids must already match.
         value = F.interpolate(value, size = skip.shape[-2:], mode = "bilinear", align_corners = False)
         return self.fusion(torch.cat((value, self.skip_projection(skip)), dim = 1))
 
@@ -152,9 +146,8 @@ class UNetDecoder(nn.Module):
         self.up8 = SkipBlock(128, 192, 64)
         self.up4 = SkipBlock(64, 96, 32)
         # Read the positional arguments as input channels, output channels, spatial kernel size.
-        # For each position, two learned rows of 32 weights plus two biases produce background and
-        # sidewalk logits. The same 66 numbers are reused everywhere; kernel size 1 does not mean
-        # only one input value.
+        # For each position, two learned rows of 32 weights plus two biases produce background and sidewalk logits.
+        # The same 66 numbers are reused everywhere; kernel size 1 does not mean only one input value.
         self.head = nn.Conv2d(32, 2, 1)
 
     def forward(self, features, size):
@@ -166,8 +159,8 @@ class UNetDecoder(nn.Module):
         value = self.up4(value, low)
         # Resize the two score maps, not an argmax mask: training needs both
         # class logits at every target pixel to compute the loss.
-        # The head returns two scores per position. Upsample scores before choosing a class;
-        # interpolating integer class IDs would blend class names as if they were measurements.
+        # The head returns two scores per position.
+        # Upsample scores before choosing a class; interpolating integer class IDs would blend class names as if they were measurements.
         return F.interpolate(self.head(value), size = size, mode = "bilinear", align_corners = False)
 
 
@@ -175,9 +168,9 @@ class ConvNeXtTinyUNet(nn.Module):
     def __init__(self, weights = "imagenet"):
         super().__init__()
         config(weights)
-        # The enum member identifies torchvision's ImageNet-1K V1 initialization. None asks for
-        # random initialization of the same architecture. These weights initialize the encoder
-        # only: the U-Net decoder created below does not come with pretrained sidewalk labels.
+        # The enum member identifies torchvision's ImageNet-1K V1 initialization.
+        # None asks for random initialization of the same architecture.
+        # These weights initialize the encoder only: the U-Net decoder created below does not come with pretrained sidewalk labels.
         pretrained = ConvNeXt_Tiny_Weights.IMAGENET1K_V1 if weights == "imagenet" else None
         self.backbone = ConvNeXtEncoder(pretrained)
         self.classifier = UNetDecoder()
@@ -273,20 +266,19 @@ class ReviewedFocalLoss:
 
         known = targets != 255
         valid = known.flatten(1).any(1)
-        # Keep the zero connected to the computation graph. A batch with no eligible labels can
-        # then backpropagate a zero gradient instead of failing.
+        # Keep the zero connected to the computation graph. A batch with no eligible labels can then backpropagate a zero gradient instead of failing.
         zero = logits.sum() * 0
         weights = torch.where(targets == 0, self.class_weights[0], self.class_weights[1]) * known
         # p_t must come from UNWEIGHTED CE; class weighting is outside the focal factor.
         ce = F.cross_entropy(logits, targets, ignore_index = 255, reduction = "none")
         modulation = (-torch.expm1(-ce)).clamp_min(torch.finfo(logits.dtype).eps).pow(self.gamma)
         denominator = weights.flatten(1).sum(1).clamp_min(torch.finfo(logits.dtype).tiny)
-        # Normalize inside each image before combining examples. Otherwise a frame with twice as
-        # many known pixels could count roughly twice as much.
+        # Normalize inside each image before combining examples.
+        # Otherwise a frame with twice as many known pixels could count roughly twice as much.
         per_image = (weights * modulation * ce).flatten(1).sum(1) / denominator
         # per_image has one loss per batch example, while strong and valid are Boolean vectors.
-        # The ampersand requires both conditions. Select only those losses before taking their
-        # mean; use a differentiable zero if there are none.
+        # The ampersand requires both conditions.
+        # Select only those losses before taking their mean; use a differentiable zero if there are none.
         strong_focal = per_image[strong & valid].mean() if (strong & valid).any() else zero
         weak_focal = per_image[~strong & valid].mean() if (~strong & valid).any() else zero
         dice = zero
@@ -294,8 +286,8 @@ class ReviewedFocalLoss:
         if self.dice_weight and (strong & valid).any():
             selected = strong & valid
             selected_known = known[selected, None]
-            # Soft Dice uses probabilities so changing a logit can change the loss before it
-            # changes the winning class. Hard argmax masks would discard that information.
+            # Soft Dice uses probabilities so changing a logit can change the loss before it changes the winning class.
+            # Hard argmax masks would discard that information.
             probabilities = logits[selected].softmax(1) * selected_known
             labels = targets[selected].masked_fill(~known[selected], 0)
             reference = F.one_hot(labels, num_classes = 2).permute(0, 3, 1, 2) * selected_known
@@ -305,8 +297,7 @@ class ReviewedFocalLoss:
                 1 - (2 * intersection + self.dice_smooth) / (denominator + self.dice_smooth)
             ).mean()
 
-        # Dice belongs to the reviewed subset here. A batch containing only weak masks can
-        # legitimately log a flat zero for the reviewed Dice term.
+        # Dice belongs to the reviewed subset here. A batch containing only weak masks can legitimately log a flat zero for the reviewed Dice term.
         strong_objective = strong_focal + self.dice_weight * dice
         self.last_metrics = {
             "strong_focal": strong_focal.detach(),
@@ -329,8 +320,8 @@ def candidate_path(epoch):
 
 
 def smart_epoch(history, best):
-    # Select using validation history under the fixed rule. Selecting on test-set agreement
-    # would turn the test set into another tuning set.
+    # Select using validation history under the fixed rule.
+    # Selecting on test-set agreement would turn the test set into another tuning set.
     candidates = [
         row
         for row in history
@@ -345,8 +336,7 @@ def smart_epoch(history, best):
 
 
 def checkpoint_names(model_name):
-    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
-    # leading text that does not belong to the expected identifier.
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
     if not re.fullmatch(r"5\.(?:[A-Z]|[0-9]+)", model_name):
         raise ValueError("Expected a Series 5 base name such as 5.C or 5.0")
     return {"end": model_name, "best_iou": model_name + "b", "smart": model_name + "s"}
@@ -361,9 +351,8 @@ def snapshot(source, destination):
         except OSError as error:
             if error.errno not in (errno.EXDEV, errno.ENOTSUP, errno.EPERM):
                 raise
-            # Copy file contents and attempt to preserve metadata such as modification time. The
-            # new path is a distinct file, not a reference that follows later changes to the
-            # source.
+            # Copy file contents and attempt to preserve metadata such as modification time.
+            # The new path is a distinct file, not a reference that follows later changes to the source.
             shutil.copy2(source, temporary)
         temporary.replace(destination)
     finally:
@@ -371,8 +360,8 @@ def snapshot(source, destination):
 
 
 def publish_completed_run(output, model_name):
-    # One training trajectory yields multiple named artifacts. Final, best-IoU and
-    # smart-selection checkpoints need not refer to the same epoch.
+    # One training trajectory yields multiple named artifacts.
+    # Final, best-IoU and smart-selection checkpoints need not refer to the same epoch.
     output = Path(output)
     names = checkpoint_names(model_name)
     config = read_json(output / "config.json")
@@ -481,8 +470,8 @@ def boundary_counts(prediction, target):
     p, r = edge(pred), edge(ref)
     return np.array(
         [
-            # Count entries other than zero. On a Boolean condition this counts True pixels; on a
-            # raw label grid it would count every nonzero ID, including an ignore ID if present.
+            # Count entries other than zero.
+            # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
             np.count_nonzero(p & binary_dilation(r, structure = _disk)),
             p.sum(),
             np.count_nonzero(r & binary_dilation(p, structure = _disk)),
@@ -493,8 +482,8 @@ def boundary_counts(prediction, target):
 
 
 def boundary_f1(counts):
-    # Area overlap can look excellent even when the edge is misplaced. This metric uses matched
-    # boundaries instead of counting interior pixels again.
+    # Area overlap can look excellent even when the edge is misplaced.
+    # This metric uses matched boundaries instead of counting interior pixels again.
     pm, pn, rm, rn = map(int, counts)
 
     if pn + rn == 0:
@@ -519,9 +508,8 @@ class SidewalkDataset(Dataset):
 
     def __getitem__(self, index):
         index, seed = index if isinstance(index, tuple) else (index, 0)
-        # Construct a separate pseudorandom generator initialized from seed. Repeating its seed
-        # and input order reproduces its choices without having to reset the process-wide random
-        # stream.
+        # Construct a separate pseudorandom generator initialized from seed.
+        # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
         row, rng = self.rows[index], random.Random(seed)
 
         with Image.open(safe_file(self.root, row["image"])) as source:
@@ -543,9 +531,8 @@ class SidewalkDataset(Dataset):
             image = TVF.adjust_saturation(image, rng.uniform(0.9, 1.1))
 
         image = TVF.normalize(TVF.to_tensor(image), MEAN, STD)
-        # Wrap np.array(mask, dtype=np.int64) as a PyTorch tensor. When the NumPy array and tensor
-        # share CPU storage, changing one can change the other; wrapping an array does not
-        # transfer it to the GPU.
+        # Wrap np.array(mask, dtype=np.int64) as a PyTorch tensor.
+        # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the GPU.
         target = torch.from_numpy(np.array(mask, dtype = np.int64))
         return image, target, row["supervision"] == "binary-reference", index
 
@@ -558,6 +545,8 @@ class MixedBatchSampler(Sampler):
             raise ValueError("Batch size must be positive, even, and at least two")
 
         self.strong = [i for i, row in enumerate(rows) if row["supervision"] == "binary-reference"]
+
+        # Index partial and pseudo-labeled rows separately from full references for batch sampling.
         self.partial = [
             i
             for i, row in enumerate(rows)
@@ -610,8 +599,8 @@ def segmentation_loss(logits, targets, strong, partial_weight = 0.25):
     # Normalize per image and per supervision group so 351 partial masks cannot drown out negatives.
     known = targets != 255
     counts = known.flatten(1).sum(1)
-    # The first argument is raw class scores, not winning class IDs. Cross-entropy applies
-    # log-softmax across classes and uses the target ID to select the correct-class penalty.
+    # The first argument is raw class scores, not winning class IDs.
+    # Cross-entropy applies log-softmax across classes and uses the target ID to select the correct-class penalty.
     # Taking argmax first would discard the gradient this loss needs.
     ce = F.cross_entropy(logits.float(), targets, ignore_index = 255, reduction = "none")
     per_image = ce.flatten(1).sum(1) / counts.clamp_min(1)
@@ -639,8 +628,7 @@ def train_mode(model):
 
 
 def select_precision(requested, device):
-    # Hardware capability and experiment settings both matter: being able to compute in lower
-    # precision does not authorize changing the recipe.
+    # Hardware capability and experiment settings both matter: being able to compute in lower precision does not authorize changing the recipe.
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable; refusing a silent CPU training fallback")
 
@@ -666,16 +654,15 @@ def select_precision(requested, device):
 def autocast(device, precision):
     if precision == "fp32":
         return nullcontext()
-    # Let PyTorch select a computation dtype per eligible operation in this context. This is not
-    # the same as rewriting every saved weight in the checkpoint to a lower precision.
+    # Let PyTorch select a computation dtype per eligible operation in this context.
+    # This is not the same as rewriting every saved weight in the checkpoint to a lower precision.
     return torch.autocast(
         device_type = device.type, dtype = torch.bfloat16 if precision == "bf16" else torch.float16
     )
 
 
 def confusion_counts(prediction, target):
-    # Count pixel decisions against known labels only. A reference value of 255 means unknown,
-    # not a third prediction the model should make.
+    # Count pixel decisions against known labels only. A reference value of 255 means unknown, not a third prediction the model should make.
     known = target != 255
     return (
         torch.bincount((target[known] * 2 + prediction[known]).long(), minlength = 4)
@@ -724,8 +711,7 @@ def save_preview(source, prediction, reference, output):
         zip(panels, ("Original", "Prediction", "Reference: green sidewalk; amber ignored"))
     ):
         draw.text((640 * i + 8, 8), title, fill = "black")
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         sheet.paste(Image.fromarray(panel).resize((640, 360)), (640 * i, 28))
 
     sheet.save(output)
@@ -745,8 +731,8 @@ def evaluate(
     boundaries = False,
     campaign_only = False,
 ):
-    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
-    # returns the same module; it neither computes a prediction nor disables gradient tracking.
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior.
+    # It returns the same module; it neither computes a prediction nor disables gradient tracking.
     model.eval()
     data = SidewalkDataset(dataset, rows, size, original_targets = True)
     counts = torch.zeros((2, 2), dtype = torch.int64)
@@ -822,11 +808,10 @@ def evaluate(
 
 
 def atomic_checkpoint(path, state):
-    # Publish a complete state file in one replacement; an interruption while writing should not
-    # leave a half-written latest checkpoint.
+    # Publish a complete state file in one replacement; an interruption while writing should not leave a half-written latest checkpoint.
     temporary = path.with_suffix(".tmp")
-    # Serialize state into a checkpoint. The contents depend on the object passed here: model
-    # tensors alone are enough for some inference paths but not for an exact optimizer resume.
+    # Serialize state into a checkpoint.
+    # The contents depend on the object passed here: model tensors alone are enough for some inference paths but not for an exact optimizer resume.
     torch.save(state, temporary)
     temporary.replace(path)
 
@@ -845,9 +830,9 @@ def load_checkpoint(path, *, model_definition = None):
         model_definition.validate_state(state)
 
     model = (model_definition.make_model if model_definition else make_model)("none")
-    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from
-    # state['model'] into the layers of the model already constructed here. This restores learned
-    # numbers, not the Python implementation of forward().
+    # A state_dict maps parameter and buffer names to tensors.
+    # Copy the saved values from state['model'] into the layers of the model already constructed here.
+    # This restores learned numbers, not the Python implementation of forward().
     model.load_state_dict(state["model"], strict = True)
     return model, state
 
@@ -938,6 +923,7 @@ def start_wandb(output, cfg, identity, metadata, partitions, history):
         # Persist identity before connecting so a retry cannot silently create a different run.
         write_json(receipt_path, receipt)
 
+    # Report full binary references separately: an image count alone hides how much supervision is partial.
     counts = {
         name: {
             "images": len(rows),
@@ -1084,9 +1070,8 @@ def train(
     size = (args.width, args.height)
     sampler = (sampler_class or MixedBatchSampler)(partitions["train"], args.batch_size, args.seed)
     data = SidewalkDataset(dataset, partitions["train"], size, augment = True)
-    # Wrap a dataset in a batch iterator. The dataset defines one example; batching and sampling
-    # determine which examples are returned together. A loader does not decide which photos are
-    # legally in the test partition.
+    # Wrap a dataset in a batch iterator.
+    # The dataset defines one example; batching and sampling determine which examples are returned together. A loader does not decide which photos are legally in the test partition.
     loader = DataLoader(
         data,
         batch_sampler = sampler,
@@ -1103,8 +1088,8 @@ def train(
         "torchvision": str(torchvision.__version__),
         "cuda_runtime": torch.version.cuda,
         "device": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
-        # Yield parameter tensors registered by the network's layers. An optimizer needs the
-        # parameters themselves, not just their names or copies of their current values.
+        # Yield parameter tensors registered by the network's layers.
+        # An optimizer needs the parameters themselves, not just their names or copies of their current values.
         "parameters": sum(p.numel() for p in model.parameters()),
         "precision": precision,
         "trainer_sha256": sha256(Path(__file__)),
@@ -1116,8 +1101,8 @@ def train(
         else "Binary development baseline; no automatic test evaluation",
     }
     write_json(output / "runtime.json", metadata)
-    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
-    # socket is a separate operation.
+    # Serialize Python values to JSON text.
+    # This returns a string; writing bytes to a file or a socket is a separate operation.
     print(json.dumps(metadata, indent = 2), flush = True)
     tracker = None
 
@@ -1133,9 +1118,8 @@ def train(
             if stale >= args.patience:
                 break
 
-            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-            # origin is unspecified, so do not interpret a reading as a date or compare it to a
-            # wall-clock timestamp.
+            # This clock is for elapsed intervals: subtract two readings to get seconds.
+            # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
             began = time.monotonic()
             torch.manual_seed(args.seed + epoch)
             sampler.epoch = epoch
@@ -1162,9 +1146,8 @@ def train(
                 ):
                     raise ValueError("Batch has no usable binary reference pixels after resize")
 
-                # Gradients accumulate across backward calls unless cleared. Reset the previous
-                # batch's gradients before computing a fresh update; this clears gradients, not
-                # learned weights.
+                # Gradients accumulate across backward calls unless cleared.
+                # Reset the previous batch's gradients before computing a fresh update; this clears gradients, not learned weights.
                 optimizer.zero_grad(set_to_none = True)
 
                 with autocast(device, precision):
@@ -1176,8 +1159,8 @@ def train(
                 if not torch.isfinite(loss):
                     raise RuntimeError("Non-finite loss; stopping without saving bad weights")
 
-                # Backpropagation computes a gradient for each trainable parameter. It does not
-                # update weights until the optimizer step.
+                # Backpropagation computes a gradient for each trainable parameter.
+                # It does not update weights until the optimizer step.
                 scaler.scale(loss).backward()
                 scaler.unscale_(optimizer)
                 norm = nn.utils.clip_grad_norm_(model.parameters(), max_norm = 1.0)
@@ -1195,6 +1178,8 @@ def train(
                     float(partial_loss.detach()),
                 ]
                 steps += 1
+
+                # Log each loss term separately so a change in one term is not hidden by the total.
                 components = {
                     f"loss_{name}": float(value)
                     for name, value in getattr(loss_function, "last_metrics", {}).items()
@@ -1274,9 +1259,8 @@ def train(
                 "schema": "sidewalkpilot-series5-binary-checkpoint-v1",
                 "config": cfg,
                 "data_identity": identity,
-                # PyTorch collects named parameters and persistent buffers (such as normalization
-                # statistics) into a mapping. That describes the model's numeric state, not its
-                # optimizer history or input photos.
+                # PyTorch collects named parameters and persistent buffers (such as normalization statistics) into a mapping.
+                # That describes the model's numeric state, not its optimizer history or input photos.
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
                 "scheduler": scheduler.state_dict(),

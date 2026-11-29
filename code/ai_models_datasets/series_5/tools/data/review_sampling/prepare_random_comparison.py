@@ -24,14 +24,13 @@ from label_grounded_sam2 import DEFAULT_SOURCE, digest_json, sha256, utc_now, wr
 def random_names(names, count, seed):
     if not 0 < count <= min(len(names), 200) or len(set(names)) != len(names):
         raise ValueError("Expected unique source names and 1-200 selected images")
-    # Construct a separate pseudorandom generator initialized from seed. Repeating its seed and
-    # input order reproduces its choices without having to reset the process-wide random stream.
+    # Construct a separate pseudorandom generator initialized from seed.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     return random.Random(seed).sample(sorted(names), count)
 
 
 def validate_random_selection(path):
-    # Verify the saved draw rather than silently substituting photos; comparisons only mean the
-    # same thing if each method sees the same frames.
+    # Verify the saved draw rather than silently substituting photos; comparisons only mean the same thing if each method sees the same frames.
     value = json.loads(path.read_text())
 
     if value.get("kind") != "random-class1-comparison-v1":
@@ -73,9 +72,7 @@ def main():
 
     names = sorted(p.name for p in source.glob("*.jpg"))
 
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     if set(names) != set(json.loads((source / "labels.json").read_text())):
         raise ValueError("Source inventory differs from steering-label keys")
 
@@ -89,8 +86,8 @@ def main():
             size = list(image.size)
 
         relative = f"images/{number:02d}.jpg"
-        # Copy file contents and attempt to preserve metadata such as modification time. The new
-        # path is a distinct file, not a reference that follows later changes to the source.
+        # Copy file contents and attempt to preserve metadata such as modification time.
+        # The new path is a distinct file, not a reference that follows later changes to the source.
         shutil.copy2(source / name, out / relative)
         frames.append(
             {
@@ -118,9 +115,9 @@ def main():
     }
     write_json(out / "selection.json", value)
     validate_random_selection(out / "selection.json")
+
+    # Report the frozen selection path and the run breakdown so the sample can be reproduced.
     print(
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
         json.dumps(
             {
                 "selection": str(out / "selection.json"),

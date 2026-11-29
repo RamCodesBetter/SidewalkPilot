@@ -54,8 +54,7 @@ class DummyServo:
         pass
 
 
-# Calibrate the actuator independently of model inference so an off-center wheel can be
-# diagnosed without changing learned steering outputs.
+# Calibrate the actuator independently of model inference so an off-center wheel can be diagnosed without changing learned steering outputs.
 class PCA9685CalServo:
     def __init__(
         self, address, channel, frequency_hz, min_pulse_us, max_pulse_us, actuation_range_deg
@@ -120,8 +119,8 @@ except Exception as e:
 
 running = True
 while running:
-    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
-    # they are different from asking a joystick for its current axis position.
+    # Remove pending input events from Pygame's queue.
+    # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False

@@ -7,8 +7,9 @@ const { chromium } = require("playwright");
 (async () => {
   const root = path.resolve(process.argv[2]);
   const data = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
-  // Object.keys reads the model identifiers stored as properties in the manifest. It does not
-  // load checkpoints. The browser test uses those IDs to address the packaged prediction for each
+  // Object.keys reads the model identifiers stored as properties in the manifest.
+  // It does not load checkpoints.
+  // The browser test uses those IDs to address the packaged prediction for each
   // model.
   const keys = Object.keys(data.models);
   assert.equal(data.count, 50);
@@ -28,8 +29,7 @@ const { chromium } = require("playwright");
     }
     assert.equal(await page.locator(".pane:visible").count(), 9);
     const first = data.frames[0];
-    // Decode saved mask records independently of the viewer so the browser test can catch a
-    // rendering or scoring disagreement.
+    // Decode saved mask records independently of the viewer so the browser test can catch a rendering or scoring disagreement.
     function expand(rec) {
       const pixels = new Uint8Array(first.size[0] * first.size[1]);
       let k = 0;

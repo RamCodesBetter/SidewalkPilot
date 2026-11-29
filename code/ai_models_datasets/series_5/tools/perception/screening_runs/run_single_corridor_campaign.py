@@ -35,8 +35,8 @@ DEST = "/Users/ramsabavat/Desktop/rc_car_code/code/ai_models_datasets/series_5/r
 
 
 def instance(masks, scores, threshold):
-    # Multiple masks can come from one prompt invocation. Overlap distinguishes repeated
-    # versions of one corridor from genuinely competing regions.
+    # Multiple masks can come from one prompt invocation.
+    # Overlap distinguishes repeated versions of one corridor from genuinely competing regions.
     choices = []
 
     for raw, score in zip(masks, scores):
@@ -69,9 +69,8 @@ class Detector:
 
     def predict(self, im):
         torch = self.torch
-        # This context tells PyTorch not to record an operation history for backward. It saves
-        # overhead on predictions, but it does not set a module to eval mode, load weights, or
-        # select the GPU.
+        # This context tells PyTorch not to record an operation history for backward.
+        # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
         with torch.inference_mode(), torch.autocast("cuda", dtype = torch.bfloat16):
             pixels = self.processor(images = im, return_tensors = "pt").pixel_values.to("cuda")
             backbone = self.model.backbone.forward_image(pixels)
@@ -111,8 +110,8 @@ class Detector:
             b, reason = proposal(1)
             j = 1
 
-            # A missing second instance permits a fallback prompt. Competing
-            # instances are explicit disagreement; a third vote must not erase it.
+            # A missing second instance permits a fallback prompt.
+            # Competing instances are explicit disagreement; a third vote must not erase it.
             if b is None and reason == "no_confident_anchored_instance":
                 j = 2
                 b, reason = proposal(j)
@@ -129,8 +128,8 @@ class Detector:
             fg = labels == 1
             region = anchored(fg)
 
-            # Require equal shapes and corresponding values. This is an exact array comparison,
-            # not a tolerance-based floating-point comparison or a visual similarity score.
+            # Require equal shapes and corresponding values.
+            # This is an exact array comparison, not a tolerance-based floating-point comparison or a visual similarity score.
             if region is None or not np.array_equal(region, fg) or (labels == 0).mean() < 0.03:
                 return None, ["invalid_final_corridor"], {}
 
@@ -147,8 +146,7 @@ class Detector:
 
 
 def mirror(out, final = False):
-    # Copy campaign progress to the observer without using the observer's copy as the worker's
-    # source of truth.
+    # Copy campaign progress to the observer without using the observer's copy as the worker's source of truth.
     args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
     try:
         subprocess.run(["ssh", *args, MAC, "mkdir -p " + DEST], check = True, timeout = 12)
@@ -165,8 +163,7 @@ def mirror(out, final = False):
 
 
 def work(args):
-    # Resume from completed loop records so an interruption cannot turn a partially screened
-    # batch into accepted training examples.
+    # Resume from completed loop records so an interruption cannot turn a partially screened batch into accepted training examples.
     root, out = args.history, args.output
     cv2.setNumThreads(1)
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -188,6 +185,7 @@ def work(args):
     ]:
         banned.update(r["id"] for r in read_json(path)["frames"])
 
+    # Exclude reviewed, banned, or cross-day aliases before sampling training-eligible frames.
     rows = [
         r
         for r in m["frames"]
@@ -197,8 +195,8 @@ def work(args):
         and all(a["day"] in m["train_days"] for a in r["aliases"])
     ]
     assert len(rows) == len({r["id"] for r in rows})
-    # Construct a separate pseudorandom generator initialized from 220611. Repeating its seed and
-    # input order reproduces its choices without having to reset the process-wide random stream.
+    # Construct a separate pseudorandom generator initialized from 220611.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     random.Random(220611).shuffle(rows)
     source = Path(m["source"])
     contract = dict(
@@ -262,8 +260,8 @@ def work(args):
                 )
 
         tmp.replace(out / "STATUS.txt")
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         print(json.dumps(summary), flush = True)
 
         if args.mac:

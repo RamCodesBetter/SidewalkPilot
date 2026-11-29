@@ -41,8 +41,7 @@ BUCKETS = [
 
 
 def get_embeddings(args, device):
-    # Group images in feature space, where frames can be visually similar even when their
-    # compressed file bytes differ.
+    # Group images in feature space, where frames can be visually similar even when their compressed file bytes differ.
     names, steers = cos.load_index(args.dataset, args.limit)  # cheap json read
 
     if CACHE.is_file() and not args.no_cache:
@@ -73,17 +72,16 @@ def bucket_str(steers_in_cluster):
 
 
 def thumb_b64(dataset_dir, name, width = 150):
-    # Embed a small preview in the diagnostic page; embeddings for grouping should not be
-    # confused with the image data displayed there.
+    # Embed a small preview in the diagnostic page; embeddings for grouping should not be confused with the image data displayed there.
     img = cv2.imread(str(dataset_dir / name), cv2.IMREAD_COLOR)
 
     if img is None:
         return ""
 
     h, w = img.shape[:2]
-    # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height), whereas
-    # image.shape starts with (height, width). Swapping them changes which geometry the model
-    # sees.
+    # Resample pixels onto a new grid.
+    # OpenCV's explicit size tuple is (width, height), whereas image.shape starts with (height, width).
+    # Swapping them changes which geometry the model sees.
     img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation = cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
     return base64.b64encode(jpg.tobytes()).decode("ascii") if ok else ""
@@ -131,8 +129,8 @@ def main():
         idx = np.where(m)[0]
         centroid = embs[idx].mean(0)
         centroid /= np.linalg.norm(centroid) + 1e-9
-        # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-        # whether that index identifies a class, a candidate, or a position in a flattened array.
+        # Return the index of a maximum, not the maximum score itself.
+        # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
         rep = idx[np.argmax(embs[idx] @ centroid)]  # medoid-ish = nearest to centroid
         bstr, size = bucket_str(steers[idx])
         top_runs = Counter(n.split("__")[0] for n in names[idx]).most_common(3)

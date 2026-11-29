@@ -35,8 +35,7 @@ try:
         Read distance from HC-SR04 sensor.
         Returns distance in centimeters or None if reading failed.
         """
-        # An echo duration represents an outward trip and a return trip; one-way range is half
-        # the distance traveled by the pulse.
+        # An echo duration represents an outward trip and a return trip; one-way range is half the distance traveled by the pulse.
         try:
             # Ensure ultrasonic_trig is low
             ultrasonic_trig.value = False
@@ -66,9 +65,8 @@ try:
             pulse_end = time.time()
 
             # Calculate distance
-            # Subtract two edge timestamps to obtain the echo pulse duration in seconds. Distance
-            # is computed from a duration, not a clock reading; a timeout must not be treated as a
-            # pulse of zero length.
+            # Subtract two edge timestamps to obtain the echo pulse duration in seconds.
+            # Distance is computed from a duration, not a clock reading; a timeout must not be treated as a pulse of zero length.
             pulse_duration = pulse_end - pulse_start
             # Speed of sound = 343 m/s = 34300 cm/s
             # Distance = (pulse_duration * speed_of_sound) / 2

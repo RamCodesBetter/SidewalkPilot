@@ -30,9 +30,8 @@ TAXONOMY = json.loads((source_path("taxonomy.json")).read_text())
 
 class LabelingTests(unittest.TestCase):
     def test_sam3_union_handles_no_detections_and_keeps_all_instances(self):
-        # Require the computed entries to match the expected array exactly. For discrete class
-        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
-        # here.
+        # Require the computed entries to match the expected array exactly.
+        # For discrete class IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance here.
         np.testing.assert_array_equal(
             sam3_compare.union_instances(np.zeros((0, 2, 3), bool), (2, 3)), np.zeros((2, 3), bool)
         )
@@ -46,9 +45,8 @@ class LabelingTests(unittest.TestCase):
         for value in (
             np.zeros((2, 3)),
             np.ones((1, 2, 2)),
-            # Allocate a new array of the requested shape with every element set to the fill
-            # value. Subsequent indexed writes replace selected entries; unselected entries retain
-            # that initial meaning.
+            # Allocate a new array of the requested shape with every element set to the fill value.
+            # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
             np.full((2, 2), 255),
             np.full((2, 2), np.nan),
         ):
@@ -59,8 +57,8 @@ class LabelingTests(unittest.TestCase):
                 sam3_compare.union_instances(value, (2, 2))
 
     def test_sam3_output_cannot_replace_or_enter_baseline_tree(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             baseline = root / "baseline"
@@ -73,8 +71,8 @@ class LabelingTests(unittest.TestCase):
             self.assertEqual(sam3_compare.output_path(root / "new", [baseline]), root / "new")
 
     def test_sam3_saved_masks_use_ignore_not_background(self):
-        # A missing positive prediction is not a human-confirmed negative. Check the saved
-        # target values, not just how its overlay looks.
+        # A missing positive prediction is not a human-confirmed negative.
+        # Check the saved target values, not just how its overlay looks.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "masks").mkdir()
@@ -166,8 +164,8 @@ class LabelingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             a = {"p": [[500, 800]], "n": [[0, 0]]}
-            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
-            # or a socket is a separate operation.
+            # Serialize Python values to JSON text.
+            # This returns a string; writing bytes to a file or a socket is a separate operation.
             (root / "annotations-a.json").write_text(json.dumps({"1": a}))
             self.assertEqual(label_assisted_pilot.load_annotations(root, 1), {"1": a})
 
@@ -331,6 +329,7 @@ class LabelingTests(unittest.TestCase):
                 label.validate_selection({"images": images}, ["a.jpg", "b.jpg"], 2)
 
     def test_diagnostic_set_covers_failures_and_approved_controls(self):
+        # Give each run both correction and acceptance records, with distinct sidewalk area fractions.
         rows = [
             {
                 "image": f"{r}__{i}.jpg",

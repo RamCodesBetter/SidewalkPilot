@@ -22,8 +22,7 @@
       const p = prediction[i],
         r = reference[i];
       if (![0, 1].includes(p) || ![0, 1, 255].includes(r)) throw Error("Invalid metric label.");
-      // r is the reference ID at the same pixel as the prediction p. A 255 marks an unknown
-      // answer, so neither a predicted 0 nor a predicted 1 should be rewarded or penalized there.
+      // r is the reference ID at the same pixel as the prediction p. A 255 marks an unknown answer, so neither a predicted 0 nor a predicted 1 should be rewarded or penalized there.
       if (r === 255) {
         ignored++;
         continue;
@@ -37,8 +36,8 @@
       }
     }
     const binary = supervision !== "sidewalk-positive-only";
-    // An absent denominator means the metric is undefined. Returning zero would incorrectly
-    // rank it below a measured score.
+    // An absent denominator means the metric is undefined.
+    // Returning zero would incorrectly rank it below a measured score.
     const ratio = (a, b) => (b ? a / b : null);
     if (supervision === "derived-binary-reference" && ignored)
       throw Error("Derived binary references must not contain unknown pixels.");
@@ -67,8 +66,7 @@
       total_pixels: reference.length,
     };
   }
-  // Compare the precision shown in the viewer so two rounded values that look identical are not
-  // styled as a visible win.
+  // Compare the precision shown in the viewer so two rounded values that look identical are not styled as a visible win.
   function higherDisplayed(a, b) {
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
     const left = Number((100 * a).toFixed(2)),

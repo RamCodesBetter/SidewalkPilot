@@ -17,8 +17,8 @@ import numpy as np
 
 class CheckpointNamesTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -40,8 +40,8 @@ class CheckpointNamesTests(unittest.TestCase):
         (self.root / "last.pt").write_bytes(b"end epoch 3")
 
     def write(self, name, value):
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         (self.root / name).write_text(json.dumps(value))
 
     def test_names_support_beta_and_release_and_reject_paths_or_suffixes(self):
@@ -51,8 +51,7 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertEqual(naming.checkpoint_names("5.0")["smart"], "5.0s")
 
         for name in ("../5.C", "5.Cb", "5.Cs", "5.c", "5.#"):
-            # Associate a case label with an individual trial inside one test. A failure
-            # identifies the particular inputs rather than only the enclosing test method.
+            # Associate a case label with an individual trial inside one test. A failure identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(name = name), self.assertRaises(ValueError):
                 naming.checkpoint_names(name)
 
@@ -67,14 +66,13 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertEqual(record["artifacts"]["smart"]["status"], "reserved")
         self.assertFalse((self.root / "5.Cs.pt").exists())
         # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does
-        # not open the referenced file.
+        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
         self.assertEqual(json.loads((self.root / "checkpoint-selection.json").read_text()), record)
         self.assertEqual(naming.publish_completed_run(self.root, "5.C"), record)
 
     def test_snapshot_does_not_follow_later_atomic_replacement(self):
-        # An epoch snapshot is a historical candidate. Replacing the latest checkpoint must not
-        # silently change its weights too.
+        # An epoch snapshot is a historical candidate.
+        # Replacing the latest checkpoint must not silently change its weights too.
         naming.publish_completed_run(self.root, "5.C")
         replacement = self.root / "replacement.tmp"
         replacement.write_bytes(b"later resume")
@@ -82,6 +80,7 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertEqual((self.root / "5.C.pt").read_bytes(), b"end epoch 3")
 
     def test_smart_uses_final_inclusive_band_not_boundary_score(self):
+        # Make IoU, precision, and boundary F1 favor different epochs to exercise checkpoint selection.
         rows = [
             dict(
                 epoch = i, validation_sidewalk_iou = v, validation_precision = p, validation_boundary_f1 = f
@@ -109,6 +108,7 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertEqual(record["best_iou"]["epoch"], 3)
 
     def test_smart_ties_and_undefined_precision(self):
+        # Include a tie and missing precision to test how checkpoint selection handles incomplete metrics.
         rows = [
             dict(epoch = i, validation_precision = p, validation_sidewalk_iou = v)
             for i, (p, v) in enumerate(((0.98, 0.89), (0.98, 0.9), (0.98, 0.9), (None, 0.9)), 1)
@@ -117,8 +117,8 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertIsNone(naming.smart_epoch(rows[-1:], 0.9))
 
     def test_boundary_tolerance_empty_and_unknown(self):
-        # Evaluate edge matching separately from filled-area overlap. Ignored regions should not
-        # create artificial boundaries.
+        # Evaluate edge matching separately from filled-area overlap.
+        # Ignored regions should not create artificial boundaries.
         target = np.zeros((8, 12), dtype = np.uint8)
         target[:, :4] = 1
 

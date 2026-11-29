@@ -146,8 +146,7 @@ def build_hops(base, split, both_ways):
     hops += [(a, 0.0, "L") for a in hi]  # 90..180 from the left  (split measured both R+L here)
 
     if both_ways:
-        # Phase B: targets descend 180 -> 0, the OPPOSITE approach for each angle
-        # (exclude the split so it isn't measured a 3rd/4th time)
+        # Phase B: targets descend 180 -> 0, the OPPOSITE approach for each angle (exclude the split so it isn't measured a 3rd/4th time)
         hops += [
             (a, RANGE, "R") for a in reversed([x for x in hi if x > split])
         ]  # 180..105 from the right
@@ -160,8 +159,8 @@ def build_hops(base, split, both_ways):
 
 def zero_cross(pts):
     """First servo angle where avg_yaw crosses 0, linear-interp. pts = [(angle, yaw)]."""
-    # Bracket a change in yaw direction and interpolate between its two measured angles. The
-    # estimated center need not equal an angle tested directly.
+    # Bracket a change in yaw direction and interpolate between its two measured angles.
+    # The estimated center need not equal an angle tested directly.
     pts = sorted(pts)
 
     for (a1, y1), (a2, y2) in zip(pts, pts[1:]):
@@ -200,9 +199,8 @@ def main():
     hall.when_activated = lambda: pulse_count.__setitem__("n", pulse_count["n"] + 1)
     hall.when_deactivated = lambda: pulse_count.__setitem__("n", pulse_count["n"] + 1)
 
-    # Open a serial-port connection. The device identifies the endpoint and the baud rate sets the
-    # bit rate; a successful open does not prove that incoming bytes are complete, valid sensor
-    # packets.
+    # Open a serial-port connection.
+    # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
     ser = serial.Serial(args.port, args.baud, timeout = 0.2)
     time.sleep(0.3)
     ser.reset_input_buffer()
@@ -294,8 +292,7 @@ def main():
         measure yaw+speed, hard-brake. Returns (ang, yaw, speed, curv, pass)."""
         med.clear()
         ema["v"] = 0.0  # fresh filter for this hop
-        # REFRESH: snap to the opposite extreme first so the long final move into the
-        # target fully takes up the backlash the SAME way every time.
+        # REFRESH: snap to the opposite extreme first so the long final move into the target fully takes up the backlash the SAME way every time.
         motors_stop()
         servo.value = max(0.0, min(RANGE, refresh))
         time.sleep(args.seat)  # seat hard against the opposite extreme
@@ -306,9 +303,7 @@ def main():
         if not args.dry_run:
             motors_forward(args.throttle)  # full speed for the whole burst
 
-        # SETTLE: keep READING the IMU (don't just sleep) so the serial buffer stays
-        # drained and the filter tracks the LIVE turn -- otherwise stale launch-phase
-        # lines pile up and the window averages garbage.
+        # SETTLE: keep READING the IMU (don't just sleep) so the serial buffer stays drained and the filter tracks the LIVE turn -- otherwise stale launch-phase lines pile up and the window averages garbage.
         t_settle = time.time() + args.settle
 
         while time.time() < t_settle:

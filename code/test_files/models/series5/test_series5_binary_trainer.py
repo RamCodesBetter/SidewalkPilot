@@ -43,13 +43,14 @@ class BinaryTrainerTests(unittest.TestCase):
         torch.set_num_threads(2)
 
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
     def split_fixture(self):
+        # Give each synthetic reference a separate run to exercise partitioning without real photos.
         rows = [
             {
                 "id": str(i),
@@ -70,8 +71,7 @@ class BinaryTrainerTests(unittest.TestCase):
 
     def image_row(self, name, labels, kind = "binary-reference"):
         labels = np.asarray(labels, dtype = np.uint8)
-        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(np.repeat(labels[:, :, None], 3, axis = 2)).save(self.root / (name + ".jpg"))
         Image.fromarray(labels).save(self.root / (name + ".png"))
         return {"id": name, "image": name + ".jpg", "mask": name + ".png", "supervision": kind}
@@ -83,15 +83,13 @@ class BinaryTrainerTests(unittest.TestCase):
         )
 
     def test_day_leak_rejected_even_for_different_runs(self):
-        # Different run IDs are not enough separation for this particular split: two drives can
-        # still share a recording day.
+        # Different run IDs are not enough separation for this particular split: two drives can still share a recording day.
         manifest, split = self.split_fixture()
         manifest["records"][1]["recording_run"] = "2026_07_01_run_2"
         split["days"]["validation"] = ["2026_07_01"]
 
-        # The test succeeds only if the block raises the requested exception and its message
-        # matches the pattern. Raising some other error is not evidence that the intended guard
-        # worked.
+        # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+        # Raising some other error is not evidence that the intended guard worked.
         with self.assertRaisesRegex(ValueError, "day leaks"):
             validate_split(manifest, split, "fixed")
 
@@ -116,8 +114,7 @@ class BinaryTrainerTests(unittest.TestCase):
             validate_split(manifest, split, "fixed")
 
     def test_split_hash_and_negative_supervision_required(self):
-        # A known-negative training signal and a trustworthy split identity are separate
-        # requirements; having the image files is not sufficient.
+        # A known-negative training signal and a trustworthy split identity are separate requirements; having the image files is not sufficient.
         manifest, split = self.split_fixture()
 
         with self.assertRaisesRegex(ValueError, "manifest"):
@@ -132,9 +129,8 @@ class BinaryTrainerTests(unittest.TestCase):
         row = self.image_row("a", [[0, 1, 255], [1, 255, 0]])
         data = SidewalkDataset(self.root, [row], (6, 4), augment = True)
         first, second = data[(0, 72)], data[(0, 72)]
-        # Compare tensor values using allowed numerical error. Matching dimensions alone would
-        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
-        # implementations.
+        # Compare tensor values using allowed numerical error.
+        # Matching dimensions alone would miss a wrong prediction, while exact bit equality can be too strict for floating-point implementations.
         torch.testing.assert_close(first[0], second[0])
         torch.testing.assert_close(first[1], second[1])
         self.assertEqual(set(first[1].flatten().tolist()), {0, 1, 255})
@@ -180,8 +176,7 @@ class BinaryTrainerTests(unittest.TestCase):
         )
         self.assertAlmostEqual(loss.item(), 1.25 * np.log(2), places = 6)
         # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
-        # PyTorch accumulates the results in each parameter's .grad; this call does not itself
-        # change a weight.
+        # PyTorch accumulates the results in each parameter's .grad; this call does not itself change a weight.
         loss.backward()
         self.assertEqual(float(logits.grad[0, :, 0, 2].abs().sum()), 0)
         self.assertEqual(float(logits.grad[1, :, 0, 1:].abs().sum()), 0)
@@ -200,10 +195,9 @@ class BinaryTrainerTests(unittest.TestCase):
         logits = torch.randn(2, 2, 1, 3)
         targets = torch.tensor([[[0, 1, 255]], [[1, 255, 255]]])
         base = segmentation_loss(logits, targets, torch.tensor([True, False]))[0]
+
+        # Repeat the second sample to test how the loss combines supervision groups of very different sizes.
         expanded = segmentation_loss(
-            # Join tensors along an existing dimension. The dimension of concatenation grows by
-            # the sum of their sizes; all other dimensions must agree. This differs from stacking,
-            # which creates a new dimension.
             torch.cat((logits[:1], logits[1:].repeat(8, 1, 1, 1))),
             torch.cat((targets[:1], targets[1:].repeat(8, 1, 1))),
             torch.tensor([True] + [False] * 8),
@@ -241,8 +235,8 @@ class BinaryTrainerTests(unittest.TestCase):
 
     def test_architecture_shape_parameter_count_and_backbone_bn(self):
         model = make_model("none")
-        # Yield parameter tensors registered by the network's layers. An optimizer needs the
-        # parameters themselves, not just their names or copies of their current values.
+        # Yield parameter tensors registered by the network's layers.
+        # An optimizer needs the parameters themselves, not just their names or copies of their current values.
         self.assertEqual(sum(p.numel() for p in model.parameters()), 3218308)
         train_mode(model)
         self.assertTrue(model.classifier.cbr[1].training)
@@ -268,9 +262,8 @@ class BinaryTrainerTests(unittest.TestCase):
             {
                 "schema": "sidewalkpilot-series5-binary-checkpoint-v1",
                 "config": cfg,
-                # PyTorch collects named parameters and persistent buffers (such as normalization
-                # statistics) into a mapping. That describes the model's numeric state, not its
-                # optimizer history or input photos.
+                # PyTorch collects named parameters and persistent buffers (such as normalization statistics) into a mapping.
+                # That describes the model's numeric state, not its optimizer history or input photos.
                 "model": model.state_dict(),
             },
         )
@@ -348,8 +341,7 @@ class BinaryTrainerTests(unittest.TestCase):
             return evaluate(*positional, **keywords)
 
         # Temporarily replace the object at the named lookup path and restore it on context exit.
-        # Patch the name the code under test actually reads, not merely the original definition
-        # elsewhere.
+        # Patch the name the code under test actually reads, not merely the original definition elsewhere.
         with mock.patch("series_5_sidewalkpilot_trainer.load_partition", return_value = partitions):
             with mock.patch(
                 "series_5_sidewalkpilot_trainer.evaluate", side_effect = interrupted_evaluate

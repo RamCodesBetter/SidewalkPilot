@@ -120,15 +120,14 @@
   <script>
     const el = (id) => document.getElementById(id);
     let pos = 0;
-    // The model-side value is on a 0-to-1 scale. Multiplication and toFixed(2) turn it into a
-    // display string with two decimals, not a new probability. A score of 0.55 becomes 55.00%,
-    // not 55 pixels.
+    // The model-side value is on a 0-to-1 scale.
+    // Multiplication and toFixed(2) turn it into a display string with two decimals, not a new probability. A score of 0.55 becomes 55.00%, not 55 pixels.
     const pct = (x) => (100 * x).toFixed(2) + "%";
-    // Convert a logit to a probability for display. That component percentage is not the
-    // percentage of the photograph covered by the mask.
+    // Convert a logit to a probability for display.
+    // That component percentage is not the percentage of the photograph covered by the mask.
     const component = (x) => pct(1 / (1 + Math.exp(-x))) + " (raw logit " + x.toFixed(4) + ")";
-    // A stage is a prompt invocation. Its proposal selector switches among the masks returned
-    // by that one invocation.
+    // A stage is a prompt invocation.
+    // Its proposal selector switches among the masks returned by that one invocation.
     function showStage() {
       const f = frames[pos],
         key = el("stage").value,

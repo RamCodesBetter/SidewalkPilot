@@ -4,8 +4,8 @@ const path = require("node:path");
 const os = require("node:os");
 const { chromium } = require("playwright");
 (async () => {
-  // Node places the executable and script in argv[0] and argv[1]. The two following arguments
-  // name review directories; path.resolve turns them into absolute paths, not URLs to a remote
+  // Node places the executable and script in argv[0] and argv[1].
+  // The two following arguments name review directories; path.resolve turns them into absolute paths, not URLs to a remote
   // server.
   const root = path.resolve(process.argv[2]),
     previous = path.resolve(process.argv[3]);
@@ -27,8 +27,8 @@ const { chromium } = require("playwright");
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto("file://" + path.join(root, "index.html"));
-    // Wait for the requested frame before sending keys. Otherwise a fast test might
-    // accidentally review the preceding frame.
+    // Wait for the requested frame before sending keys.
+    // Otherwise a fast test might accidentally review the preceding frame.
     const ready = (n) =>
       page.waitForFunction(
         (n) =>

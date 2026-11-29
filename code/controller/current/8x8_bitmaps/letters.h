@@ -2,8 +2,8 @@
 
 #include <stdint.h>
 
-// Character lookup depends on glyph order. Adjust row bits to edit a letter's shape without
-// changing the index used by its callers.
+// Character lookup depends on glyph order.
+// Adjust row bits to edit a letter's shape without changing the index used by its callers.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00111100, 0b01100110, 0b01100110, 0b01111110,
                               0b01100110, 0b01100110, 0b01100110},
                              {0b00000000, 0b01111100, 0b01100110, 0b01100110, 0b01111100,
@@ -110,8 +110,8 @@ const uint8_t IMAGES[][8] = {{0b00000000, 0b00111100, 0b01100110, 0b01100110, 0b
                               0b00111110, 0b00000110, 0b00111100},
                              {0b00000000, 0b00000000, 0b00000000, 0b00111100, 0b00001100,
                               0b00011000, 0b00110000, 0b00111100}};
-// sizeof(IMAGES) counts bytes in this entire array, not the number of characters drawn. Each
-// uint8_t is one byte and exactly eight bytes form one glyph, so dividing by eight gives the
-// number of valid glyph indices. This calculation works on the array itself, not on a pointer to
+// sizeof(IMAGES) counts bytes in this entire array, not the number of characters drawn.
+// Each uint8_t is one byte and exactly eight bytes form one glyph, so dividing by eight gives the number of valid glyph indices.
+// This calculation works on the array itself, not on a pointer to
 // it.
 const int IMAGES_LEN = sizeof(IMAGES) / 8;

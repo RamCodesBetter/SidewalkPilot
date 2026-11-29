@@ -44,15 +44,14 @@ class RuntimeRateContractTest(unittest.TestCase):
         self.assertAlmostEqual(1.0 / config.CONTROL_LOOP_HZ, 0.02)
 
     def test_dashboard_contract_remains_ten_hz(self):
-        # The display does not need every control tick. A slower dashboard must not lower the
-        # control loop's intended rate.
+        # The display does not need every control tick. A slower dashboard must not lower the control loop's intended rate.
         self.assertEqual(config.DASHBOARD_TELEMETRY_HZ, 10)
         self.assertAlmostEqual(config.HUB75_DASHBOARD_SEND_INTERVAL_SEC, 0.1)
         self.assertLess(config.DASHBOARD_TELEMETRY_HZ, config.CONTROL_LOOP_HZ)
 
     def test_training_capture_remains_ten_hz(self):
-        # Dataset sampling and actuator updates serve different purposes. Faster control should
-        # not silently multiply the number of near-identical recorded frames.
+        # Dataset sampling and actuator updates serve different purposes.
+        # Faster control should not silently multiply the number of near-identical recorded frames.
         self.assertEqual(config.PHOTO_RUN_CAPTURE_FPS, 10.0)
 
     def test_dashboard_sender_enforces_its_ten_hz_limit(self):
@@ -90,9 +89,8 @@ class RuntimeRateContractTest(unittest.TestCase):
             def __init__(self):
                 self.calls = []
                 self.last_payload_json = ""
-                # An Event is a thread-safe flag. One thread can set it while another waits or
-                # checks is_set(); unlike a data queue, it does not count how many times it was
-                # set.
+                # An Event is a thread-safe flag.
+                # One thread can set it while another waits or checks is_set(); unlike a data queue, it does not count how many times it was set.
                 self.sent = threading.Event()
 
             def send(self, *args, **kwargs):

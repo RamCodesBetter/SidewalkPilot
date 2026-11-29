@@ -34,9 +34,8 @@ def ema(values, alpha):
     out, prev = [], None
 
     for v in values:
-        # The first reading initializes the filter without inventing a previous angle. Later
-        # readings mix alpha times the new input with one minus alpha times the previous filtered
-        # output; those two weights sum to one.
+        # The first reading initializes the filter without inventing a previous angle.
+        # Later readings mix alpha times the new input with one minus alpha times the previous filtered output; those two weights sum to one.
         prev = v if prev is None else alpha * v + (1.0 - alpha) * prev
         out.append(prev)
 
@@ -46,8 +45,7 @@ def ema(values, alpha):
 def jitter(seq):
     """Mean absolute frame-to-frame change (deg/frame). Lower = smoother."""
 
-    # Measure short-term variation separately from delay so the smoothest trace is not assumed
-    # to give the best response.
+    # Measure short-term variation separately from delay so the smoothest trace is not assumed to give the best response.
     if len(seq) < 2:
         return 0.0
 
@@ -57,8 +55,8 @@ def jitter(seq):
 def step_lag_frames(alpha, reach = 0.90):
     """Frames for the EMA to reach `reach` of a sudden step change."""
 
-    # Smoothing can reduce jitter while delaying a real turn. Measure response time separately
-    # so lower jitter alone does not win.
+    # Smoothing can reduce jitter while delaying a real turn.
+    # Measure response time separately so lower jitter alone does not win.
     if alpha >= 1.0:
         return 0.0
 
@@ -193,6 +191,7 @@ def main():
 
         print(f"{al:>6.2f} {j:>8.1f}° {cut:>10.0f}% {lf:>7.1f}f {ls:>6.2f}s   {verdict}")
 
+    # Convert step lag from frames to seconds before comparing to the allowed delay.
     ok = [
         al
         for al in sorted(alphas)

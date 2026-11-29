@@ -21,11 +21,13 @@ from pseudo_mask_filter import POLICY
 
 class CampaignTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+
+        # Separate source, output, and seed directories to exercise the campaign's filesystem contract.
         self.source, self.dataset, self.seed = [
             self.root / n for n in ("source", "dataset", "seed")
         ]
@@ -103,9 +105,7 @@ class CampaignTests(unittest.TestCase):
             labels = np.zeros((100, 100), dtype = np.uint8)
             labels[:, 20:80] = 1
             relative = f"masks/{frame['id']}.png"
-            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
-            # look almost black when displayed as grayscale, even though those IDs are distinct
-            # and valid.
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
             Image.fromarray(labels).save(output / relative)
             asset = dict(path = relative, sha256 = sha256(output / relative))
             write_json(
@@ -173,8 +173,8 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(queue[0]["reasons"], ["prior_visual_exclusion"])
 
     def test_exhaustion_is_not_reported_as_target_success(self):
-        # Attempting the whole pool does not mean enough distinct masks passed. The terminal
-        # state must preserve that distinction.
+        # Attempting the whole pool does not mean enough distinct masks passed.
+        # The terminal state must preserve that distinction.
         self.prepare(target = 10000)
         summary = self.job()
         self.assertEqual(summary["five_c_status"], "needs_correction_pool_exhausted")
@@ -195,8 +195,8 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(first["training_accepted"], second["training_accepted"])
 
     def test_partial_batch_resume(self):
-        # Interrupt inside a batch rather than only between clean loop boundaries. This
-        # exercises the recovery path most likely to miscount progress.
+        # Interrupt inside a batch rather than only between clean loop boundaries.
+        # This exercises the recovery path most likely to miscount progress.
         self.prepare()
         first = self.job(pilot_limit = 1)
         self.assertEqual(first["processed"], 3)
@@ -208,9 +208,8 @@ class CampaignTests(unittest.TestCase):
         path = next((self.seed / "masks").glob("*.png"))
         path.write_bytes(b"changed")
 
-        # The test succeeds only if the block raises the requested exception and its message
-        # matches the pattern. Raising some other error is not evidence that the intended guard
-        # worked.
+        # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+        # Raising some other error is not evidence that the intended guard worked.
         with self.assertRaisesRegex(ValueError, "asset changed"):
             self.job()
 

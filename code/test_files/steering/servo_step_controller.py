@@ -94,8 +94,7 @@ def build_angles(min_angle: int, max_angle: int, step: int) -> list[int]:
 
 
 def nearest_index(values: list[int], target: int) -> int:
-    # Pick the closest permitted step to the current angle so the first manual adjustment does
-    # not unexpectedly jump to an endpoint.
+    # Pick the closest permitted step to the current angle so the first manual adjustment does not unexpectedly jump to an endpoint.
     return min(range(len(values)), key = lambda index: abs(values[index] - target))
 
 
@@ -197,8 +196,8 @@ def main() -> int:
         Y_BUTTON: False,
         SHARE_BUTTON: False,
     }
-    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
-    # change to the display hardware's refresh setting.
+    # Create a clock that can pace successive frames.
+    # Its tick rate is a loop timing tool, not a change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
 
     try:

@@ -77,9 +77,8 @@ header p {
   font-variant-numeric: tabular-nums;
   margin: 4px 0 0;
 }
-/* dd is the displayed value in a description list. The attribute selector matches only when */
-/* JavaScript has already written data-better="true" on that element. CSS changes appearance; */
-/* it neither computes the metric nor decides the winner. */
+/* dd is the displayed value in a description list. */
+/* The attribute selector matches only when JavaScript has already written data-better="true" on that element. CSS changes appearance; it neither computes the metric nor decides the winner. */
 .metrics dd[data-better="true"] {
   background: #e4f2e8;
   color: #165b35;

@@ -14,8 +14,7 @@ last_state = 0  # To detect rising/falling edge, depending on sensor behavior
 
 def sensor_changed_state():
     """Callback function for when the sensor state changes."""
-    # Count transitions here; the callback does not know wheel circumference or how many pulses
-    # correspond to one revolution.
+    # Count transitions here; the callback does not know wheel circumference or how many pulses correspond to one revolution.
     global pulse_count
     pulse_count += 1
     # print(f"Pulse detected! Total pulses: {pulse_count}") # Uncomment for verbose debugging
@@ -37,16 +36,14 @@ signal.signal(signal.SIGINT, cleanup_gpio)
 
 print(f"Initializing Hall sensor on GPIO {HALL_SENSOR_GPIO_PIN}...")
 try:
-    # Use pull_up=True if the sensor pulls the line low when active (common)
-    # If your sensor is active-high, you might need pull_up=False or no pull_up
-    # The first argument identifies the BCM input pin. pull_up enables a resistor to bias an
-    # otherwise open input high; it does not provide a wheel speed. Counts come from the
-    # activation callbacks registered on the returned device.
+    # This BCM input uses a pull-up resistor because the sensor pulls the line low when active.
+    # For an active-high sensor, choose a pull-down or an external bias to match its wiring.
+    # Counts come from the activation callbacks registered on the returned device.
     hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up = True)
     print(f"Hall sensor initialized. Current state: {hall_sensor.value}")
 
-    # Attach the callback function to both rising and falling edges
-    # Some sensors give one pulse per change, others multiple. We'll count all.
+    # Attach the callback function to both rising and falling edges Some sensors give one pulse per change, others multiple.
+    # We'll count all.
     hall_sensor.when_activated = (
         sensor_changed_state  # Detects change from high to low (if pull_up)
     )

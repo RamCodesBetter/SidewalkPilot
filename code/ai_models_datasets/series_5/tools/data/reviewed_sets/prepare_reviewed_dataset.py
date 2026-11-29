@@ -40,15 +40,13 @@ POLICY = {
 
 
 def read_json(path):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     return json.loads(Path(path).read_text())
 
 
 def pixel_hash(pixels):
-    # Identify decoded pixels separately from the PNG file bytes. Different encoders can store
-    # the same label grid.
+    # Identify decoded pixels separately from the PNG file bytes.
+    # Different encoders can store the same label grid.
     return hashlib.sha256(pixels.tobytes()).hexdigest()
 
 
@@ -95,14 +93,13 @@ def select_candidate(row):
 
 
 def binary_labels(pixels, scope):
-    # Whether a zero means known background depends on the supervision scope. A positive-only
-    # review cannot certify every unmarked pixel as background.
+    # Whether a zero means known background depends on the supervision scope. A positive-only review cannot certify every unmarked pixel as background.
     if pixels.dtype != np.uint8 or pixels.ndim != 2:
         raise ValueError("Expected a 2D uint8 label mask")
 
     if scope == "binary-class1-reference":
-        # Compare each element of pixels to the permitted values and return a Boolean array of the
-        # same shape. This checks label membership; it does not remap or threshold any pixel.
+        # Compare each element of pixels to the permitted values and return a Boolean array of the same shape.
+        # This checks label membership; it does not remap or threshold any pixel.
         if not np.isin(pixels, (0, 1, 255)).all():
             raise ValueError("Binary reference has non-binary IDs")
         return pixels.copy(), "binary-reference"
@@ -172,6 +169,7 @@ def candidate_pixels(candidate, inputs):
         ):
             raise ValueError("Wrong correction export identity/scope")
 
+        # Require both the original filename and content hash before applying a review to a source frame.
         matches = [
             entry
             for entry in export["entries"]
@@ -316,8 +314,8 @@ def prepare(inventory_path, output):
 
     output.parent.mkdir(parents = True, exist_ok = True)
 
-    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
-    # up at exit, so a result meant to survive must be moved or copied out first.
+    # Create an isolated directory for the lifetime of the context.
+    # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(
         prefix = output.name + ".building-", dir = output.parent
     ) as temporary:
@@ -340,8 +338,7 @@ def prepare(inventory_path, output):
         records = []
 
         for row, candidate in selected:
-            # Require the entire string to satisfy the pattern. A substring match would allow
-            # trailing or leading text that does not belong to the expected identifier.
+            # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
             match = re.fullmatch(
                 r"(\d{4}_\d{2}_\d{2}_run_\d+)__photo_(\d{8}_\d{6}_\d{6})\.(?:jpg|jpeg|png)",
                 row["source_name"],
@@ -358,9 +355,7 @@ def prepare(inventory_path, output):
             image_relative = prefix + "images/" + row["source_name"]
             mask_relative = prefix + "masks/" + Path(row["source_name"]).with_suffix(".png").name
             shutil.copyfile(candidate["source_path"], staging / image_relative)
-            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
-            # look almost black when displayed as grayscale, even though those IDs are distinct
-            # and valid.
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
             Image.fromarray(labels).save(staging / mask_relative)
             records.append(
                 {
@@ -379,9 +374,8 @@ def prepare(inventory_path, output):
                     "included": included,
                     "exclusion_reason": None if included else "all-ignore: no supervised pixels",
                     "pixels_changed_to_ignore": int(
-                        # Count entries other than zero. On a Boolean condition this counts True
-                        # pixels; on a raw label grid it would count every nonzero ID, including
-                        # an ignore ID if present.
+                        # Count entries other than zero.
+                        # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
                         np.count_nonzero((pixels != 255) & (labels == 255))
                     ),
                     "accepted_candidate_count": len(row["candidates"]),
@@ -420,8 +414,8 @@ def prepare(inventory_path, output):
         )
         (staging / "READ-ME.txt").write_text(
             "SidewalkPilot reviewed class-1 development pool\n\n"
-            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
-            # or a socket is a separate operation.
+            # Serialize Python values to JSON text.
+            # This returns a string; writing bytes to a file or a socket is a separate operation.
             + json.dumps(manifest["summary"], indent = 2)
             + "\n\n"
             + "\n".join(f"{key}: {value}" for key, value in POLICY.items())

@@ -59,12 +59,10 @@ def parse_args():
 
 
 def read_axis(joy, axis):
-    # Use the same joystick axis on successive reads. A flick is a change over time, not just a
-    # large axis value.
+    # Use the same joystick axis on successive reads. A flick is a change over time, not just a large axis value.
     pygame.event.pump()
-    # axis is a joystick axis index, not an angle. get_axis samples its current position and float
-    # returns a Python number. Detecting a flick requires comparing readings over time; this one
-    # sample cannot measure velocity.
+    # axis is a joystick axis index, not an angle. get_axis samples its current position and float returns a Python number.
+    # Detecting a flick requires comparing readings over time; this one sample cannot measure velocity.
     return float(joy.get_axis(axis))
 
 
@@ -159,8 +157,8 @@ def main():
     print(f"avg return speed    : {mean_avg:.1f}/s")
     print(f"avg peak speed      : {mean_peak:.1f}/s")
     print(f"slowest flick peak  : {slowest_peak:.1f}/s")
-    # Threshold: comfortably below the slowest real flick, well above deliberate
-    # steering. Half the slowest flick peak is a safe separator.
+    # Threshold: comfortably below the slowest real flick, well above deliberate steering.
+    # Half the slowest flick peak is a safe separator.
     recommend = max(1.0, round(slowest_peak * 0.5, 1))
     print(f"\n{_GRN}Recommended flick threshold for the runtime: ~{recommend}/s{_RST}")
     print("(real releases were faster than this; deliberate steering is slower)")

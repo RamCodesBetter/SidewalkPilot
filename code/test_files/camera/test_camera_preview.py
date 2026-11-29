@@ -17,16 +17,15 @@ PREVIEW_WINDOW_SIZE = (640, 360)
 
 
 def draw_camera_preview(screen, font, webcam_vision):
-    # The preview is a display surface; an orientation or color error here can be diagnosed
-    # separately from what the camera captures.
+    # The preview is a display surface; an orientation or color error here can be diagnosed separately from what the camera captures.
     screen.fill((20, 20, 20))
     preview_frame, analysis, last_frame_time = webcam_vision.get_preview_frame()
 
     if preview_frame is None:
         label = font.render("Waiting for camera frame...", True, (255, 255, 255))
         screen.blit(label, (20, 20))
-        # Present the newly drawn surface in the display window. Changing pixels on the drawing
-        # surface and making that frame visible are separate steps.
+        # Present the newly drawn surface in the display window.
+        # Changing pixels on the drawing surface and making that frame visible are separate steps.
         pygame.display.flip()
         return
 
@@ -55,8 +54,8 @@ def main():
     screen = pygame.display.set_mode(PREVIEW_WINDOW_SIZE)
     pygame.display.set_caption("RC Car Camera Preview Test")
     font = pygame.font.SysFont(None, 28)
-    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
-    # change to the display hardware's refresh setting.
+    # Create a clock that can pace successive frames.
+    # Its tick rate is a loop timing tool, not a change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
 
     webcam_vision = WebcamVisionProcessor()
@@ -68,8 +67,8 @@ def main():
 
     try:
         while True:
-            # Remove pending input events from Pygame's queue. These are transitions since the
-            # last drain; they are different from asking a joystick for its current axis position.
+            # Remove pending input events from Pygame's queue.
+            # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return 0

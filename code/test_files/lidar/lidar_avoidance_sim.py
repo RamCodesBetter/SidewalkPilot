@@ -68,9 +68,9 @@ class Pt:
 
     def __init__(self, angle_deg, distance_m, confidence = 200):
         self.angle_deg = angle_deg
-        # The simulation takes meters but constructs a point in the sensor convention. Multiplying
-        # by 1000 maps, for example, 0.75 m to 750 mm. Keeping units consistent matters when
-        # comparing against a threshold.
+        # The simulation takes meters but constructs a point in the sensor convention.
+        # Multiplying by 1000 maps, for example, 0.75 m to 750 mm.
+        # Keeping units consistent matters when comparing against a threshold.
         self.distance_mm = distance_m * 1000.0
         self.confidence = confidence
         self.is_valid = distance_m > 0
@@ -96,8 +96,7 @@ def governor_target(front_clear_m):
 def governed_throttle(front_clear_m, prev_throttle):
     """Apply the governor with an asymmetric rate limit: brake instantly, resume at ACCEL_RATE.
     Speeding up from a brake uses the SAME slew as manual/normal driving (config.ACCEL_RATE)."""
-    # Treat throttle demand and the obstacle-based limit separately: a simulated limit should
-    # not be read as a driver command.
+    # Treat throttle demand and the obstacle-based limit separately: a simulated limit should not be read as a driver command.
     target = governor_target(front_clear_m)
     resume_step = ACCEL_RATE / SIM_FPS  # ACCEL_RATE per second -> per-frame cap
 

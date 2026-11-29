@@ -65,8 +65,7 @@ _MAX_JPEG_BYTES = 16 * 1024 * 1024
 def _version_key(version):
     """Sort numeric versions first, then a release suffix (3.4 < 3.4b < 4.0a...)."""
     v = str(version).strip().lower()
-    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
-    # leading text that does not belong to the expected identifier.
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]*)", v)
 
     if match is None:
@@ -116,14 +115,12 @@ def resolve_model_path(spec, extra_dir = None):
     )
 
 
-# Per-model preprocessing policy -- MIRRORS the Pi's vision.py (steering_uses_clahe /
-# steering_output_scale_deg). The Pi sends only a version string each frame, so Jon must
-# apply the SAME CLAHE + output-scale the model was trained with, not a fixed startup flag.
+# Per-model preprocessing policy -- MIRRORS the Pi's vision.py (steering_uses_clahe / steering_output_scale_deg).
+# The Pi sends only a version string each frame, so Jon must apply the SAME CLAHE + output-scale the model was trained with, not a fixed startup flag.
 _CLAHE_VERSIONS = {"2.0", "2.0b"}  # the only HSV-CLAHE-trained models (see vision.py)
 
-# The filename is part of the deployed model contract. Validate it against the
-# ONNX graph so an accidentally renamed or incorrectly exported model cannot
-# silently drive with the wrong temporal inputs.
+# The filename is part of the deployed model contract.
+# Validate it against the ONNX graph so an accidentally renamed or incorrectly exported model cannot silently drive with the wrong temporal inputs.
 _SERIES4_CONTRACTS = {
     "4.0p": (3, 1),
     "4.0r": (3, 1),
@@ -142,8 +139,8 @@ _SERIES4_CONTRACTS = {
 
 def _version_from_path(model_path):
     """'.../SidewalkPilot-v2.0b.onnx' -> '2.0b'. None if the filename isn't a versioned model."""
-    # A filename selects a candidate model family. The tensor signature still has to agree with
-    # that family's decoding contract.
+    # A filename selects a candidate model family.
+    # The tensor signature still has to agree with that family's decoding contract.
     stem = Path(model_path).stem
     prefix = "SidewalkPilot-v"
     return stem[len(prefix) :] if stem.startswith(prefix) else None
@@ -153,8 +150,8 @@ def _preproc_policy_for_version(version):
     """version like '2.0b'/'3.2' -> (use_clahe, steer_scale_deg), mirroring the Pi.
     CLAHE only for 2.0/2.0b; Series-2 output scale = 85, Series-1 = 86 (Series-3 ignores
     scale -- it's decoded by output length)."""
-    # Select the preprocessing paired with the export. The right model fed the wrong pixel scale
-    # can produce plausible but unreliable commands.
+    # Select the preprocessing paired with the export.
+    # The right model fed the wrong pixel scale can produce plausible but unreliable commands.
     v = str(version).strip().lower()
     use_clahe = v in _CLAHE_VERSIONS
     steer_scale = 85.0 if v.startswith("2.") else 86.0
@@ -163,8 +160,7 @@ def _preproc_policy_for_version(version):
 
 def _validate_series4_contract(version, history_steps, output_shape):
     """Reject a Series 4 ONNX graph that does not match its version contract."""
-    # Different Series 4 variants accept different history tensors. A plausible steering number
-    # from the wrong signature is still invalid.
+    # Different Series 4 variants accept different history tensors. A plausible steering number from the wrong signature is still invalid.
     expected = _SERIES4_CONTRACTS.get(str(version).strip().lower())
 
     if expected is None:
@@ -210,10 +206,9 @@ if torch is not None:
         def __init__(self, output_scale_deg = 86.0):
             super().__init__()
             self.output_scale_deg = float(output_scale_deg)
+
+            # Recreate the training backbone on the Jetson so checkpoint weights attach to the same layer shapes.
             self.backbone = nn.Sequential(
-                # Construct a layer with learned spatial filters. in_channels describes the depth
-                # of each input patch; out_channels counts the feature maps produced. Constructing
-                # the layer registers weights; passing a tensor through it applies them.
                 nn.Conv2d(3, 24, 5, stride = 2),
                 nn.BatchNorm2d(24),
                 nn.ELU(inplace = True),
@@ -230,10 +225,9 @@ if torch is not None:
                 nn.BatchNorm2d(64),
                 nn.ELU(inplace = True),
             )
+
+            # Use the training head's fixed 4-by-8 pooling grid before predicting from the flattened features.
             self.head = nn.Sequential(
-                # Pool each channel down to the requested output grid. The output size is
-                # specified in cells, not as a fixed kernel width, so the following layer can
-                # receive a predictable spatial shape.
                 nn.AdaptiveAvgPool2d((4, 8)),
                 nn.Flatten(),
                 nn.Linear(64 * 4 * 8, 256),
@@ -274,9 +268,8 @@ if torch is not None:
             self.head = nn.Sequential(
                 nn.AdaptiveAvgPool2d((6, 10)),
                 nn.Flatten(),
-                # Register a learned weight matrix and optional bias. The last input dimension
-                # must match in_features; each output feature is a weighted sum across that
-                # dimension, not a separate copy of the input.
+                # Register a learned weight matrix and optional bias.
+                # The last input dimension must match in_features; each output feature is a weighted sum across that dimension, not a separate copy of the input.
                 nn.Linear(160 * 6 * 10, 512),
                 nn.ELU(inplace = True),
                 nn.Dropout(p = 0.18),
@@ -296,9 +289,9 @@ if torch is not None:
 def apply_clahe_bgr(frame):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
-    # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram peaks
-    # and the grid size controls the tile layout. The constructor returns an operator; apply()
-    # performs the actual equalization.
+    # Construct a contrast equalizer for local image tiles.
+    # The clip limit curbs histogram peaks and the grid size controls the tile layout.
+    # The constructor returns an operator; apply() performs the actual equalization.
     v = cv2.createCLAHE(clipLimit = 2.0, tileGridSize = (8, 8)).apply(v)
     return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
 
@@ -310,8 +303,8 @@ def preprocess(frame_bgr, width, height, use_clahe):
     img = cv2.resize(frame_bgr, (width, height), interpolation = cv2.INTER_AREA)
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5  # -> [-1, 1]  (matches vision.py)
-    # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to C,H,W
-    # changes where the channel index goes, not whether channel zero is red or blue.
+    # Reorder axes without reinterpreting channel values.
+    # For an image, changing H,W,C to C,H,W changes where the channel index goes, not whether channel zero is red or blue.
     img = np.transpose(img, (2, 0, 1))  # HWC -> CHW
     return img[np.newaxis, ...].astype(np.float32)  # NCHW
 
@@ -324,8 +317,8 @@ _S3_HYBRID_HI = np.array([45, 60, 75, 85, 95, 105, 120, 135, 180], dtype = np.fl
 
 def _series4_current_raw(values):
     """Return the current-horizon 18-vector, or None for a non-Series-4 output."""
-    # Future horizons help supervise training. Only the current horizon should drive the
-    # immediate steering decision.
+    # Future horizons help supervise training.
+    # Only the current horizon should drive the immediate steering decision.
     values = np.asarray(values, dtype = np.float32)
 
     if values.size >= 18 and values.size % 18 == 0:
@@ -345,8 +338,8 @@ def _softmax9(logits):
 def _decode_hybrid18(raw):
     logits = raw[:9]
     offset_raw = raw[9:18]
-    # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-    # whether that index identifies a class, a candidate, or a position in a flattened array.
+    # Return the index of a maximum, not the maximum score itself.
+    # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
     cls = int(np.argmax(_softmax9(logits)))
     offset = float(1.0 / (1.0 + np.exp(-offset_raw[cls])))
     lo = float(_S3_HYBRID_LO[cls])
@@ -442,9 +435,7 @@ class SteeringModel:
                 f"expected {self.history_steps} steering-history values, got {len(history)}"
             )
 
-        # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A
-        # finite value can still be outside the valid range, so this does not replace range
-        # checks.
+        # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite value can still be outside the valid range, so this does not replace range checks.
         if not all(np.isfinite(value) and 0.0 <= value <= 180.0 for value in history):
             raise ValueError("steering history must contain finite values in 0..180 degrees")
 
@@ -474,8 +465,7 @@ class SteeringModel:
 
     def load(self, spec):
         model_path = resolve_model_path(spec, self.models_dir)
-        # CLAHE + output-scale follow the VERSION (mirror the Pi's vision.py), because the
-        # Pi only sends a version string. e.g. 2.0/2.0b -> CLAHE on; every other model raw.
+        # CLAHE + output-scale follow the VERSION (mirror the Pi's vision.py), because the Pi only sends a version string. e.g. 2.0/2.0b -> CLAHE on; every other model raw.
         # A raw/unrecognized filename falls back to the startup --clahe/--steer-scale.
         version = _version_from_path(model_path)
 
@@ -490,18 +480,13 @@ class SteeringModel:
             if ort is None:
                 raise RuntimeError("onnxruntime is required for .onnx models.")
 
-            # Prefer GPU: TensorRT > CUDA > CPU. These only appear if a GPU-capable
-            # onnxruntime build is installed (on Jetson: the JetPack-matched
-            # onnxruntime-gpu wheel; the plain PyPI 'onnxruntime' is CPU-only).
+            # Prefer GPU: TensorRT > CUDA > CPU.
+            # These only appear if a GPU-capable onnxruntime build is installed (on Jetson: the JetPack-matched onnxruntime-gpu wheel; the plain PyPI 'onnxruntime' is CPU-only).
             available = ort.get_available_providers()
 
-            # CUDA first: fast, predictable GPU startup. (TensorRT EP is faster but
-            # rebuilds its engine every start without a cache -> save it for the
-            # explicit INT8/TensorRT step later.)
+            # CUDA first: fast, predictable GPU startup. (TensorRT EP is faster but rebuilds its engine every start without a cache -> save it for the explicit INT8/TensorRT step later.)
             if "CUDAExecutionProvider" in available:
-                # Do not also register TensorRT here. A partially installed TensorRT EP
-                # can make ORT reject the complete provider list and silently retry on
-                # CPU even when CUDA itself is healthy.
+                # Do not also register TensorRT here. A partially installed TensorRT EP can make ORT reject the complete provider list and silently retry on CPU even when CUDA itself is healthy.
                 providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
             elif "TensorrtExecutionProvider" in available:
                 providers = ["TensorrtExecutionProvider", "CPUExecutionProvider"]
@@ -516,8 +501,8 @@ class SteeringModel:
                     flush = True,
                 )
 
-            # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model;
-            # creating it is separate from supplying input arrays to session.run().
+            # Open an ONNX graph in ONNX Runtime.
+            # The returned session holds an executable model; creating it is separate from supplying input arrays to session.run().
             self.session = ort.InferenceSession(model_path, providers = providers)
             inputs = self.session.get_inputs()
             image_input = next((item for item in inputs if len(item.shape) == 4), inputs[0])
@@ -552,9 +537,9 @@ class SteeringModel:
                 sd = obj.get("state_dict", obj)
                 try:
                     model = SidewalkPilotV3()
-                    # A state_dict maps parameter and buffer names to tensors. Copy the saved
-                    # values from sd into the layers of the model already constructed here. This
-                    # restores learned numbers, not the Python implementation of forward().
+                    # A state_dict maps parameter and buffer names to tensors.
+                    # Copy the saved values from sd into the layers of the model already constructed here.
+                    # This restores learned numbers, not the Python implementation of forward().
                     model.load_state_dict(sd)  # S3 (2-out)
                 except Exception:
                     model = SteeringAutonomyV2(steer_scale)
@@ -604,8 +589,8 @@ class SteeringModel:
             out = self.session.run(None, feeds)[0]
         else:
             with torch.no_grad():
-                # Wrap x as a PyTorch tensor. When the NumPy array and tensor share CPU storage,
-                # changing one can change the other; wrapping an array does not transfer it to the
+                # Wrap x as a PyTorch tensor.
+                # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the
                 # GPU.
                 out = self.model(torch.from_numpy(x).to(self.device)).detach().cpu().numpy()
 
@@ -677,9 +662,8 @@ def _recv_request(conn):
             if hpayload is None:
                 return None
 
-            # Decode packed bytes according to the format string. Byte order and field widths
-            # determine the numeric values; the return is a tuple even when the format describes
-            # one number.
+            # Decode packed bytes according to the format string.
+            # Byte order and field widths determine the numeric values; the return is a tuple even when the format describes one number.
             target_history = struct.unpack(f">{hcount}f", hpayload)
 
     hdr = _recv_exact(conn, 4)
@@ -785,8 +769,8 @@ def serve(model, host, port):
                 requested_version, target_history, data = request
 
                 if not _activate_requested_model(model, requested_version):
-                    # Close without a reply. The Pi treats the short reply as no result
-                    # and holds instead of silently driving the previously loaded model.
+                    # Close without a reply.
+                    # The Pi treats the short reply as no result and holds instead of silently driving the previously loaded model.
                     break
 
                 if not data:
@@ -821,9 +805,8 @@ def serve(model, host, port):
                         print(f"[jon] rejected steering history: {exc}", flush = True)
                         break
 
-                # Read a high-resolution elapsed-time clock. Only the difference between two
-                # readings represents a duration; a GPU operation may require synchronization
-                # before its completion is actually timed.
+                # Read a high-resolution elapsed-time clock.
+                # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
                 t_inf = time.perf_counter()
 
                 try:
@@ -895,8 +878,7 @@ def main():
         force_size = force,
     )
 
-    # An explicit concrete version (or path) pins the model and rejects mismatched Pi
-    # requests. 'highest'/'latest' (the default) follows whatever the Pi requests.
+    # An explicit concrete version (or path) pins the model and rejects mismatched Pi requests. 'highest'/'latest' (the default) follows whatever the Pi requests.
     model.pinned = str(args.model).strip().lower() not in ("highest", "latest", "newest", "max")
     print(
         f"[jon] model {'PINNED to v' + str(model.current_version) + ' (rejecting mismatched Pi choices)' if model.pinned else 'FOLLOWS the Pi per-frame choice'}.",

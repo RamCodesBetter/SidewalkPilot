@@ -4,8 +4,7 @@
 # This file depends on rpi-rgb-led-matrix, which is licensed under
 # GPL-2.0-or-later.
 #
-# If this file is distributed together with that dependency as part of a
-# combined program, GPL obligations may apply to the combined work.
+# If this file is distributed together with that dependency as part of a combined program, GPL obligations may apply to the combined work.
 from __future__ import annotations
 
 import argparse
@@ -97,13 +96,11 @@ class Hub75GlyphTester:
     def clear(self) -> None:
         self.canvas.Clear()
         # Draw into an off-screen frame canvas, then swap it onto the panel at a refresh boundary.
-        # The method returns a canvas for the next frame; storing that result avoids drawing over
-        # the buffer currently being displayed.
+        # The method returns a canvas for the next frame; storing that result avoids drawing over the buffer currently being displayed.
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
     def repeated_glyph(self, glyph: Sequence[int], color: Color) -> None:
-        # Repeating the same pattern makes a panel wiring or alignment defect easier to
-        # distinguish from an error in one character.
+        # Repeating the same pattern makes a panel wiring or alignment defect easier to distinguish from an error in one character.
         self.canvas.Clear()
 
         for cell_y in range(self.GRID_H):

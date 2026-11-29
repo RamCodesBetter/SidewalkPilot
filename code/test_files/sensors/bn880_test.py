@@ -30,8 +30,7 @@ HARD_IRON_X = 71.5
 HARD_IRON_Y = -86.0
 SOFT_IRON_SCALE_Y = 1.0375
 
-# Correction table: (raw_heading, true_heading) pairs from cardinal measurements
-# Interpolates between known points to correct for soft-iron distortion
+# Correction table: (raw_heading, true_heading) pairs from cardinal measurements Interpolates between known points to correct for soft-iron distortion
 _CORRECTION = [
     (2.6, 0.0),
     (103.7, 90.0),
@@ -68,8 +67,7 @@ gps_state = {"lat": None, "lon": None, "fix": False, "sats": 0, "alt": None}
 # ── GPS thread ──────────────────────────────────────────────────────────────
 def parse_nmea_gga(line):
     """Parse $GPGGA or $GNGGA and update gps_state."""
-    # GPS latitude and longitude fields include minutes; reading the fields as ordinary decimal
-    # degrees would put the fix in the wrong place.
+    # GPS latitude and longitude fields include minutes; reading the fields as ordinary decimal degrees would put the fix in the wrong place.
     try:
         parts = line.strip().split(",")
 
@@ -105,9 +103,8 @@ def parse_nmea_gga(line):
 
 def gps_thread():
     try:
-        # Open a serial-port connection. The device identifies the endpoint and the baud rate sets
-        # the bit rate; a successful open does not prove that incoming bytes are complete, valid
-        # sensor packets.
+        # Open a serial-port connection.
+        # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
         ser = serial.Serial(GPS_PORT, GPS_BAUD, timeout = 1)
         print(f"GPS: connected on {GPS_PORT} @ {GPS_BAUD}")
     except Exception as e:
@@ -142,8 +139,8 @@ def read_heading(bus):
     # HMC5883L order: X_MSB, X_LSB, Z_MSB, Z_LSB, Y_MSB, Y_LSB
     x = s16(data[0], data[1])
     y = s16(data[4], data[5])
-    # atan2 takes two components and preserves their signs to recover the quadrant. Its result is
-    # an angle in radians, not a distance; argument order matters.
+    # atan2 takes two components and preserves their signs to recover the quadrant.
+    # Its result is an angle in radians, not a distance; argument order matters.
     heading = math.degrees(math.atan2((y - HARD_IRON_Y) * SOFT_IRON_SCALE_Y, -(x - HARD_IRON_X)))
 
     if heading < 0:

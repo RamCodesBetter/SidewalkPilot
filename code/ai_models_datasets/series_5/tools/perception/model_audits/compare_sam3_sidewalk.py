@@ -31,12 +31,12 @@ MASK_THRESHOLD = 0.5
 
 
 def binary_mask(mask, shape):
-    # Validate the class values before combining instances. Thresholding an arbitrary label map
-    # as if it were binary could include unrelated objects.
+    # Validate the class values before combining instances.
+    # Thresholding an arbitrary label map as if it were binary could include unrelated objects.
     mask = np.asarray(mask)
 
-    # Compare each element of mask to the permitted values and return a Boolean array of the same
-    # shape. This checks label membership; it does not remap or threshold any pixel.
+    # Compare each element of mask to the permitted values and return a Boolean array of the same shape.
+    # This checks label membership; it does not remap or threshold any pixel.
     if mask.ndim != 2 or mask.shape != tuple(shape) or not np.isin(mask, [0, 1]).all():
         raise ValueError("Expected a binary mask at original image dimensions")
 
@@ -44,8 +44,8 @@ def binary_mask(mask, shape):
 
 
 def union_instances(masks, shape):
-    # A prompt can yield several proposals on one photo. The union asks which pixels any
-    # proposal covered, not which instance was best.
+    # A prompt can yield several proposals on one photo.
+    # The union asks which pixels any proposal covered, not which instance was best.
     masks = np.asarray(masks)
 
     if masks.ndim != 3:
@@ -80,9 +80,7 @@ def output_path(output, protected):
 
 def validate_inputs(audit):
     selection_path = audit / "comparison" / "selection.json"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     selection = json.loads(selection_path.read_text())
     frames = selection["frames"]
 
@@ -130,8 +128,8 @@ def validate_inputs(audit):
                     raw_union |= np.asarray(handle) == 1
 
         with Image.open(automatic / "masks" / f"{number:02d}-raw-sidewalk-union.png") as handle:
-            # Require equal shapes and corresponding values. This is an exact array comparison,
-            # not a tolerance-based floating-point comparison or a visual similarity score.
+            # Require equal shapes and corresponding values.
+            # This is an exact array comparison, not a tolerance-based floating-point comparison or a visual similarity score.
             if not np.array_equal(raw_union, np.asarray(handle) == 1):
                 raise ValueError("Automatic SAM 2 raw union differs from its candidates")
 
@@ -140,8 +138,7 @@ def validate_inputs(audit):
 
 def save_binary(out, name, mask):
     relative = f"masks/{name}.png"
-    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-    # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
     Image.fromarray(np.where(mask, 1, 255).astype(np.uint8)).save(out / relative)
     return {
         "path": relative,
@@ -164,9 +161,8 @@ def main():
     out = output_path(args.output, [source, baseline, args.audit, args.runtime])
 
     if args.validate_only:
+        # Record validation-only status explicitly so verifying the ten inputs cannot be mistaken for inference.
         print(
-            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
-            # or a socket is a separate operation.
             json.dumps(
                 {
                     "validated_images": 10,
@@ -260,9 +256,8 @@ def main():
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     rows = []
 
-    # This context tells PyTorch not to record an operation history for backward. It saves
-    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
-    # the GPU.
+    # This context tells PyTorch not to record an operation history for backward.
+    # It saves overhead on predictions, but it does not set a module to eval mode, load weights, or select the GPU.
     with torch.inference_mode():
         for number, frame in enumerate(selection["frames"], 1):
             name = frame["image"]
@@ -274,9 +269,8 @@ def main():
             shape = (image.height, image.width)
             inputs = processor(images = image, text = PROMPT, return_tensors = "pt").to("cuda")
             torch.cuda.synchronize()
-            # Read a high-resolution elapsed-time clock. Only the difference between two readings
-            # represents a duration; a GPU operation may require synchronization before its
-            # completion is actually timed.
+            # Read a high-resolution elapsed-time clock.
+            # Only the difference between two readings represents a duration; a GPU operation may require synchronization before its completion is actually timed.
             started = time.perf_counter()
             outputs = model(**inputs)
             torch.cuda.synchronize()
@@ -300,6 +294,8 @@ def main():
                 .numpy()
             )
             semantic = binary_mask(semantic, shape)
+
+            # Capture raw model outputs as CPU arrays before postprocessing alters thresholds or geometry.
             raw = {
                 key: getattr(outputs, key).detach().float().cpu().numpy()
                 for key in (
@@ -312,8 +308,7 @@ def main():
             }
 
             # Return a Boolean for each number indicating whether it is neither NaN nor infinity.
-            # A finite value can still be outside the valid range, so this does not replace range
-            # checks.
+            # A finite value can still be outside the valid range, so this does not replace range checks.
             if not all(np.isfinite(value).all() for value in raw.values()):
                 raise ValueError("Non-finite model output")
 
@@ -331,6 +326,7 @@ def main():
             with Image.open(automatic / f"{number:02d}-composed.png") as handle:
                 sam2_final = np.asarray(handle) == 1
 
+            # Convert each proposal into a binary mask in the requested shape before saving it separately.
             instances = [
                 save_binary(out, f"{number:02d}-instance-{i:03d}", binary_mask(mask, shape))
                 for i, mask in enumerate(masks)

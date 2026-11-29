@@ -15,8 +15,8 @@ from rc_car_app.interruption_recorder import InterruptionClipRecorder
 
 class InterruptionRecorderShippingTests(unittest.TestCase):
     def test_existing_clips_ship_when_current_run_recording_is_disabled(self):
-        # Create an isolated directory for the lifetime of the context. Files left inside are
-        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Create an isolated directory for the lifetime of the context.
+        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as temp_dir:
             clip = Path(temp_dir) / "clip_20260718_120000.mp4"
             clip.write_bytes(b"existing clip")
@@ -40,9 +40,8 @@ class InterruptionRecorderShippingTests(unittest.TestCase):
             clip.write_bytes(b"existing clip")
             recorder = InterruptionClipRecorder(out_dir = temp_dir, enabled = False)
 
-            # Temporarily replace the object at the named lookup path and restore it on context
-            # exit. Patch the name the code under test actually reads, not merely the original
-            # definition elsewhere.
+            # Temporarily replace the object at the named lookup path and restore it on context exit.
+            # Patch the name the code under test actually reads, not merely the original definition elsewhere.
             with mock.patch("rc_car_app.interruption_recorder.subprocess.run") as run:
                 recorder.ship_to_jon("")
 

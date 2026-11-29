@@ -82,8 +82,8 @@ def _abort_requested():
     if pygame is None:
         return False
 
-    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
-    # they are different from asking a joystick for its current axis position.
+    # Remove pending input events from Pygame's queue.
+    # These are transitions since the last drain; they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.JOYBUTTONDOWN:
             return True
@@ -385,8 +385,7 @@ def main():
     scale = (v_test / ref_speed) if (v_test > 0.05 and ref_speed > 0) else 1.0
 
     def zn(kp, ki, kd):
-        # The oscillation period and ultimate gain are measurements; the returned PID gains are
-        # tuning estimates, not a validated operating point.
+        # The oscillation period and ultimate gain are measurements; the returned PID gains are tuning estimates, not a validated operating point.
         return (round(kp * scale, 3), round(ki * scale, 3), round(kd * scale, 3))
 
     no_overshoot = zn(0.20 * Ku, 0.40 * Ku / Tu, 0.0666 * Ku * Tu)

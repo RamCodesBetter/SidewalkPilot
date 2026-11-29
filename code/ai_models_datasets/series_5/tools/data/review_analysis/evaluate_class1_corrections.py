@@ -26,8 +26,8 @@ from label_grounded_sam2 import compose_mask, sha256, utc_now, verify_record, wr
 
 
 def decode_runs(runs, shape):
-    # The browser stores consecutive values as pairs. Validate the decoded size before comparing
-    # the result with a full-resolution reference.
+    # The browser stores consecutive values as pairs.
+    # Validate the decoded size before comparing the result with a full-resolution reference.
     size = int(np.prod(shape))
 
     if not isinstance(runs, list) or not runs or len(runs) % 2 or len(runs) > size * 2:
@@ -56,13 +56,13 @@ def decode_runs(runs, shape):
 
 
 def metric_counts(prediction, reference):
-    # Accumulate counts before computing ratios. Pooling counts weights each known pixel
-    # equally, unlike averaging one percentage per photo.
+    # Accumulate counts before computing ratios.
+    # Pooling counts weights each known pixel equally, unlike averaging one percentage per photo.
     if prediction.dtype != np.bool_ or prediction.shape != reference.shape or reference.ndim != 2:
         raise ValueError("Expected aligned binary prediction and 2D reference")
 
-    # Compare each element of reference to the permitted values and return a Boolean array of the
-    # same shape. This checks label membership; it does not remap or threshold any pixel.
+    # Compare each element of reference to the permitted values and return a Boolean array of the same shape.
+    # This checks label membership; it does not remap or threshold any pixel.
     if not np.isin(reference, (0, 1, 255)).all():
         raise ValueError("Invalid reference labels")
 
@@ -71,8 +71,8 @@ def metric_counts(prediction, reference):
         "tp": int(np.count_nonzero(prediction & positive)),
         "fp": int(np.count_nonzero(prediction & negative)),
         "fn": int(np.count_nonzero(~prediction & positive)),
-        # Count entries other than zero. On a Boolean condition this counts True pixels; on a raw
-        # label grid it would count every nonzero ID, including an ignore ID if present.
+        # Count entries other than zero.
+        # On a Boolean condition this counts True pixels; on a raw label grid it would count every nonzero ID, including an ignore ID if present.
         "tn": int(np.count_nonzero(~prediction & negative)),
         "ignored": int(np.count_nonzero(reference == 255)),
     }
@@ -94,8 +94,7 @@ def metrics(prediction, reference):
 
 
 def candidate_diagnostics(candidates, reference):
-    # Keep proposal-level evidence for diagnosis; an aggregate overlap score cannot identify
-    # which original proposal caused an error.
+    # Keep proposal-level evidence for diagnosis; an aggregate overlap score cannot identify which original proposal caused an error.
     scored = [(detection, metrics(mask, reference)) for detection, mask in candidates]
     scored = [(d, s) for d, s in scored if s["iou"] is not None]
 
@@ -142,9 +141,7 @@ def safe_file(root, relative):
 
 
 def load_references(path, selection, include_drafts):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     value = json.loads(path.read_text())
     baseline = Path(selection["baseline"])
     manifest = json.loads((baseline / "manifest.json").read_text())
@@ -206,8 +203,8 @@ def load_references(path, selection, include_drafts):
 
         pixels = decode_runs(row.get("pixels_rle"), tuple(reversed(record["size"])))
 
-        # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not
-        # visual similarity: re-encoding the same photograph can change the hash.
+        # Build a SHA-256 digest from bytes.
+        # The digest identifies the exact byte sequence, not visual similarity: re-encoding the same photograph can change the hash.
         if hashlib.sha256(pixels.tobytes()).hexdigest() != row.get("pixels_sha256"):
             raise ValueError("Corrected pixel hash does not match")
 
@@ -261,8 +258,8 @@ def automatic_masks(audit, number, frame, shape, cfg, taxonomy):
         path = root / "masks" / f"{number:02d}-{kind}.png"
         actual = read_mask(path, shape, (*range(12), 255))
 
-        # Require equal shapes and corresponding values. This is an exact array comparison, not a
-        # tolerance-based floating-point comparison or a visual similarity score.
+        # Require equal shapes and corresponding values.
+        # This is an exact array comparison, not a tolerance-based floating-point comparison or a visual similarity score.
         if not np.array_equal(actual if kind == "composed" else actual == 1, expected):
             raise ValueError("Saved stage mask differs from reconstructed candidates")
 
@@ -287,8 +284,7 @@ def overlay(image, labels):
         hit = labels == value
         rgb[hit] = 0.55 * rgb[hit] + 0.45 * np.asarray(color)
 
-    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
-    # almost black when displayed as grayscale, even though those IDs are distinct and valid.
+    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
     return Image.fromarray(rgb.astype(np.uint8))
 
 
@@ -380,8 +376,8 @@ def main():
     for folder in ("references", "panels", "records"):
         (out / folder).mkdir()
 
-    # Copy file contents and attempt to preserve metadata such as modification time. The new path
-    # is a distinct file, not a reference that follows later changes to the source.
+    # Copy file contents and attempt to preserve metadata such as modification time.
+    # The new path is a distinct file, not a reference that follows later changes to the source.
     shutil.copy2(args.corrections, out / "original-corrections.json")
     shutil.copy2(Path(__file__), out / Path(__file__).name)
     hashes = {
@@ -518,9 +514,8 @@ def main():
                     }
                 )
 
+    # Report how many references were evaluated and distinguish provisional results from export statuses.
     print(
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
         json.dumps(
             {
                 "output": str(out),

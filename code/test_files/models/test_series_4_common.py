@@ -53,14 +53,15 @@ class Series4TemporalTests(unittest.TestCase):
             )
 
     def test_temporal_samples_reject_split_crossing_and_timestamp_gap(self):
-        # Consecutive records are valid temporal neighbors only if they are in the same
-        # partition and close enough in capture time.
+        # Consecutive records are valid temporal neighbors only if they are in the same partition and close enough in capture time.
         frames = [frame(i, "mixed_run", i * 0.1, 90 + i) for i in range(10)]
         frames += [frame(10 + i, "clean_val_run", 20 + i * 0.1, 80 + i) for i in range(6)]
         gap_times = (30.0, 30.1, 31.0, 31.1, 31.2, 31.3)
         frames += [
             frame(16 + i, "gap_train_run", stamp, 70 + i) for i, stamp in enumerate(gap_times)
         ]
+
+        # Put one drive entirely in validation and split another to exercise mixed-run handling.
         split = {
             item.index: (
                 "val"
@@ -75,8 +76,8 @@ class Series4TemporalTests(unittest.TestCase):
         self.assertGreater(stats["rejected_gap"], 0)
 
     def test_mirror_applies_to_every_temporal_angle(self):
-        # Flipping an image reverses left and right for the whole sequence. Flipping only the
-        # current target would teach inconsistent steering history.
+        # Flipping an image reverses left and right for the whole sequence.
+        # Flipping only the current target would teach inconsistent steering history.
         values = np.asarray([10.0, 80.0, 90.0, 140.0, 180.0], dtype = np.float32)
         np.testing.assert_allclose(s4.mirror_angles(values), [170.0, 100.0, 90.0, 40.0, 0.0])
 
@@ -87,9 +88,8 @@ class Series4TemporalTests(unittest.TestCase):
         pcf = s4.SidewalkPilotV4(history_steps = 3, future_steps = 3).eval()
         history = torch.full((2, 3), 90.0)
 
-        # Inside this block PyTorch does not build the gradient graph for normal tensor
-        # operations. The forward calculation still runs; disabling gradients and changing dropout
-        # or normalization behavior are separate choices.
+        # Inside this block PyTorch does not build the gradient graph for normal tensor operations.
+        # The forward calculation still runs; disabling gradients and changing dropout or normalization behavior are separate choices.
         with torch.no_grad():
             self.assertEqual(tuple(pc(image, history).shape), (2, 1, 18))
             self.assertEqual(tuple(cf(image).shape), (2, 4, 18))
@@ -110,9 +110,8 @@ class Series4TemporalTests(unittest.TestCase):
             low_output = model(image, flat_low)
             high_output = model(image, flat_high)
 
-        # Compare tensor values using allowed numerical error. Matching dimensions alone would
-        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
-        # implementations.
+        # Compare tensor values using allowed numerical error.
+        # Matching dimensions alone would miss a wrong prediction, while exact bit equality can be too strict for floating-point implementations.
         torch.testing.assert_close(low_output, high_output, rtol = 0.0, atol = 0.0)
 
     def test_robust_pc_history_influence_is_bounded(self):
@@ -177,8 +176,7 @@ class Series4TemporalTests(unittest.TestCase):
         )
         loss, details = s4.temporal_hybrid_loss(output, targets, None, 1.0, 1.5, 0.7)
         # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
-        # PyTorch accumulates the results in each parameter's .grad; this call does not itself
-        # change a weight.
+        # PyTorch accumulates the results in each parameter's .grad; this call does not itself change a weight.
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
         self.assertGreater(details["class_loss"], 0.0)

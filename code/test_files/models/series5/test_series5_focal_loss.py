@@ -33,15 +33,14 @@ class FocalLossTests(unittest.TestCase):
         loss, binary, weak = ReviewedFocalLoss()(logits, labels, strong)
         expected = (2 * 0.8**1.5 * -math.log(0.2) + 0.2**1.5 * -math.log(0.8)) / 3
         self.assertAlmostEqual(loss.item(), expected, places = 6)
-        # Compare tensor values using allowed numerical error. Matching dimensions alone would
-        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
-        # implementations.
+        # Compare tensor values using allowed numerical error.
+        # Matching dimensions alone would miss a wrong prediction, while exact bit equality can be too strict for floating-point implementations.
         torch.testing.assert_close(loss, binary)
         self.assertEqual(weak.item(), 0)
 
     def test_gamma_zero_reproduces_5b_ce_values_and_gradients(self):
-        # With zero focusing exponent the focal multiplier becomes one. Both the numerical loss
-        # and the gradient should match cross-entropy.
+        # With zero focusing exponent the focal multiplier becomes one.
+        # Both the numerical loss and the gradient should match cross-entropy.
         logits, labels, strong = self.fixture()
         other = logits.detach().clone().requires_grad_()
         focal = ReviewedFocalLoss(gamma = 0)(logits, labels, strong)[0]
@@ -52,8 +51,7 @@ class FocalLossTests(unittest.TestCase):
         torch.testing.assert_close(logits.grad, other.grad)
 
     def test_focal_gradient_matches_finite_difference(self):
-        # Compare backpropagation to the change in loss after a small numerical perturbation;
-        # matching the loss value alone would not test its gradient.
+        # Compare backpropagation to the change in loss after a small numerical perturbation; matching the loss value alone would not test its gradient.
         logits, labels, strong = self.fixture()
         objective = ReviewedFocalLoss(dice_weight = 0.5)
         objective(logits, labels, strong)[0].backward()
@@ -77,8 +75,7 @@ class FocalLossTests(unittest.TestCase):
         changed[:, :, :, 2] = torch.tensor([1000.0, -1000.0]).reshape(1, 2, 1)
         torch.testing.assert_close(loss, objective(changed, labels, strong)[0])
         # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
-        # PyTorch accumulates the results in each parameter's .grad; this call does not itself
-        # change a weight.
+        # PyTorch accumulates the results in each parameter's .grad; this call does not itself change a weight.
         loss.backward()
         self.assertEqual(logits.grad[:, :, :, 2].abs().sum().item(), 0)
 
@@ -112,10 +109,9 @@ class FocalLossTests(unittest.TestCase):
         labels = torch.tensor([[[0, 1], [0, 255]], [[1, 255], [1, 255]]])
         objective = ReviewedFocalLoss(dice_weight = 0.5)
         loss = objective(logits, labels, torch.tensor([True, False]))[0]
+
+        # Repeat the second example to test whether group weighting changes just because that group has more rows.
         repeated = objective(
-            # Join tensors along an existing dimension. The dimension of concatenation grows by
-            # the sum of their sizes; all other dimensions must agree. This differs from stacking,
-            # which creates a new dimension.
             torch.cat((logits[:1], logits[1:].repeat(7, 1, 1, 1))),
             torch.cat((labels[:1], labels[1:].repeat(7, 1, 1))),
             torch.tensor([True] + [False] * 7),
@@ -151,9 +147,8 @@ class FocalLossTests(unittest.TestCase):
         torch.testing.assert_close(normal, small)
 
     def test_effective_weights_cannot_underflow_fp32(self):
-        # The test succeeds only if the block raises the requested exception and its message
-        # matches the pattern. Raising some other error is not evidence that the intended guard
-        # worked.
+        # The test succeeds only if the block raises the requested exception and its message matches the pattern.
+        # Raising some other error is not evidence that the intended guard worked.
         with self.assertRaisesRegex(ValueError, "FP32"):
             ReviewedFocalLoss(background_weight = 1e-100)
 
@@ -167,8 +162,7 @@ class FocalLossTests(unittest.TestCase):
             "dice_smooth",
         ):
             for value in (-1.0, math.nan, math.inf):
-                # Associate a case label with an individual trial inside one test. A failure
-                # identifies the particular inputs rather than only the enclosing test method.
+                # Associate a case label with an individual trial inside one test. A failure identifies the particular inputs rather than only the enclosing test method.
                 with self.subTest(keyword = keyword, value = value), self.assertRaises(ValueError):
                     ReviewedFocalLoss(**{keyword: value})
 

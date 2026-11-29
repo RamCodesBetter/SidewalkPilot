@@ -32,8 +32,8 @@ SCHEMA = "sidewalkpilot-labeling-campaign-v1"
 
 
 def code_hashes():
-    # Record implementation identity with the campaign. Resuming under different filtering code
-    # is not the same experiment even with identical inputs.
+    # Record implementation identity with the campaign.
+    # Resuming under different filtering code is not the same experiment even with identical inputs.
     names = [
         Path(__file__).name,
         "label_series5_pseudo.py",
@@ -117,8 +117,8 @@ def prepare(args):
         groups.setdefault(digest, []).append(dict(image = path.name, recording_run = run, day = day))
 
         if n % 10000 == 0:
-            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
-            # or a socket is a separate operation.
+            # Serialize Python values to JSON text.
+            # This returns a string; writing bytes to a file or a socket is a separate operation.
             print(json.dumps({"inventory_hashed": n}), flush = True)
 
     if not groups or not seed_frames.keys() <= groups.keys():
@@ -150,9 +150,8 @@ def prepare(args):
 
         rows.append(row)
 
-    # Construct a separate pseudorandom generator initialized from args.seed. Repeating its seed
-    # and input order reproduces its choices without having to reset the process-wide random
-    # stream.
+    # Construct a separate pseudorandom generator initialized from args.seed.
+    # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(args.seed)
     fresh_train = [r for r in rows if r["training_eligible"] and r["id"] not in seed_frames]
     archive = [r for r in rows if not r["training_eligible"] and r["id"] not in seed_frames]
@@ -223,8 +222,7 @@ def load_campaign(root):
 
 
 def register_record(root, manifest, row, run, run_manifest):
-    # Registration is the accounting boundary: processing a photo twice must not make it count
-    # twice toward the campaign target.
+    # Registration is the accounting boundary: processing a photo twice must not make it count twice toward the campaign target.
     record_path = run / "records" / (row["id"] + ".json")
     item_path = root / "items" / (row["id"] + ".json")
 
@@ -283,9 +281,7 @@ def register_record(root, manifest, row, run, run_manifest):
         else:
             relative = "targets/" + row["id"] + ".png"
             temporary = root / (relative + ".tmp")
-            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
-            # look almost black when displayed as grayscale, even though those IDs are distinct
-            # and valid.
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
             Image.fromarray(labels).save(temporary, format = "PNG")
             temporary.replace(root / relative)
             target = dict(

@@ -8,8 +8,8 @@ import math
 import sys
 
 # --- CONFIGURATION ---
-# This GUI sends commands to the Pi. Changing the display host does not change which
-# vehicle-side GPIO pins are used.
+# This GUI sends commands to the Pi.
+# Changing the display host does not change which vehicle-side GPIO pins are used.
 RPI_HOST = "raspberrypi5.local"
 CMD_PORT = 9999
 WINDOW_TITLE = "RC Car Control"
@@ -112,8 +112,8 @@ while not connected_to_server and retry_count < MAX_RETRIES:
             screen.blit(
                 err_text, (W // 2 - err_text.get_width() // 2, H // 2 - err_text.get_height() // 2)
             )
-            # Present the newly drawn surface in the display window. Changing pixels on the
-            # drawing surface and making that frame visible are separate steps.
+            # Present the newly drawn surface in the display window.
+            # Changing pixels on the drawing surface and making that frame visible are separate steps.
             pygame.display.flip()
 
         if retry_count >= MAX_RETRIES:
@@ -244,8 +244,7 @@ EMPTY_AREA_HEIGHT = CONTROL_AREA_Y_START - EMPTY_AREA_Y_START
 EMPTY_AREA_WIDTH = W
 
 
-# Steering Wheel (Left side of control area)
-# Increased steering_radius to make the steering circle bigger
+# Steering Wheel (Left side of control area) Increased steering_radius to make the steering circle bigger
 steering_radius = min(CONTROL_AREA_HEIGHT // 2.0, W // 6)
 steering_center_x = int(W * 0.23)
 # Lift the steering circle up a bit by adjusting steering_center_y
@@ -288,8 +287,8 @@ speedo_y = btn_gas.top - speedo_height - BUTTON_MARGIN
 btn_speedo_box = pygame.Rect(speedo_x, speedo_y, speedo_width, speedo_height)
 
 
-# Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
-# change to the display hardware's refresh setting.
+# Create a clock that can pace successive frames.
+# Its tick rate is a loop timing tool, not a change to the display hardware's refresh setting.
 pg_clock = pygame.time.Clock()
 running = True
 print("Starting main Pygame loop...")
@@ -408,16 +407,12 @@ while running:
                     dx = x - steering_center_x
                     dy = y - steering_center_y
 
-                    # Calculate angle (0 at top, positive clockwise)
-                    # Note: Pygame Y-axis is inverted (down is positive Y)
-                    # So to get standard Cartesian Y (up is positive), we use -dy
-                    # atan2(y, x)
+                    # Calculate angle (0 at top, positive clockwise) Note: Pygame Y-axis is inverted (down is positive Y) So to get standard Cartesian Y (up is positive), we use -dy atan2(y, x)
                     angle_rad = math.atan2(
                         dx, -dy
                     )  # This gives angle: 0 (top), pi/2 (right), pi (bottom), -pi/2 (left)
 
-                    # If the angle is in the bottom half of the circle (e.g., from pi/2 to pi or -pi to -pi/2),
-                    # clamp the steering value to the maximum left/right.
+                    # If the angle is in the bottom half of the circle (e.g., from pi/2 to pi or -pi to -pi/2), clamp the steering value to the maximum left/right.
                     if angle_rad > math.pi / 2.0:  # Mouse is in bottom-right quadrant
                         steer = 1.0
                     elif angle_rad < -math.pi / 2.0:  # Mouse is in bottom-left quadrant
@@ -439,16 +434,12 @@ while running:
                 dx = x - steering_center_x
                 dy = y - steering_center_y
 
-                # Calculate angle (0 at top, positive clockwise)
-                # Note: Pygame Y-axis is inverted (down is positive Y)
-                # So to get standard Cartesian Y (up is positive), we use -dy
-                # atan2(y, x)
+                # Calculate angle (0 at top, positive clockwise) Note: Pygame Y-axis is inverted (down is positive Y) So to get standard Cartesian Y (up is positive), we use -dy atan2(y, x)
                 angle_rad = math.atan2(
                     dx, -dy
                 )  # This gives angle: 0 (top), pi/2 (right), pi (bottom), -pi/2 (left)
 
-                # If the angle is in the bottom half of the circle (e.g., from pi/2 to pi or -pi to -pi/2),
-                # clamp the steering value to the maximum left/right.
+                # If the angle is in the bottom half of the circle (e.g., from pi/2 to pi or -pi to -pi/2), clamp the steering value to the maximum left/right.
                 if angle_rad > math.pi / 2.0:  # Mouse is in bottom-right quadrant
                     steer = 1.0
                 elif angle_rad < -math.pi / 2.0:  # Mouse is in bottom-left quadrant
@@ -494,8 +485,7 @@ while running:
         manual_brake_pressed_gui = True
 
     # Determine `throttle` and `brake` to send to server based on manual input and current gear.
-    # AEB state (aeb_active) is received from server and should influence local UI,
-    # but not the "brake" command sent to the server, as the server handles AEB independently.
+    # AEB state (aeb_active) is received from server and should influence local UI, but not the "brake" command sent to the server, as the server handles AEB independently.
 
     # Default values for command to send
     send_throttle = 0.0
@@ -551,8 +541,7 @@ while running:
             popup_message = "Cruise Control deactivated by manual brake."
             popup_timer_start = time.time()
 
-    # Determine `brake_pressed_ui` for visual feedback (combines manual brake and AEB)
-    # This variable is only for local UI display and does not affect the command payload.
+    # Determine `brake_pressed_ui` for visual feedback (combines manual brake and AEB) This variable is only for local UI display and does not affect the command payload.
     brake_pressed_ui = manual_brake_pressed_gui or aeb_active
 
     # Smooth steering return to center
@@ -697,8 +686,7 @@ while running:
     pygame.draw.circle(
         screen, LIGHT_GRAY, (steering_center_x, steering_center_y), int(steering_radius), 3
     )
-    # Calculate handle position based on steer value
-    # Map steer (-1 to 1) back to angle (-pi/2 to pi/2, centered at 0 for top)
+    # Calculate handle position based on steer value Map steer (-1 to 1) back to angle (-pi/2 to pi/2, centered at 0 for top)
     handle_angle_rad = steer * (math.pi / 2.0)
     handle_x = steering_center_x + steering_radius * steering_handle_radius_factor * math.sin(
         handle_angle_rad
@@ -817,9 +805,7 @@ while running:
             client_socket.settimeout(None)
 
             if response_data:
-                # Parse JSON text into Python values: objects become dictionaries and arrays
-                # become lists. A filename string inside the result is still just a string;
-                # parsing the manifest does not open the referenced file.
+                # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
                 response_json = json.loads(response_data.decode("utf-8"))
                 speed = response_json.get("speed", speed)  # Update speed from server
                 aeb_active = response_json.get("aeb_active", aeb_active)
@@ -876,8 +862,8 @@ if connected_to_server:
             "cc_target_speed": 0,
             "gear_mode": current_gear,  # Send current gear mode on quit
         }
-        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
-        # a socket is a separate operation.
+        # Serialize Python values to JSON text.
+        # This returns a string; writing bytes to a file or a socket is a separate operation.
         client_socket.sendall(json.dumps(quit_command_payload).encode("utf-8"))
         time.sleep(0.2)
     except socket.error as e:

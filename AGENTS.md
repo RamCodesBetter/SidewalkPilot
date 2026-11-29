@@ -12,6 +12,9 @@ When editing first-party code, use explicit names and separate logical steps wit
 Use spaced Python assignments and named arguments (`target = 1`, `dtype = torch.float32`).
 Every logical block of first-party code must have a leading comment. Put the blank line
 *before* the comment, then keep the comment directly against the code it explains.
+Keep each explanatory thought on one physical comment line. Put the explanation before
+the whole statement, even when a single call or comprehension spans multiple lines.
+Prefer a shorter, specific sentence to wrapping prose or placing a generic API note between arguments.
 A block is a group of statements doing one job. If a function loads inputs, validates them,
 and computes a result, those are three blocks; one function-level explanation is not enough.
 A nested branch or loop that introduces a separate decision needs its own comment too.

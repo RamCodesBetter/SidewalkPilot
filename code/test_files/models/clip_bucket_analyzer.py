@@ -31,8 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
-# Reuse the live Jon service's model loader + preprocess + decode so this analyzer
-# can never drift from what actually ran on the car.
+# Reuse the live Jon service's model loader + preprocess + decode so this analyzer can never drift from what actually ran on the car.
 _HERE = Path(__file__).resolve().parent  # .../code/test_files/models
 _CTRL = _HERE.parents[1] / "controller" / "current"  # .../code/controller/current
 sys.path.insert(0, str(_CTRL))
@@ -43,12 +42,9 @@ try:
 except ImportError:
     cv2 = None
 
-# Physical servo mapping — mirrors hardware.logical_to_reference_steering_degrees +
-# apply_steering_center_trim_degrees, using config's measured constants. Reproduces the
-# DETERMINISTIC part of the runtime pipeline (ref-map + DELT center trim). It does NOT
-# include the yaw-PID/D closed-loop correction (needs live IMU yaw, absent from a clip;
-# also inactive whenever |cmd-90| > STRAIGHT_BAND ~5deg, i.e. all the turning frames),
-# nor the LFF/RFF straight-band feed-forward (only used within +/-5deg of center).
+# Physical servo mapping — mirrors hardware.logical_to_reference_steering_degrees + apply_steering_center_trim_degrees, using config's measured constants.
+# Reproduces the DETERMINISTIC part of the runtime pipeline (ref-map + DELT center trim).
+# It does NOT include the yaw-PID/D closed-loop correction (needs live IMU yaw, absent from a clip; also inactive whenever |cmd-90| > STRAIGHT_BAND ~5deg, i.e. all the turning frames), nor the LFF/RFF straight-band feed-forward (only used within +/-5deg of center).
 try:
     from rc_car_app import config as _cfg  # noqa: E402
 
@@ -86,8 +82,7 @@ def _softmax(z):
 
 def _raw_forward(model, frame_bgr):
     """Run the live model contract and return its current-horizon raw vector."""
-    # Inspect the bucket scores before decoding a single angle. A wrong bucket and a poor
-    # within-bucket offset are different failure modes.
+    # Inspect the bucket scores before decoding a single angle. A wrong bucket and a poor within-bucket offset are different failure modes.
     x = jis.preprocess(frame_bgr, model.width, model.height, model.use_clahe)
 
     if model.backend == "onnx":
@@ -101,8 +96,8 @@ def _raw_forward(model, frame_bgr):
         import torch
 
         with torch.no_grad():
-            # Wrap x as a PyTorch tensor. When the NumPy array and tensor share CPU storage,
-            # changing one can change the other; wrapping an array does not transfer it to the
+            # Wrap x as a PyTorch tensor.
+            # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the
             # GPU.
             out = model.model(torch.from_numpy(x).to(model.device)).detach().cpu().numpy()
 
@@ -226,12 +221,11 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
         is_close = gap < close_thresh
         steer, _thr = jis.decode_output(flat)
 
-        # temporal smoothing: EMA the probability vector, then argmax + decode the
-        # smoothed-picked bucket using the current frame's within-bucket offset. This is
-        # what a per-frame prob-EMA in the runtime would do -- it kills argmax flips.
+        # temporal smoothing: EMA the probability vector, then argmax + decode the smoothed-picked bucket using the current frame's within-bucket offset.
+        # This is what a per-frame prob-EMA in the runtime would do -- it kills argmax flips.
         ema = probs.copy() if ema is None else (alpha * probs + (1.0 - alpha) * ema)
-        # Return the index of a maximum, not the maximum score itself. The chosen axis determines
-        # whether that index identifies a class, a candidate, or a position in a flattened array.
+        # Return the index of a maximum, not the maximum score itself.
+        # The chosen axis determines whether that index identifies a class, a candidate, or a position in a flattened array.
         s_cls = int(np.argmax(ema))
         s_off = 1.0 / (1.0 + np.exp(-float(flat[k + s_cls])))
         s_steer = float(

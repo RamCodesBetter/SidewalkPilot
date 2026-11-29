@@ -32,8 +32,8 @@ from pathlib import Path
 
 
 def main():
-    # This is the publishing step rather than local dataset preparation. Verify the selected
-    # input and repository before running it.
+    # This is the publishing step rather than local dataset preparation.
+    # Verify the selected input and repository before running it.
     ap = argparse.ArgumentParser(
         description = "Upload a dataset folder to a Hugging Face dataset repo"
     )
@@ -89,9 +89,9 @@ def main():
     if not args.folder and not args.tar:
         sys.exit("give either --tar (preferred for image sets) or --folder")
 
-    # HfApi constructs a client for the Hugging Face Hub. This line does not upload anything. The
-    # later upload call chooses the local artifact, destination repository and destination path;
-    # authentication determines whether the write is allowed.
+    # HfApi constructs a client for the Hugging Face Hub.
+    # This line does not upload anything.
+    # The later upload call chooses the local artifact, destination repository and destination path; authentication determines whether the write is allowed.
     api = HfApi()
     api.create_repo(args.repo, repo_type = "dataset", exist_ok = True, private = args.private)
 

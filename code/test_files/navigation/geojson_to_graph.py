@@ -87,8 +87,8 @@ def label(i):
 
 def haversine(a, b):
     radius_m = 6371000
-    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
-    # degrees becomes pi/2; the physical angle has not changed.
+    # Convert an angle from degrees to radians before using trigonometric functions.
+    # Ninety degrees becomes pi/2; the physical angle has not changed.
     lat1, lon1 = math.radians(a[1]), math.radians(a[0])
     lat2, lon2 = math.radians(b[1]), math.radians(b[0])
     dlat = lat2 - lat1
@@ -148,8 +148,7 @@ def load_house_stop_overrides(path = OVERRIDE_FILE):
 
 
 def normalize_address_key(raw):
-    # Normalize lookup keys separately from display labels so formatting differences do not
-    # prevent an address match.
+    # Normalize lookup keys separately from display labels so formatting differences do not prevent an address match.
     text = " ".join(str(raw or "").split())
 
     if not text:
@@ -472,6 +471,8 @@ def nearest_way_point(point, way_points):
 def nearest_road(point, ways, street = None):
     normalized_street = normalize_name(street)
     road_ways = [(wid, way) for wid, way in ways.items() if is_road_way(way)]
+
+    # Restrict candidate road geometry to ways matching the normalized street name.
     named_candidates = [
         (wid, way) for wid, way in road_ways if normalize_name(way["name"]) == normalized_street
     ]
@@ -493,11 +494,9 @@ def nearest_road(point, ways, street = None):
         if dist < best_named[3]:
             best_named = (wid, idx, projected, dist, t)
 
-    # Address tags are not always the closest physical access road. Apartment
-    # clusters and private developments can carry a boulevard address while the
-    # usable pedestrian access is on a small local road/path next to the house.
-    # Use the address road when it is plausibly local; otherwise use the nearest
-    # physical road so connectors do not fan across the map to an entrance.
+    # Address tags are not always the closest physical access road.
+    # Apartment clusters and private developments can carry a boulevard address while the usable pedestrian access is on a small local road/path next to the house.
+    # Use the address road when it is plausibly local; otherwise use the nearest physical road so connectors do not fan across the map to an entrance.
     if best_named[0] is not None and (
         best_named[3] <= ADDRESS_ROAD_MAX_DIST_M
         or best_named[3] <= best_any[3] + ADDRESS_ROAD_MAX_EXTRA_M
@@ -738,10 +737,8 @@ def choose_sidewalk_stop(house, ways, overrides = None):
             _, _, road_sidewalk_dist, _ = nearest_way_point(road_point, way["nodes"])
             near_address_road = road_sidewalk_dist <= ROAD_SIDEWALK_SEARCH_M
 
-        # A same-named sidewalk only belongs to this house if it is local to
-        # the address-road projection or physically close to the house. Without
-        # this guard, far-away fragments with the same road name pull groups of
-        # houses into one bad connector point.
+        # A same-named sidewalk only belongs to this house if it is local to the address-road projection or physically close to the house.
+        # Without this guard, far-away fragments with the same road name pull groups of houses into one bad connector point.
         local_named_sidewalk = (same_address or same_road) and (
             near_address_road or dist <= MAX_HOUSE_CONNECTOR_M
         )
@@ -774,9 +771,7 @@ def choose_sidewalk_stop(house, ways, overrides = None):
     if best_related and best_related_dist <= MAX_HOUSE_CONNECTOR_M:
         return (*best_related, "direct")
 
-    # Prefer the house's own-road sidewalk (even a bit farther, or on the
-    # opposite side of the road) over snapping to a DIFFERENT road's nearer
-    # sidewalk. A house can legitimately be across from its only sidewalk.
+    # Prefer the house's own-road sidewalk (even a bit farther, or on the opposite side of the road) over snapping to a DIFFERENT road's nearer sidewalk. A house can legitimately be across from its only sidewalk.
     if best_related and best_related_dist <= ADDRESS_SIDEWALK_MAX_M:
         return (*best_related, "same_road_extended")
 
@@ -1024,6 +1019,7 @@ def build(ways, houses, overrides = None):
 
 
 def add_osm_gap_transfers(nodes, edges, existing_edges, threshold_m = OSM_GAP_JOIN_M):
+    # Include crosswalk nodes alongside sidewalk types when assembling the pedestrian node set.
     sidewalk_ids = [
         nid
         for nid, node in nodes.items()
@@ -1204,12 +1200,16 @@ def main():
     nodes, edges = build(ways, houses, overrides)
     home_key = normalize_address_key("2019 264th Place Southeast")
     dest_key = normalize_address_key("2028 263rd Place Southeast")
+
+    # Match the normalized origin address against house nodes rather than road geometry.
     home = [
         nid
         for nid, node in nodes.items()
         if node.get("type") == "house"
         and normalize_address_key(f"{node.get('house', '')} {node.get('street', '')}") == home_key
     ]
+
+    # Resolve the destination using the same normalized address representation as the origin.
     dest = [
         nid
         for nid, node in nodes.items()

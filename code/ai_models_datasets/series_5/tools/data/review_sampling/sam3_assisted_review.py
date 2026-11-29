@@ -16,12 +16,10 @@ from label_grounded_sam2 import digest_json, sha256
 
 
 def load_selection(package):
-    # Load the identities of the chosen photos. Feeding an older method's answer mask back into
-    # this comparison would change what was being tested.
+    # Load the identities of the chosen photos.
+    # Feeding an older method's answer mask back into this comparison would change what was being tested.
     package = package.resolve()
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
-    # filename string inside the result is still just a string; parsing the manifest does not open
-    # the referenced file.
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     manifest = json.loads((package / "manifest.json").read_text())
     content = {k: v for k, v in manifest.items() if k != "package_id"}
     pairs = manifest.get("pairs", [])

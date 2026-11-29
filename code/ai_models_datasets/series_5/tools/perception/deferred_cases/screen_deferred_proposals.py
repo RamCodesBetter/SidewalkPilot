@@ -30,8 +30,8 @@ def collect(history, output):
     if build(history, pilot["seed"]) != pilot or len(pilot["sample"]) != 30:
         raise ValueError("Unexpected pilot identity")
 
-    # A seed fixes the draw, but not its source data. Check the inventory hash as well so a
-    # replaced collection cannot silently reuse the old decisions.
+    # A seed fixes the draw, but not its source data.
+    # Check the inventory hash as well so a replaced collection cannot silently reuse the old decisions.
     inventory = history / "series5-5CD-labeling/manifest.json"
     policy = campaign.read_json(history / "strict-pass-10000/policy.json")
 
@@ -64,10 +64,9 @@ def collect(history, output):
                     # Encode the photo once. Each prompt can return several object masks; CS3 means proposal 3 from the concrete-sidewalk prompt.
 
                     for prompt_index, prompt in enumerate(campaign.PROMPTS):
-                        # The backbone has already encoded this photo. Combine those image
-                        # features with the text features for this prompt, then run the grounding
-                        # head. The result contains raw tensors for proposals: proposal number 3
-                        # is one output within this invocation, not a third rerun.
+                        # The backbone has already encoded this photo.
+                        # Combine those image features with the text features for this prompt, then run the grounding head.
+                        # The result contains raw tensors for proposals: proposal number 3 is one output within this invocation, not a third rerun.
                         raw = detector.model.forward_grounding(
                             backbone_out = {**image_features, **detector.text[prompt]},
                             find_input = detector.native.find_stage,
@@ -98,9 +97,7 @@ def collect(history, output):
                                 .astype(np.uint8)
                             )
 
-                            # Interpret the NumPy grid as image samples. A class-ID array
-                            # containing 0 and 1 will look almost black when displayed as
-                            # grayscale, even though those IDs are distinct and valid.
+                            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look almost black when displayed as grayscale, even though those IDs are distinct and valid.
                             Image.fromarray(mask_array).save(path)
 
                             proposals.append(
@@ -127,12 +124,12 @@ def islands(foreground):
     if main is None:
         return None, {}, False
 
-    # Subtract the anchored component before counting islands. Otherwise the actual sidewalk
-    # would be counted as the largest defect.
+    # Subtract the anchored component before counting islands.
+    # Otherwise the actual sidewalk would be counted as the largest defect.
     extra = foreground & ~main
-    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
-    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
-    # semantic classes like sidewalk.
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics and centroids.
+    # Index 0 represents background.
+    # Component IDs describe connected shapes, not semantic classes like sidewalk.
     _, _, stats, _ = cv2.connectedComponentsWithStats(extra.astype(np.uint8), connectivity = 8)
 
     # OpenCV's first stats row is background, not a detached sidewalk piece.
@@ -158,8 +155,7 @@ def choose(proposals, masks):
         if ok:
             valid[key] = (main, proposal["prompt"], proposal["score"])
 
-    # Each edge stores agreement for two different prompt descriptions of the same photo. A high
-    # SAM confidence alone says nothing about their agreement.
+    # Each edge stores agreement for two different prompt descriptions of the same photo. A high SAM confidence alone says nothing about their agreement.
     edges = {}
 
     for a, b in combinations(valid, 2):
@@ -171,16 +167,15 @@ def choose(proposals, masks):
 
     groups = []
 
-    # Prefer three-way agreement. Only search for a pair when none of the three-prompt groups
-    # meets the checks.
+    # Prefer three-way agreement.
+    # Only search for a pair when none of the three-prompt groups meets the checks.
     for n in (3, 2):
-        # A group needs agreement across distinct prompts, not three near-identical
-        # instances from one prompt. Same-prompt pairs have no entry in edges.
+        # A group needs agreement across distinct prompts, not three near-identical instances from one prompt.
+        # Same-prompt pairs have no entry in edges.
 
         for group in combinations(valid, n):
-            # Each frozenset is an unordered pair: (CS3, S2) and (S2, CS3) address the same saved
-            # IoU. Missing pairs default to zero, so two proposals from one prompt cannot
-            # masquerade as independent support.
+            # Each frozenset is an unordered pair: (CS3, S2) and (S2, CS3) address the same saved IoU.
+            # Missing pairs default to zero, so two proposals from one prompt cannot masquerade as independent support.
             overlaps = [edges.get(frozenset(pair), 0) for pair in combinations(group, 2)]
 
             # Weak members may support a strong proposal but cannot win by themselves.
@@ -206,8 +201,8 @@ def choose(proposals, masks):
     if not groups:
         return result, None, "no supported group"
 
-    # Rank by the weakest pairwise overlap in each group. One excellent pair cannot conceal a
-    # poor match with the third prompt.
+    # Rank by the weakest pairwise overlap in each group.
+    # One excellent pair cannot conceal a poor match with the third prompt.
     groups.sort(key = lambda x: (-x[0], x[1]))
 
     # Equal-support groups must describe the same corridor, not just share a member.
@@ -219,37 +214,35 @@ def choose(proposals, masks):
     cleaned = [valid[k][0] for k in keys]
     radius = max(1, round(2 * np.sqrt(cleaned[0].size / (1280 * 720))))
 
-    # logical_and.reduce requires all chosen masks to contain the pixel. Erosion then shrinks that
-    # shared interior by radius iterations, discarding a narrow band where the boundary is less
-    # certain. The output is a Boolean grid before encoding class IDs.
+    # logical_and.reduce requires all chosen masks to contain the pixel.
+    # Erosion then shrinks that shared interior by radius iterations, discarding a narrow band where the boundary is less certain.
+    # The output is a Boolean grid before encoding class IDs.
     positive = ndimage.binary_erosion(
         np.logical_and.reduce(cleaned), iterations = radius, border_value = 1
     )
 
-    # Only the shared interior is sidewalk. Disagreement and boundary pixels stay
-    # unknown (255); calling them background would train against uncertain edges.
+    # Only the shared interior is sidewalk.
+    # Disagreement and boundary pixels stay unknown (255); calling them background would train against uncertain edges.
     negative = ndimage.binary_erosion(
         ~np.logical_or.reduce(cleaned), iterations = radius, border_value = 1
     )
 
     negative &= ~np.logical_or.reduce([masks[k] & ~valid[k][0] for k in keys])
-    # Start with unknown everywhere. Only the shared interior becomes sidewalk and only the
-    # shared exterior becomes known background.
+    # Start with unknown everywhere.
+    # Only the shared interior becomes sidewalk and only the shared exterior becomes known background.
     target = np.full(positive.shape, 255, dtype = np.uint8)
     target[negative] = 0
     target[positive] = 1
     target, _ = campaign.prepare_target(target)
     main, info, ok = islands(target == 1)
 
-    # Recheck AFTER erosion: shrinking can cut a thin connection and create islands
-    # even when the intersection was originally one continuous region (pilot I20).
+    # Recheck AFTER erosion: shrinking can cut a thin connection and create islands even when the intersection was originally one continuous region (pilot I20).
     result.update(selected = list(keys), final_islands = info)
 
     if not ok:
         return result, target, "final corridor split or anchor/coverage failure"
 
-    # Turn leftover detached positives into ignore pixels, not zero: removing a speck is not
-    # evidence that the surface underneath is background.
+    # Turn leftover detached positives into ignore pixels, not zero: removing a speck is not evidence that the surface underneath is background.
     target[(target == 1) & ~main] = 255
 
     # Reject a mask with too little known exterior, even when its foreground is connected.

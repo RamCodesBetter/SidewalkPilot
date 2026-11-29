@@ -16,8 +16,8 @@
     uncertain: "Uncertain",
   };
   const levels = { 1: "Minor fixes", 2: "Moderate fixes", 3: "Major fixes" };
-  // Prefix the package ID before using browser storage. Two review bundles might both contain an
-  // image numbered 01; the package-specific key keeps their saved verdicts separate.
+  // Prefix the package ID before using browser storage.
+  // Two review bundles might both contain an image numbered 01; the package-specific key keeps their saved verdicts separate.
   const storageKey = "sp-three-method:" + data.package_id;
   const state = {
     index: 0,
@@ -33,8 +33,7 @@
     syncing = false,
     ready = false;
 
-  // Rebuild each pixel row from value/count pairs. A run of 255 is uncertainty, not a long run
-  // of sidewalk.
+  // Rebuild each pixel row from value/count pairs. A run of 255 is uncertainty, not a long run of sidewalk.
   function decode(rle, size) {
     if (!Array.isArray(rle) || !rle.length || rle.length % 2) throw Error("Invalid mask RLE.");
     const result = new Uint8Array(size);
@@ -56,8 +55,8 @@
     return result;
   }
 
-  // Validate a saved review before attaching it to this bundle. Frame position alone is not a
-  // stable identity across samples.
+  // Validate a saved review before attaching it to this bundle.
+  // Frame position alone is not a stable identity across samples.
   function checkedReviews(reviews) {
     if (!reviews || typeof reviews !== "object" || Array.isArray(reviews))
       throw Error("Invalid review records.");

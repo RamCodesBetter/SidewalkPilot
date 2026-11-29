@@ -4,8 +4,7 @@
 # This file depends on rpi-rgb-led-matrix, which is licensed under
 # GPL-2.0-or-later.
 #
-# If this file is distributed together with that dependency as part of a
-# combined program, GPL obligations may apply to the combined work.
+# If this file is distributed together with that dependency as part of a combined program, GPL obligations may apply to the combined work.
 from __future__ import annotations
 
 import argparse
@@ -65,8 +64,7 @@ LIDAR_PREVIEW_SIDE_PADDING_PX = 6
 LIDAR_PREVIEW_X = (LIDAR_PREVIEW_SIDE_PADDING_PX, PANEL_WIDTH - 1 - LIDAR_PREVIEW_SIDE_PADDING_PX)
 LIDAR_CENTER_GUIDE_X = (23, 40)
 LIDAR_FORWARD_SCALE_PX_PER_M = 11.0
-# Horizontal rungs across the corridor at the LiDAR avoidance distances -- MIRROR config.py
-# (EMERGENCY 1.05 / GOV_STOP 1.25 / WARN 1.40 / GOV_FULL 1.65); update here if those change.
+# Horizontal rungs across the corridor at the LiDAR avoidance distances -- MIRROR config.py (EMERGENCY 1.05 / GOV_STOP 1.25 / WARN 1.40 / GOV_FULL 1.65); update here if those change.
 LIDAR_RUNG_DISTANCES = [
     (1.05, LIDAR_POINT_RED),  # emergency hard-stop
     (1.25, LIDAR_POINT_ORANGE),  # governor stop
@@ -87,8 +85,8 @@ MIN_VISIBLE_BRIGHTNESS_PERCENT = 5
 
 
 def lidar_lane_for_coordinates(lateral_m: float, forward_m: float) -> str | None:
-    # Classify the point in vehicle-relative space before choosing its display color. The screen
-    # is reporting occupancy, not issuing steering.
+    # Classify the point in vehicle-relative space before choosing its display color.
+    # The screen is reporting occupancy, not issuing steering.
     if forward_m <= 0.0 or abs(lateral_m) > LIDAR_CENTER_HALF_WIDTH_M:
         return None
     return "C"
@@ -143,15 +141,14 @@ def load_turn_signal_glyphs() -> Tuple[Glyph, Glyph]:
 
 
 def effective_brightness_percent(requested_percent: int) -> int:
-    # Brightness is a display property; change it without modifying the glyph or the underlying
-    # telemetry value.
+    # Brightness is a display property; change it without modifying the glyph or the underlying telemetry value.
     clamped = max(0, min(100, int(requested_percent)))
 
     if clamped == 0:
         return 0
 
-    # Low requested values were visually dropping out on the panel. Use a
-    # perceptual remap so 50/30/etc. stay visible while keeping 100 at 100.
+    # Low requested values were visually dropping out on the panel.
+    # Use a perceptual remap so 50/30/etc. stay visible while keeping 100 at 100.
     remapped = int(round(math.sqrt(clamped / 100.0) * 100.0))
     return max(MIN_VISIBLE_BRIGHTNESS_PERCENT, remapped)
 
@@ -603,8 +600,8 @@ class DashboardRenderer:
         )
 
     def _draw_lidar_page(self, payload: Dict[str, object], y_offset_px: int = 0):
-        # Side returns remain visible, but only the blue center guides define the active
-        # throttle/brake corridor. The camera model owns every steering command.
+        # Side returns remain visible, but only the blue center guides define the active throttle/brake corridor.
+        # The camera model owns every steering command.
         preview_left_x, preview_right_x = LIDAR_PREVIEW_X
         center_left_x, center_right_x = LIDAR_CENTER_GUIDE_X
         preview_center_x = (preview_left_x + preview_right_x) / 2.0
@@ -825,8 +822,7 @@ class DashboardRenderer:
             for x in range(PANEL_WIDTH):
                 pixel_text = row_text[x * 4 : (x + 1) * 4]
 
-                # Require the entire string to satisfy the pattern. A substring match would allow
-                # trailing or leading text that does not belong to the expected identifier.
+                # Require the entire string to satisfy the pattern. A substring match would allow trailing or leading text that does not belong to the expected identifier.
                 if not re.fullmatch(r"[0-9a-fA-F]{4}", pixel_text):
                     continue
 
@@ -834,8 +830,8 @@ class DashboardRenderer:
                 r = ((rgb565 >> 11) & 0x1F) << 3
                 g = ((rgb565 >> 5) & 0x3F) << 2
                 b = (rgb565 & 0x1F) << 3
-                # The camera/model/photo pipeline stays OpenCV BGR. The HUB75
-                # preview needs red/blue swapped at draw time to look RGB.
+                # The camera/model/photo pipeline stays OpenCV BGR.
+                # The HUB75 preview needs red/blue swapped at draw time to look RGB.
                 self._set_pixel(x, y + y_offset_px, (b, g, r))
 
     def _draw_gps_odo_sts_page(self, payload: Dict[str, object], y_offset_px: int = 0):
@@ -1192,9 +1188,8 @@ class DashboardRenderer:
                 else:
                     self.transition_direction = 1 if requested_page > self.previous_page else -1
 
-            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
-            # origin is unspecified, so do not interpret a reading as a date or compare it to a
-            # wall-clock timestamp.
+            # This clock is for elapsed intervals: subtract two readings to get seconds.
+            # Its origin is unspecified, so do not interpret a reading as a date or compare it to a wall-clock timestamp.
             self.transition_start = time.monotonic()
 
         self.latest_payload = dict(payload)
@@ -1348,6 +1343,7 @@ def main():
     active_notifications: List[Dict[str, object]] = []
 
     def prune_expired_notifications(now: float) -> None:
+        # Expire notifications in place so existing references see the updated display queue.
         active_notifications[:] = [
             notification
             for notification in active_notifications
@@ -1357,6 +1353,8 @@ def main():
     def update_notification_rows() -> List[List[str]]:
         now = time.monotonic()
         prune_expired_notifications(now)
+
+        # Limit each notification to the eight display cells available in its row.
         return [
             list(notification.get("cells", [""] * 8))[:8] for notification in active_notifications
         ]
@@ -1549,6 +1547,7 @@ def main():
         raw_camera_pixels = payload.get("camera_pixels", camera_pixels)
 
         if isinstance(raw_camera_pixels, list):
+            # Clip incoming rows to panel height and encoded row width before drawing the preview.
             camera_pixels = [
                 str(row)[: PANEL_WIDTH * 4] for row in raw_camera_pixels[:PANEL_HEIGHT]
             ]
@@ -1652,10 +1651,7 @@ def main():
                                 continue
 
                             try:
-                                # Parse JSON text into Python values: objects become dictionaries
-                                # and arrays become lists. A filename string inside the result is
-                                # still just a string; parsing the manifest does not open the
-                                # referenced file.
+                                # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
                                 payload = json.loads(packet.decode("utf-8").strip())
                             except json.JSONDecodeError:
                                 continue
@@ -1670,9 +1666,8 @@ def main():
                 continue
 
             try:
-                # Open a serial-port connection. The device identifies the endpoint and the baud
-                # rate sets the bit rate; a successful open does not prove that incoming bytes are
-                # complete, valid sensor packets.
+                # Open a serial-port connection.
+                # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
                 with serial.Serial(args.serial_port, args.baud_rate, timeout = 1.0) as ser:
                     print(f"Dashboard receiver listening on {args.serial_port} @ {args.baud_rate}")
                     while True:

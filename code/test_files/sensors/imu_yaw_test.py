@@ -47,8 +47,7 @@ def find_port(explicit):
 
 
 def median(seq):
-    # Use the middle reading so a single gyro spike cannot dominate an estimate the way it could
-    # dominate a short mean.
+    # Use the middle reading so a single gyro spike cannot dominate an estimate the way it could dominate a short mean.
     s = sorted(seq)
     return s[len(s) // 2]
 
@@ -84,9 +83,8 @@ def main():
         f"Opening {port} @ {args.baud}   yaw=axis{args.axis}  "
         f"median={args.median} ema={args.ema} deadband={args.deadband}"
     )
-    # Open a serial-port connection. The device identifies the endpoint and the baud rate sets the
-    # bit rate; a successful open does not prove that incoming bytes are complete, valid sensor
-    # packets.
+    # Open a serial-port connection.
+    # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
     ser = serial.Serial(port, args.baud, timeout = 1.0)
     time.sleep(0.3)
     ser.reset_input_buffer()

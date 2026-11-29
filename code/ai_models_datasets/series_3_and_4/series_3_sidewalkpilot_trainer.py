@@ -37,8 +37,8 @@ def clamp_throttle(x):
 
 
 def servo_to_unit(steer):
-    # Training compares values in network units. Use the inverse conversion when presenting a
-    # prediction as a physical steering command.
+    # Training compares values in network units.
+    # Use the inverse conversion when presenting a prediction as a physical steering command.
     return clamp((clamp_servo(steer) - 90.0) / 90.0)
 
 
@@ -56,8 +56,8 @@ def unit_to_throttle(value):
 
 
 def decode_controls(values):
-    # The steering and throttle heads have different scales. Decode each head before comparing
-    # it with a recorded command.
+    # The steering and throttle heads have different scales.
+    # Decode each head before comparing it with a recorded command.
     values = torch.clamp(values, -1.0, 1.0)
     steering = 90.0 + 90.0 * values[:, 0:1]
     throttle = (values[:, 1:2] + 1.0) * 0.5
@@ -409,8 +409,8 @@ def image_to_tensor(img):
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5
     img = np.transpose(img, (2, 0, 1))
-    # Wrap img as a PyTorch tensor. When the NumPy array and tensor share CPU storage, changing
-    # one can change the other; wrapping an array does not transfer it to the GPU.
+    # Wrap img as a PyTorch tensor.
+    # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the GPU.
     return torch.from_numpy(img).float()
 
 
@@ -598,9 +598,9 @@ def apply_patchy_concrete_texture(img):
     noise_large = np.random.normal(
         0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)
     ).astype(np.float32)
-    # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height), whereas
-    # image.shape starts with (height, width). Swapping them changes which geometry the model
-    # sees.
+    # Resample pixels onto a new grid.
+    # OpenCV's explicit size tuple is (width, height), whereas image.shape starts with (height, width).
+    # Swapping them changes which geometry the model sees.
     noise_large = cv2.resize(noise_large, (width, height), interpolation = cv2.INTER_CUBIC)
 
     if noise_large.ndim == 2:
@@ -659,8 +659,8 @@ def apply_bgr_channel_jitter(img):
 
 
 def apply_hsv_jitter(img):
-    # The conversion flag names the source and destination color conventions. It transforms data
-    # values or channel order; simply naming a variable rgb would not convert a BGR image.
+    # The conversion flag names the source and destination color conventions.
+    # It transforms data values or channel order; simply naming a variable rgb would not convert a BGR image.
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.float32)
     h, s, v = cv2.split(hsv)
     h = (h + random.uniform(-8.0, 8.0)) % 180.0
@@ -675,9 +675,9 @@ def apply_clahe_to_bgr(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     clip_limit = random.uniform(1.5, 2.5)
-    # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram peaks
-    # and the grid size controls the tile layout. The constructor returns an operator; apply()
-    # performs the actual equalization.
+    # Construct a contrast equalizer for local image tiles.
+    # The clip limit curbs histogram peaks and the grid size controls the tile layout.
+    # The constructor returns an operator; apply() performs the actual equalization.
     clahe = cv2.createCLAHE(clipLimit = clip_limit, tileGridSize = (8, 8))
     v = clahe.apply(v)
     return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
@@ -763,8 +763,7 @@ def apply_obstacle_occlusion(img):
             ]
         )
         # Allocate a new array of the requested shape with every element set to the fill value.
-        # Subsequent indexed writes replace selected entries; unselected entries retain that
-        # initial meaning.
+        # Subsequent indexed writes replace selected entries; unselected entries retain that initial meaning.
         patch = np.full((occ_h, occ_w, 3), color, dtype = np.uint8)
 
         if random.random() < 0.45:
@@ -1250,9 +1249,8 @@ class SteeringDataset(Dataset):
     def __getitem__(self, idx):
         img_path, steer, throttle = self.samples[idx]
         source = self.sources[idx]
-        # Decode str(img_path) into an array. With default color loading OpenCV gives BGR channel
-        # order, not PIL's RGB; an unreadable path can return None rather than a valid empty
-        # image.
+        # Decode str(img_path) into an array.
+        # With default color loading OpenCV gives BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
         img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
 
         if img is None:
@@ -1263,10 +1261,8 @@ class SteeringDataset(Dataset):
         img = resize_image_uint8(img, self.width, self.height, self.crop_top_ratio)
 
         if self.augment:
-            # Flip ONLY turn frames (skip the 85-95 straight bucket). Mirroring a left turn into
-            # a right (and vice versa) balances L/R. --balance-flip pre-selects exactly which
-            # frames to mirror (forced_flip set + steer already mirrored in self.samples);
-            # otherwise it's random at flip_aug_probability (Ram, 2026-07-12).
+            # Flip ONLY turn frames (skip the 85-95 straight bucket).
+            # Mirroring a left turn into a right (and vice versa) balances L/R. --balance-flip pre-selects exactly which frames to mirror (forced_flip set + steer already mirrored in self.samples); otherwise it's random at flip_aug_probability (Ram, 2026-07-12).
             if self.forced_flip[idx]:
                 img = cv2.flip(img, 1)
             elif (steer < 85.0 or steer >= 95.0) and random.random() < self.flip_aug_probability:
@@ -1293,12 +1289,9 @@ class SidewalkPilotV3(nn.Module):
     def __init__(self):
         super().__init__()
 
-        # Series 3 is Jetson-only, so this backbone is intentionally heavier
-        # than the 1.x/2.x Pi-friendly steering-only CNN.
+        # Series 3 is Jetson-only, so this backbone is intentionally heavier than the 1.x/2.x Pi-friendly steering-only CNN.
+        # Learn RGB features with strided convolutions before reducing them to a steering representation.
         self.backbone = nn.Sequential(
-            # Construct a layer with learned spatial filters. in_channels describes the depth of
-            # each input patch; out_channels counts the feature maps produced. Constructing the
-            # layer registers weights; passing a tensor through it applies them.
             nn.Conv2d(3, 32, 5, stride = 2, padding = 2),
             nn.BatchNorm2d(32),
             nn.ELU(inplace = True),
@@ -1318,10 +1311,9 @@ class SidewalkPilotV3(nn.Module):
             nn.BatchNorm2d(160),
             nn.ELU(inplace = True),
         )
+
+        # Pool each of the 160 feature channels to 6 by 10 before projecting the flattened grid into 512 features.
         self.head = nn.Sequential(
-            # Pool each channel down to the requested output grid. The output size is specified in
-            # cells, not as a fixed kernel width, so the following layer can receive a predictable
-            # spatial shape.
             nn.AdaptiveAvgPool2d((6, 10)),
             nn.Flatten(),
             nn.Linear(160 * 6 * 10, 512),
@@ -1330,14 +1322,12 @@ class SidewalkPilotV3(nn.Module):
             nn.Linear(512, 256),
             nn.ELU(inplace = True),
             nn.Dropout(p = 0.12),
-            # Register a learned weight matrix and optional bias. The last input dimension must
-            # match in_features; each output feature is a weighted sum across that dimension, not
-            # a separate copy of the input.
+            # Register a learned weight matrix and optional bias.
+            # The last input dimension must match in_features; each output feature is a weighted sum across that dimension, not a separate copy of the input.
             nn.Linear(256, 64),
             nn.ELU(inplace = True),
-            # Hybrid steering head: NUM_STEER_CLASSES class logits + NUM_STEER_CLASSES
-            # within-bucket offsets + 1 throttle. Raw outputs (no Tanh) -- softmax/sigmoid
-            # are applied in the loss/decode, not here.
+            # Hybrid steering head: NUM_STEER_CLASSES class logits + NUM_STEER_CLASSES within-bucket offsets + 1 throttle.
+            # Raw outputs (no Tanh) -- softmax/sigmoid are applied in the loss/decode, not here.
             nn.Linear(64, 2 * NUM_STEER_CLASSES + 1),
         )
 
@@ -1361,13 +1351,10 @@ SERVO_BUCKETS = [
 
 
 # --- Series 3.1 hybrid steering head: 9 coarse classes + within-bucket offset ---
-# Continuous regression collapses to the conditional mean (predicts a ~97 deg mid-band
-# mush with dead hard-turn tails). Instead the model CLASSIFIES a coarse steering bucket
-# (this holds the true distribution: lots of straight AND live hard-turn tails, because
-# cross-entropy picks the most likely class instead of averaging), and REGRESSES a 0..1
-# offset for the exact angle inside that bucket (precision, especially in the wide 45-deg
-# edge buckets). 9 bins: fine (10 deg) near center where precision + data are dense,
-# coarser at the edges where exact angle matters less and data is thin.
+# Continuous regression collapses to the conditional mean (predicts a ~97 deg mid-band mush with dead hard-turn tails).
+# Classify the steering bucket so targets for straight driving and sharp turns are not averaged into one angle.
+# Regress a 0..1 offset within that bucket to recover the angle, even in a wide outer bucket.
+# The nine bins give common near-center angles finer resolution than rare hard turns.
 STEER_CLASS_BINS = [
     ("hard_left_0_45", 0.0, 45.0),
     ("left_45_60", 45.0, 60.0),
@@ -1427,8 +1414,8 @@ def decode_hybrid(out):
     """Raw head output [N, 2*K+1] -> (steering_deg [N,1], throttle [N,1])."""
     class_logits, offset_raw, throttle_raw = split_hybrid_output(out)
     cls = torch.argmax(class_logits, dim = 1)
-    # Each steering bin predicts its own fractional offset. Only the winning
-    # bin's offset is in the coordinate system used by lo[cls] and hi[cls].
+    # Each steering bin predicts its own fractional offset.
+    # Only the winning bin's offset is in the coordinate system used by lo[cls] and hi[cls].
     offset = torch.sigmoid(offset_raw).gather(1, cls.view(-1, 1)).squeeze(1)
     _, lo, hi = _steer_bins_on(out.device, out.dtype)
     steering = lo[cls] + offset * (hi[cls] - lo[cls])
@@ -1493,8 +1480,8 @@ def make_weighted_sampler(
         source_counts[base_dataset.sources[index]] += 1
 
     nonzero_counts = [count for count in bucket_counts if count > 0]
-    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
-    # outlier can shift the mean much more than it shifts this estimate.
+    # The median is the middle ordered sample (or the mean of the two middle values).
+    # An extreme outlier can shift the mean much more than it shifts this estimate.
     target_count = float(np.median(nonzero_counts)) if nonzero_counts else 1.0
 
     weights = []
@@ -1503,9 +1490,7 @@ def make_weighted_sampler(
         steer = base_dataset.targets[index]
         bucket_index = servo_bucket_index(steer)
         bucket_count = max(1, bucket_counts[bucket_index])
-        # balance_power softens the inverse-frequency rebalancing: 1.0 = full (can make
-        # the model turn-happy by starving the dominant "straight" class), 0.5 = sqrt,
-        # 0.0 = no rebalance (natural distribution).
+        # balance_power softens the inverse-frequency rebalancing: 1.0 = full (can make the model turn-happy by starving the dominant "straight" class), 0.5 = sqrt, 0.0 = no rebalance (natural distribution).
         bucket_weight = (target_count / float(bucket_count)) ** balance_power
         sample_source_weight = source_weight(
             base_dataset.sources[index],
@@ -1513,8 +1498,7 @@ def make_weighted_sampler(
             carla_weight,
             correction_weight,
         )
-        # No per-sample magnitude weighting here: the hybrid head uses class-weighted
-        # focal CE for imbalance, so the sampler stays near the true prior (run with
+        # No per-sample magnitude weighting here: the hybrid head uses class-weighted focal CE for imbalance, so the sampler stays near the true prior (run with
         # --sampler-balance-power 0.0 to keep ~71% straight in the predicted distribution).
         weights.append(bucket_weight * sample_source_weight)
 
@@ -1536,8 +1520,8 @@ def make_weighted_sampler(
         num_samples = len(weights)
 
     print(f"[sampler] samples_per_epoch={num_samples} base_train_samples={len(weights)}")
-    # Give dataset indices different selection probabilities. These weights affect which examples
-    # enter a batch, not the labels stored in those examples or the class weights inside the loss.
+    # Give dataset indices different selection probabilities.
+    # These weights affect which examples enter a batch, not the labels stored in those examples or the class weights inside the loss.
     return WeightedRandomSampler(weights, num_samples = num_samples, replacement = True)
 
 
@@ -1555,9 +1539,8 @@ def build_loader(dataset, batch_size, num_workers, shuffle = False, sampler = No
         kwargs["persistent_workers"] = True
         kwargs["prefetch_factor"] = 2
 
-    # Wrap a dataset in a batch iterator. The dataset defines one example; batching and sampling
-    # determine which examples are returned together. A loader does not decide which photos are
-    # legally in the test partition.
+    # Wrap a dataset in a batch iterator.
+    # The dataset defines one example; batching and sampling determine which examples are returned together. A loader does not decide which photos are legally in the test partition.
     return DataLoader(dataset, **kwargs)
 
 
@@ -1577,8 +1560,7 @@ def hybrid_loss(
     true_cls, true_off = steer_target_class_offset(steer_deg)
     class_logits, offset_raw, throttle_raw = split_hybrid_output(out)
 
-    # Focal cross-entropy: class_weights lift the rare hard-turn tails; focal_gamma
-    # keeps the loss focused on hard/misclassified frames.
+    # Focal cross-entropy: class_weights lift the rare hard-turn tails; focal_gamma keeps the loss focused on hard/misclassified frames.
     ce = F.cross_entropy(class_logits, true_cls, weight = class_weights, reduction = "none")
     pt = torch.exp(-ce)
     class_loss = (((1.0 - pt) ** float(focal_gamma)) * ce).mean()
@@ -1606,8 +1588,8 @@ def evaluate(
     throttle_loss_weight = 0.0,
     focal_gamma = 1.5,
 ):
-    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
-    # returns the same module; it neither computes a prediction nor disables gradient tracking.
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior.
+    # It returns the same module; it neither computes a prediction nor disables gradient tracking.
     model.eval()
     val_total = 0.0
     steering_mae_total = 0.0
@@ -1621,8 +1603,7 @@ def evaluate(
     target_throttle_values = []
 
     # Inside this block PyTorch does not build the gradient graph for normal tensor operations.
-    # The forward calculation still runs; disabling gradients and changing dropout or
-    # normalization behavior are separate choices.
+    # The forward calculation still runs; disabling gradients and changing dropout or normalization behavior are separate choices.
     with torch.no_grad():
         for imgs, targets in loader:
             imgs = imgs.to(DEVICE, non_blocking = True)
@@ -1720,9 +1701,9 @@ def export_onnx(checkpoint_path, output_path, width = 320, height = 180, opset =
     output_path.parent.mkdir(parents = True, exist_ok = True)
 
     model = SidewalkPilotV3().to(DEVICE)
-    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from
-    # load_state_dict_for_model(checkpoint_path, DEVICE) into the layers of the model already
-    # constructed here. This restores learned numbers, not the Python implementation of forward().
+    # A state_dict maps parameter and buffer names to tensors.
+    # Copy the saved values from load_state_dict_for_model(checkpoint_path, DEVICE) into the layers of the model already constructed here.
+    # This restores learned numbers, not the Python implementation of forward().
     model.load_state_dict(load_state_dict_for_model(checkpoint_path, DEVICE), strict = True)
     model.eval()
     dummy = torch.zeros(1, 3, int(height), int(width), dtype = torch.float32, device = DEVICE)
@@ -1834,12 +1815,9 @@ def train(roots, args):
         stage_name = "dataset.base",
     )
 
-    # Time/sequence-aware split (NOT random): consecutive frames at ~8-10 fps are
-    # near-duplicates, so random_split leaks nearly-identical frames into BOTH train
-    # and val -> a fake-low val loss that lies about generalization. Instead sort by
-    # image path (which embeds <run>__..._YYYYMMDD_HHMMSS_micro), chop into contiguous
-    # windows, and hold out WHOLE windows for val, strided across the timeline. Only
-    # the ~2 boundary frames per window can leak, vs ~100% with random_split.
+    # Time/sequence-aware split (NOT random): consecutive frames at ~8-10 fps are near-duplicates, so random_split leaks nearly-identical frames into BOTH train and val -> a fake-low val loss that lies about generalization.
+    # Instead sort by image path (which embeds <run>__..._YYYYMMDD_HHMMSS_micro), chop into contiguous windows, and hold out WHOLE windows for val, strided across the timeline.
+    # Only the ~2 boundary frames per window can leak, vs ~100% with random_split.
     n = len(base_dataset)
     val_frac = float(args.val_split)
     order = sorted(range(n), key = lambda i: str(base_dataset.samples[i][0]))
@@ -1912,15 +1890,14 @@ def train(roots, args):
     )
 
     model = SidewalkPilotV3().to(DEVICE)
-    # Construct an optimizer around the supplied parameters. AdamW tracks gradient statistics for
-    # adaptive updates and applies weight decay separately from the loss gradient. Creating it
-    # does not take a training step.
+    # Construct an optimizer around the supplied parameters.
+    # AdamW tracks gradient statistics for adaptive updates and applies weight decay separately from the loss gradient.
+    # Creating it does not take a training step.
     optimizer = optim.AdamW(model.parameters(), lr = args.lr, weight_decay = args.weight_decay)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max = max(1, args.epochs))
 
-    # Class-weighted focal CE handles steering imbalance for the hybrid head (so the
-    # sampler can stay near-natural and keep the true ~71%-straight prior). Weights are
-    # built from TRAIN class counts: rarer classes get a larger CE weight.
+    # Class-weighted focal CE handles steering imbalance for the hybrid head (so the sampler can stay near-natural and keep the true ~71%-straight prior).
+    # Weights are built from TRAIN class counts: rarer classes get a larger CE weight.
     train_class_counts = [0] * NUM_STEER_CLASSES
 
     for i in train_indices:
@@ -1928,6 +1905,8 @@ def train(roots, args):
 
     _nonzero = [c for c in train_class_counts if c > 0]
     _mean_count = float(np.mean(_nonzero)) if _nonzero else 1.0
+
+    # Underrepresented steering classes get larger loss weights; power controls how strongly counts matter.
     class_weight_list = [
         (_mean_count / max(1, c)) ** float(args.class_weight_power) for c in train_class_counts
     ]
@@ -1987,11 +1966,12 @@ def train(roots, args):
     print(f"Final checkpoint: {final_path}")
     print(f"Best checkpoint: {best_path}")
 
-    # Training-metrics tracking via Weights & Biases (no-op unless `pip install wandb` +
-    # `wandb login`; fails safe). Replaces the old Grafana Cloud stream.
+    # Training-metrics tracking via Weights & Biases (no-op unless `pip install wandb` + `wandb login`; fails safe).
+    # Replaces the old Grafana Cloud stream.
     try:
         from wandb_logger import WandbLogger
 
+        # Record the optimizer and sampling settings alongside W&B metrics so two runs can be compared.
         _wb_config = {
             k: getattr(args, k)
             for k in (
@@ -2045,9 +2025,8 @@ def train(roots, args):
             )
 
             optimizer.zero_grad(set_to_none = True)
-            # Differentiate this scalar loss with respect to the trainable tensors used to compute
-            # it. PyTorch accumulates the results in each parameter's .grad; this call does not
-            # itself change a weight.
+            # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
+            # PyTorch accumulates the results in each parameter's .grad; this call does not itself change a weight.
             loss.backward()
             grad_norm = float(
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
@@ -2059,9 +2038,8 @@ def train(roots, args):
             train_total += val
             loss_ema = val if loss_ema is None else 0.95 * loss_ema + 0.05 * val
 
-            # live push to Grafana every ~5s so the dashboard moves during an epoch (not
-            # just once at the end). Val metrics only exist per-epoch; these are the live
-            # training signals.
+            # live push to Grafana every ~5s so the dashboard moves during an epoch (not just once at the end).
+            # Val metrics only exist per-epoch; these are the live training signals.
             if streamer is not None and streamer.enabled and time.time() - last_stream_push >= 5.0:
                 last_stream_push = time.time()
                 streamer.push(
@@ -2188,9 +2166,8 @@ def train(roots, args):
         if metrics["steering_mae"] < best_mae:
             best_mae = metrics["steering_mae"]
             best_epoch = epoch
-            # PyTorch collects named parameters and persistent buffers (such as normalization
-            # statistics) into a mapping. That describes the model's numeric state, not its
-            # optimizer history or input photos.
+            # PyTorch collects named parameters and persistent buffers (such as normalization statistics) into a mapping.
+            # That describes the model's numeric state, not its optimizer history or input photos.
             torch.save(model.state_dict(), best_path)
             print(f"Saved best (SteerMAE {best_mae:.3f} deg):", best_path)
 
