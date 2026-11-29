@@ -32,7 +32,7 @@ except ImportError:  # pragma: no cover - Pi always has both
 
 
 class InterruptionClipRecorder:
-    def __init__(self, clip_seconds=2.0, out_dir="~/interruption_clips", enabled=True):
+    def __init__(self, clip_seconds = 2.0, out_dir = "~/interruption_clips", enabled = True):
         self.clip_seconds = float(clip_seconds)
         self.out_dir = os.path.expanduser(out_dir)
         self.enabled = bool(enabled) and cv2 is not None and np is not None
@@ -42,13 +42,15 @@ class InterruptionClipRecorder:
         self._last_jpeg = None  # identity guard against duplicate appends
         self._q = queue.Queue()  # main -> writer: (frames, fps)
         self._writer = None
+
         if self.enabled:
             try:
-                os.makedirs(self.out_dir, exist_ok=True)
+                os.makedirs(self.out_dir, exist_ok = True)
             except OSError:
                 self.enabled = False
+
         if self.enabled:
-            self._writer = threading.Thread(target=self._writer_loop, daemon=True)
+            self._writer = threading.Thread(target = self._writer_loop, daemon = True)
             self._writer.start()
 
     def update(self, is_autonomous, jpeg_bytes):
@@ -56,19 +58,25 @@ class InterruptionClipRecorder:
         the autonomous->manual edge, queues the last clip_seconds for a background write --
         but only if the autonomous segment lasted at least clip_seconds. A takeover after a
         sub-window blip has no full window to save (mirrors the <6s AUT/IPKM rule, at 2s)."""
+
         if not self.enabled:
             return
+
         now = time.monotonic()
+
         if is_autonomous and not self._prev_auto:  # rising edge -> segment starts
             self._auto_start = now
+
         # Append only fresh autonomous frames (identity guard: infer() may not have run
         # this loop, leaving last_jpeg unchanged -- don't record the same frame twice).
         if is_autonomous and jpeg_bytes is not None and jpeg_bytes is not self._last_jpeg:
             self._buf.append((now, jpeg_bytes))
             self._last_jpeg = jpeg_bytes
             cutoff = now - (self.clip_seconds + 0.5)  # keep a little slack past the window
+
             while self._buf and self._buf[0][0] < cutoff:
                 self._buf.popleft()
+
         if self._prev_auto and not is_autonomous:  # falling edge -> takeover
             seg = now - (self._auto_start if self._auto_start is not None else now)
             if seg >= self.clip_seconds:
@@ -77,13 +85,17 @@ class InterruptionClipRecorder:
                 print(
                     f"[clip] takeover after {seg:.1f}s autonomous "
                     f"(< {self.clip_seconds:.0f}s window) -- skipped",
-                    flush=True,
+                    flush = True,
                 )
+
         self._prev_auto = is_autonomous
 
     def _snapshot(self, edge_ts):
+        # Capture the interruption context before handing it to the writer. The live frame
+        # buffer will keep changing while the clip is written.
         start = edge_ts - self.clip_seconds
         sl = [(ts, jpg) for (ts, jpg) in self._buf if ts >= start]
+
         if len(sl) >= 2:
             span = sl[-1][0] - sl[0][0]
             # N captured frames span N-1 intervals. Use capture times so a slow
@@ -92,53 +104,67 @@ class InterruptionClipRecorder:
             self._q.put(([jpg for _, jpg in sl], fps))
 
     def _writer_loop(self):
+        # Move file I/O off the live capture path so saving one clip does not consume the next
+        # frame's capture time.
         while True:
             item = self._q.get()
+
             if item is None:  # sentinel -> drain + exit
                 return
+
             frames, fps = item
+
             try:
                 self._write_clip(frames, fps)
             except Exception as exc:  # a bad encode must never kill the thread
-                print(f"[clip] write failed (skipped): {exc}", flush=True)
+                print(f"[clip] write failed (skipped): {exc}", flush = True)
 
     def _write_clip(self, frames, fps):
-        first = cv2.imdecode(np.frombuffer(frames[0], dtype=np.uint8), cv2.IMREAD_COLOR)
+        first = cv2.imdecode(np.frombuffer(frames[0], dtype = np.uint8), cv2.IMREAD_COLOR)
+
         if first is None:
             return
+
         h, w = first.shape[:2]
         path = os.path.join(self.out_dir, f"clip_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
         vw = cv2.VideoWriter(
             path, cv2.VideoWriter_fourcc(*"mp4v"), float(max(1.0, min(60.0, fps))), (w, h)
         )
+
         if not vw.isOpened():
             print(
                 f"[clip] VideoWriter could not open {path} (mp4v codec missing?) -- skipped",
-                flush=True,
+                flush = True,
             )
             return
+
         for jpg in frames:
-            img = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
+            img = cv2.imdecode(np.frombuffer(jpg, dtype = np.uint8), cv2.IMREAD_COLOR)
             if img is not None:
                 vw.write(img)
+
         vw.release()
-        print(f"[clip] saved {path} ({len(frames)} frames @ {fps:.1f} fps)", flush=True)
+        print(f"[clip] saved {path} ({len(frames)} frames @ {fps:.1f} fps)", flush = True)
 
     def ship_to_jon(self, host):
         """On quit: drain the writer, then rsync every clip to Jon:/nvme/interruption_clips/
         and delete the local copies + folder AFTER a successful transfer (fail-safe: an
         unreachable Jon leaves the clips on the Pi). Shipping existing clips is independent
         of whether this process recorded or entered autonomy. Never raises."""
+
         if self.enabled:
             try:  # let the writer finish any pending clip
                 self._q.put(None)
                 if self._writer is not None:
-                    self._writer.join(timeout=10.0)
+                    self._writer.join(timeout = 10.0)
             except Exception:
                 pass
+
         host = (host or "").strip()
+
         if not host:
             return
+
         try:
             clips = sorted(
                 os.path.join(self.out_dir, f)
@@ -147,8 +173,10 @@ class InterruptionClipRecorder:
             )
         except OSError:
             return
+
         if not clips:
             return
+
         try:
             # --remove-source-files deletes each clip only AFTER it transfers, so an
             # unreachable Jon leaves everything on the Pi (fail-safe).
@@ -162,19 +190,21 @@ class InterruptionClipRecorder:
                     *clips,
                     f"ram@{host}:/nvme/interruption_clips/",
                 ],
-                timeout=60,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
+                timeout = 60,
+                check = True,
+                stdout = subprocess.DEVNULL,
+                stderr = subprocess.PIPE,
             )
+
             try:  # drop the now-empty local folder
                 os.rmdir(self.out_dir)
             except OSError:
                 pass
+
             print(
                 f"Shipped {len(clips)} interruption clip(s) to Jon:/nvme/interruption_clips/ "
                 f"and cleared them locally.",
-                flush=True,
+                flush = True,
             )
         except Exception as exc:
-            print(f"Clip ship to Jon skipped (kept locally): {exc}", flush=True)
+            print(f"Clip ship to Jon skipped (kept locally): {exc}", flush = True)

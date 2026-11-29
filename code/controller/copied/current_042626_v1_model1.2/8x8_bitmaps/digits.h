@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// Each digit occupies eight row bytes. A bit selects one LED column; changing a byte changes
+// one row, not the whole symbol.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00011000, 0b00011000, 0b00111000, 0b00011000,
                               0b00011000, 0b00011000, 0b01111110},
                              {0b00000000, 0b00111100, 0b01100110, 0b00000110, 0b00001100,

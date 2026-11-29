@@ -160,20 +160,23 @@ class AsyncDashboardSender:
         self.pending_page_transition = None
         self.page_transition_sequence = 0
         self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = threading.Thread(target = self._run, daemon = True)
         self.thread.start()
 
     def send(self, *args, **kwargs):
         with self.lock:
             if not self.running:
                 return False
+
             transition = str(kwargs.get("dashboard_page_transition", ""))
+
             if transition:
                 self.page_transition_sequence += 1
                 self.pending_page_transition = (
                     self.page_transition_sequence,
                     transition,
                 )
+
             self.latest_args = args
             self.latest_kwargs = dict(kwargs)
             self.latest_sequence += 1
@@ -181,7 +184,7 @@ class AsyncDashboardSender:
 
     def queue_notification(self, cells: list[str], duration_sec: float = 2.0):
         with self.sender_lock:
-            self.sender.queue_notification(cells, duration_sec=duration_sec)
+            self.sender.queue_notification(cells, duration_sec = duration_sec)
 
     def get_last_payload_json(self) -> str:
         with self.lock:
@@ -190,14 +193,17 @@ class AsyncDashboardSender:
     def send_shutdown(self):
         with self.sender_lock:
             self.sender.send_shutdown()
+
         self.running = False
-        self.thread.join(timeout=1.0)
+        self.thread.join(timeout = 1.0)
+
         with self.sender_lock:
             self.sender.send_shutdown()
 
     def close(self):
         self.running = False
-        self.thread.join(timeout=1.0)
+        self.thread.join(timeout = 1.0)
+
         with self.sender_lock:
             self.sender.close()
 
@@ -209,8 +215,10 @@ class AsyncDashboardSender:
                 sequence = self.latest_sequence
                 already_sent = sequence <= self.sent_sequence
                 pending_page_transition = self.pending_page_transition
+
                 if pending_page_transition is not None:
                     kwargs["dashboard_page_transition"] = pending_page_transition[1]
+
             if args is None or already_sent:
                 sent = False
             else:
@@ -219,17 +227,20 @@ class AsyncDashboardSender:
                         sent = self.sender.send(*args, **kwargs)
                         payload_json = self.sender.last_payload_json
                 except Exception as exc:
-                    print(f"Dashboard sender worker error ignored: {exc}", flush=True)
+                    print(f"Dashboard sender worker error ignored: {exc}", flush = True)
                     sent = False
                     payload_json = ""
+
             with self.lock:
                 if args is not None:
                     self.last_send_ok = bool(sent)
                     if sent:
                         self.sent_sequence = max(self.sent_sequence, sequence)
                         self.last_payload_json = payload_json
+
                         if self.pending_page_transition == pending_page_transition:
                             self.pending_page_transition = None
+
             time.sleep(max(0.01, HUB75_DASHBOARD_SEND_INTERVAL_SEC * 0.25))
 
 
@@ -240,8 +251,10 @@ def print_controls():
     )
     print(f"  Right trigger (axis {THROTTLE_AXIS}): throttle")
     print(f"  Left trigger (axis {BRAKE_AXIS}): brake")
+
     if SHARED_TRIGGER_AXIS:
         print("  Trigger mode: shared axis")
+
     print(f"  Button {AUTONOMY_TOGGLE_BUTTON} (A): toggle autonomous driving")
     print(f"  Button {PHOTO_BUTTON} (B): take photo")
     print(
@@ -275,19 +288,27 @@ def print_controls():
 
 def normalize_trigger_axis(raw_value):
     raw = float(raw_value)
+
     if not math.isfinite(raw):
         return 0.0
+
     if raw < -0.95:
         return 0.0
+
     if raw <= 1.0:
         return max(0.0, min(1.0, (raw + 1.0) / 2.0))
+
     return max(0.0, min(1.0, raw))
 
 
 def split_shared_trigger_axis(raw_value):
+    # Some controllers report brake and accelerator on opposite halves of one axis rather than
+    # two independent inputs.
     raw = float(raw_value)
+
     if not math.isfinite(raw):
         return 0.0, 0.0
+
     throttle = (
         reference_throttle_to_absolute(max(0.0, raw)) if raw > MANUAL_THROTTLE_DEADZONE else 0.0
     )
@@ -298,45 +319,61 @@ def split_shared_trigger_axis(raw_value):
 def manual_throttle_pwm(raw_value) -> float:
     """Map the useful trigger range to physical PWM while keeping zero truly off."""
     reference = normalize_trigger_axis(raw_value)
+
     if reference <= MANUAL_THROTTLE_DEADZONE:
         return 0.0
+
     return reference_throttle_to_absolute(reference)
 
 
 def clamp_servo_degrees(value: float) -> float:
     numeric = float(value)
+
     if not math.isfinite(numeric):
         return float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+
     return max(0.0, min(float(STEERING_SERVO_ACTUATION_RANGE_DEG), numeric))
 
 
 def steering_degrees_to_normalized(servo_degrees: float) -> float:
     center_degrees = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+
     if center_degrees <= 0.0:
         return 0.0
+
     numeric = float(servo_degrees)
+
     if not math.isfinite(numeric):
         return 0.0
+
     return max(-1.0, min(1.0, (numeric - center_degrees) / center_degrees))
 
 
 def apply_steering_deadzone(raw_value: float) -> float:
+    # Suppress small commands around neutral without treating every small joystick fluctuation
+    # as an intentional turn.
     numeric = float(raw_value)
+
     if not math.isfinite(numeric):
         return 0.0
+
     clamped = max(-1.0, min(1.0, numeric))
     deadzone = max(0.0, min(0.95, float(STEERING_DEADZONE)))
     magnitude = abs(clamped)
+
     if magnitude <= deadzone:
         return 0.0
+
     scaled = (magnitude - deadzone) / (1.0 - deadzone)
     return scaled if clamped > 0.0 else -scaled
 
 
 def joystick_steer_to_servo_degrees(normalized_value: float) -> float:
     numeric = float(normalized_value)
+
     if not math.isfinite(numeric):
         numeric = 0.0
+
     clamped = max(-1.0, min(1.0, numeric))
     return ((clamped + 1.0) / 2.0) * float(STEERING_SERVO_ACTUATION_RANGE_DEG)
 
@@ -348,6 +385,8 @@ def center_steering(state):
 
 def reset_model_steering_state(state) -> None:
     """Start model smoothing from the steering target physically active right now."""
+    # Clear steering history across mode transitions so stale autonomous commands do not become
+    # the starting point for a new session.
     current = clamp_servo_degrees(
         state.get("steering_servo_deg", float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0)
     )
@@ -364,8 +403,10 @@ def model_is_series_3(model_choice) -> bool:
 def get_dashboard_drive_mode(state) -> str:
     if state["autonomous_mode"]:
         return "ATO"
+
     if state["cc_active"]:
         return "CC"
+
     return "MAN"
 
 
@@ -381,6 +422,7 @@ def get_speed_scaled_lidar_thresholds(speed_mph: float) -> tuple[float, float, f
 def format_lidar_dashboard_points(lidar_scan, max_points: int = 180) -> list[list[float]]:
     if not lidar_scan:
         return []
+
     valid_points = [
         point
         for point in lidar_scan
@@ -388,8 +430,10 @@ def format_lidar_dashboard_points(lidar_scan, max_points: int = 180) -> list[lis
         and getattr(point, "distance_mm", 0) > 0
         and getattr(point, "confidence", 0) > 0
     ]
+
     if not valid_points:
         return []
+
     stride = max(1, len(valid_points) // max_points)
     return [
         [
@@ -402,18 +446,24 @@ def format_lidar_dashboard_points(lidar_scan, max_points: int = 180) -> list[lis
 
 def cycle_steering_model(webcam_vision, current_choice: str, direction: int) -> str:
     choices = tuple(STEERING_MODEL_CHOICES.keys())
+
     if not choices:
         return current_choice
+
     try:
         current_index = choices.index(str(current_choice))
     except ValueError:
         current_index = 0
+
     next_choice = choices[(current_index + direction) % len(choices)]
+
     if webcam_vision is None:
         print(f"Steering model selection -> {next_choice} (will apply when vision is available).")
         return next_choice
+
     if webcam_vision.set_model_choice(next_choice):
         return next_choice
+
     return current_choice
 
 
@@ -494,12 +544,14 @@ def adjust_steering_center_trim(state, hardware, direction: int) -> None:
     next_offset = next_delta / center_degrees if center_degrees else 0.0
     sync_steering_trim_state(state, next_offset)
     servo = getattr(hardware, "steering_servo", None)
+
     if hasattr(servo, "set_center_offset"):
         try:
             servo.set_center_offset(next_offset)
         except Exception as exc:
             print(f"Steering trim update failed: {exc}")
             return
+
     print(
         "Steering trim -> "
         f"delta {state['steering_trim_delta_deg']:+.1f} deg, "
@@ -524,6 +576,7 @@ def cycle_tuning_row(state, hat_y: int) -> None:
 def adjust_tuning_value(state, hardware, direction: int) -> None:
     row = int(state.get("tune_selected_row", 0))
     step = int(direction)
+
     if row == 0:  # DELT — center trim +/-1 deg, applied to the servo immediately.
         adjust_steering_center_trim(state, hardware, step)
     elif row == 1:  # KP +/-0.01
@@ -557,6 +610,7 @@ def dashboard_axis_turn_ready(
     last_repeat_attr: str,
 ) -> int:
     direction = dashboard_axis_direction(axis_value)
+
     if direction == 0:
         setattr(metrics, direction_attr, 0)
         setattr(metrics, hold_since_attr, 0.0)
@@ -565,6 +619,7 @@ def dashboard_axis_turn_ready(
         return 0
 
     now = time.monotonic()
+
     if direction != getattr(metrics, direction_attr):
         setattr(metrics, direction_attr, direction)
         setattr(metrics, hold_since_attr, now)
@@ -577,6 +632,7 @@ def dashboard_axis_turn_ready(
     if not getattr(metrics, latched_attr):
         if held_sec < DASHBOARD_PAGE_HOLD_SEC:
             return 0
+
         setattr(metrics, latched_attr, True)
         setattr(metrics, last_repeat_attr, now)
         return direction
@@ -585,9 +641,11 @@ def dashboard_axis_turn_ready(
         return 0
 
     last_repeat_time = float(getattr(metrics, last_repeat_attr))
+
     if now - last_repeat_time >= DASHBOARD_SCROLL_REPEAT_INTERVAL_SEC:
         setattr(metrics, last_repeat_attr, now)
         return direction
+
     return 0
 
 
@@ -601,6 +659,7 @@ def dpad_x_repeat_direction(
     state, metrics, repeat_start_sec: float, repeat_interval_sec: float
 ) -> int:
     direction = int(state.get("dpad_x_value", 0))
+
     if direction == 0:
         metrics.dpad_x_direction = 0
         metrics.dpad_x_hold_since = 0.0
@@ -608,6 +667,7 @@ def dpad_x_repeat_direction(
         return 0
 
     now = time.monotonic()
+
     if direction != metrics.dpad_x_direction:
         metrics.dpad_x_direction = direction
         metrics.dpad_x_hold_since = now
@@ -616,6 +676,7 @@ def dpad_x_repeat_direction(
 
     if now - metrics.dpad_x_hold_since < repeat_start_sec:
         return 0
+
     if now - metrics.dpad_x_last_repeat_time < repeat_interval_sec:
         return 0
 
@@ -627,6 +688,7 @@ def dpad_y_repeat_direction(
     state, metrics, repeat_start_sec: float, repeat_interval_sec: float
 ) -> int:
     direction = int(state.get("dpad_y_value", 0))
+
     if direction == 0:
         metrics.dpad_y_direction = 0
         metrics.dpad_y_hold_since = 0.0
@@ -634,6 +696,7 @@ def dpad_y_repeat_direction(
         return 0
 
     now = time.monotonic()
+
     if direction != metrics.dpad_y_direction:
         metrics.dpad_y_direction = direction
         metrics.dpad_y_hold_since = now
@@ -642,6 +705,7 @@ def dpad_y_repeat_direction(
 
     if now - metrics.dpad_y_hold_since < repeat_start_sec:
         return 0
+
     if now - metrics.dpad_y_last_repeat_time < repeat_interval_sec:
         return 0
 
@@ -660,6 +724,7 @@ def handle_dpad_y_action(
     repeated: bool = False,
 ) -> str:
     current_page = int(state.get("dashboard_page", 1))
+
     if current_page == 5:
         if navigation.active:
             return active_model_choice
@@ -671,13 +736,14 @@ def handle_dpad_y_action(
             active_model_choice,
             1 if direction == 1 else -1,
         )
+
         if active_model_choice != previous_choice:
             if state["autonomous_mode"]:
                 cancel_autonomous_mode(
                     state,
                     metrics,
                     "Autonomous driving cancelled by model change.",
-                    cause="model",
+                    cause = "model",
                 )
             reset_model_steering_state(state)
     elif direction == 1 and state["cc_active"]:
@@ -692,6 +758,7 @@ def handle_dpad_y_action(
         adjust_dashboard_brightness(state, dashboard_sender, DASHBOARD_BRIGHTNESS_STEP_PERCENT)
     elif direction == -1:
         adjust_dashboard_brightness(state, dashboard_sender, -DASHBOARD_BRIGHTNESS_STEP_PERCENT)
+
     return active_model_choice
 
 
@@ -705,34 +772,37 @@ def cancel_navigation_route(
 ) -> None:
     if not navigation.active:
         return
+
     navigation.active = False
     navigation.reset_entry()
     cancel_autonomous_mode(
         state,
         metrics,
         reason,
-        preserve_manual_brake=preserve_manual_brake,
-        preserve_manual_throttle=preserve_manual_throttle,
+        preserve_manual_brake = preserve_manual_brake,
+        preserve_manual_throttle = preserve_manual_throttle,
     )
 
 
-def shift_gear(state, metrics, direction: int, navigation=None, dashboard_sender=None) -> None:
+def shift_gear(state, metrics, direction: int, navigation = None, dashboard_sender = None) -> None:
     """Apply one PRND step as a manual takeover without releasing a held brake."""
+
     if navigation is not None and navigation.active:
         cancel_navigation_route(
             state,
             metrics,
             navigation,
             "Navigation cancelled by gear shift.",
-            preserve_manual_brake=True,
+            preserve_manual_brake = True,
         )
     elif state["autonomous_mode"]:
         cancel_autonomous_mode(
             state,
             metrics,
             "Autonomous driving cancelled by gear shift.",
-            preserve_manual_brake=True,
+            preserve_manual_brake = True,
         )
+
     current_index = GEARS.index(state["gear_mode"])
     next_index = max(0, min(len(GEARS) - 1, current_index + int(direction)))
     state["gear_mode"] = GEARS[next_index]
@@ -744,11 +814,15 @@ def shift_gear(state, metrics, direction: int, navigation=None, dashboard_sender
 def navigation_manual_input_should_cancel(navigation, latest_nav, last_operator: str = "") -> bool:
     if not navigation.active:
         return False
+
     operator = ""
+
     if isinstance(latest_nav, dict) and latest_nav.get("active"):
         operator = str(latest_nav.get("operator", "")).upper()
+
     if not operator:
         operator = str(last_operator or "").upper()
+
     return operator == "AUTO"
 
 
@@ -761,6 +835,7 @@ def update_dashboard_page_selection(state, metrics) -> None:
         "dashboard_page_axis_latched",
         "dashboard_page_axis_last_repeat_time",
     )
+
     if vertical_direction:
         current_page = max(1, min(DASHBOARD_PAGE_COUNT, int(state.get("dashboard_page", 1))))
         vertical_page, horizontal_page = dashboard_page_to_coords(current_page)
@@ -780,6 +855,7 @@ def update_dashboard_page_selection(state, metrics) -> None:
         "dashboard_page_horizontal_axis_latched",
         "dashboard_page_horizontal_axis_last_repeat_time",
     )
+
     if horizontal_direction:
         current_page = max(1, min(DASHBOARD_PAGE_COUNT, int(state.get("dashboard_page", 1))))
         vertical_page, horizontal_page = dashboard_page_to_coords(current_page)
@@ -788,9 +864,11 @@ def update_dashboard_page_selection(state, metrics) -> None:
             for coord_vertical, coord_horizontal in DASHBOARD_COORD_PAGES
             if coord_vertical == vertical_page
         )
+
         if len(horizontal_pages) <= 1:
             set_dashboard_page(state, current_page)
             return
+
         current_index = horizontal_pages.index(horizontal_page)
         next_index = max(0, min(len(horizontal_pages) - 1, current_index + horizontal_direction))
         next_horizontal_page = horizontal_pages[next_index]
@@ -800,6 +878,8 @@ def update_dashboard_page_selection(state, metrics) -> None:
 
 
 def apply_hard_stop_state(state, reason: str):
+    # Updating the desired stop state and writing the stop to hardware are separate steps; a
+    # changed Python value alone does not stop the motor.
     state["target_heading_deg"] = 0.0
     center_steering(state)
     state["throttle"] = 0.0
@@ -817,32 +897,40 @@ def write_hardware_hard_stop(hardware) -> None:
         hardware.motor_right_bwd,
     )
     errors = []
+
     for value in (0.0, 1.0):
         for output in outputs:
             try:
                 output.value = value
             except Exception as exc:
                 errors.append(exc)
+
     if errors:
         print(
             f"Immediate motor hard-brake write had {len(errors)} failed output(s): {errors[-1]}",
-            flush=True,
+            flush = True,
         )
 
 
 def _disengagement_cause(reason: str) -> str:
     """Map a cancel reason string to a short cause word for the intervention log."""
     r = (reason or "").lower()
+
     if "steer" in r:
         return "steer"
+
     if "gas" in r or "throttle" in r:
         return "throttle"
+
     if "brake" in r:
         return "brake"
+
     if "arrived" in r or "destination" in r:
         return "arrived"
+
     if "nav" in r or "operator" in r or "segment" in r:
         return "nav"
+
     return "other"
 
 
@@ -875,6 +963,7 @@ def cancel_autonomous_mode(
 ):
     was_autonomous = state["autonomous_mode"]
     retained_brake_force = 0.0
+
     if preserve_manual_brake:
         retained_brake_force = max(
             0.0,
@@ -888,20 +977,27 @@ def cancel_autonomous_mode(
                 ),
             ),
         )
+
     retained_throttle = 0.0
     retained_motor_pwm = 0.0
+
     if preserve_manual_throttle:
         requested_throttle = float(state.get("throttle", 0.0))
         current_motor_pwm = float(state.get("current_motor_pwm", 0.0))
+
         if math.isfinite(requested_throttle):
             retained_throttle = max(0.0, min(1.0, requested_throttle))
+
         if math.isfinite(current_motor_pwm):
             retained_motor_pwm = max(-1.0, min(1.0, current_motor_pwm))
+
     if reason:
         print(reason)
+
     if was_autonomous:  # only a real disengagement counts as an intervention
         state["event_intervention"] = True
         state["intervention_cause"] = (cause or _disengagement_cause(reason))[:12]
+
     state["autonomous_mode"] = False
     state["throttle"] = retained_throttle
     state["brake"] = retained_brake_force > 0.1
@@ -910,8 +1006,10 @@ def cancel_autonomous_mode(
     state["current_motor_pwm"] = retained_motor_pwm
     state["dashboard_throttle_percent"] = 0
     state["dashboard_brake_percent"] = 0
+
     if center:
         center_steering(state)
+
     metrics.driveway_cut_candidate_since = 0.0
     metrics.pid_integral_error = 0.0
     metrics.pid_previous_error = 0.0
@@ -919,13 +1017,16 @@ def cancel_autonomous_mode(
     reset_model_steering_state(state)
 
 
-def engage_autonomous_mode(state, metrics, dashboard_sender=None, jetson_client=None) -> bool:
+def engage_autonomous_mode(state, metrics, dashboard_sender = None, jetson_client = None) -> bool:
     """Safely begin a fresh model sequence from the current manual steering target."""
+
     if float(state.get("manual_brake_force", 0.0)) > 0.1:
         print("Autonomous Driving not enabled: release the brake first.")
         return False
+
     if jetson_client is not None:
         jetson_client.begin_autonomous_sequence(state["steering_servo_deg"])
+
     reset_model_steering_state(state)
     state["autonomous_mode"] = True
     state["gear_mode"] = "D"
@@ -939,10 +1040,13 @@ def engage_autonomous_mode(state, metrics, dashboard_sender=None, jetson_client=
 
 def move_toward(current: float, target: float, rate: float, dt: float) -> float:
     step = max(0.0, rate) * max(0.0, dt)
+
     if current < target:
         return min(current + step, target)
+
     if current > target:
         return max(current - step, target)
+
     return target
 
 
@@ -957,18 +1061,21 @@ def print_controller_telemetry(event):
         print(f"[controller] hat -> {event.value}")
 
 
-def try_toggle_cruise_control(state, metrics, dashboard_sender=None):
+def try_toggle_cruise_control(state, metrics, dashboard_sender = None):
     if state["gear_mode"] != "D":
         print(f"Cruise Control not enabled: gear must be D, current gear is {state['gear_mode']}.")
         return
+
     if state["brake"]:
         print("Cruise Control not enabled: brake is active.")
         return
+
     if metrics.smoothed_speed_mph <= 0.1:
         print("Cruise Control not enabled: speed is too low or hall sensor is not reporting.")
         return
 
     state["cc_active"] = not state["cc_active"]
+
     if state["cc_active"]:
         state["cc_target_speed"] = metrics.smoothed_speed_mph
         metrics.cruise_ignore_throttle_until_release = state["throttle"] > 0.05
@@ -987,15 +1094,17 @@ def try_toggle_cruise_control(state, metrics, dashboard_sender=None):
 def format_cc_speed_cells(speed_mph: float) -> list[str]:
     clamped = max(0.0, min(9.9, float(speed_mph)))
     tenths = int(round(clamped * 10.0))
+
     if tenths > 99:
         tenths = 99
+
     return [f"{tenths // 10}.", str(tenths % 10)]
 
 
 def queue_dashboard_notification(dashboard_sender, cells: list[str], duration_sec: float = 2.0):
     if dashboard_sender is None:
         return
-    dashboard_sender.queue_notification(cells, duration_sec=duration_sec)
+    dashboard_sender.queue_notification(cells, duration_sec = duration_sec)
 
 
 def queue_cc_enabled_notification(dashboard_sender, target_speed_mph: float):
@@ -1032,8 +1141,10 @@ def queue_auto_photo_notification(dashboard_sender, enabled: bool):
 
 def format_brightness_cells(brightness_percent: int) -> list[str]:
     clamped = max(0, min(100, int(brightness_percent)))
+
     if clamped >= 100:
         return ["10", "0", "%"]
+
     return [str(clamped // 10), str(clamped % 10), "%"]
 
 
@@ -1052,26 +1163,31 @@ def adjust_dashboard_brightness(state, dashboard_sender, delta_percent: int):
     queue_glow_notification(dashboard_sender, updated)
 
 
-def cancel_cruise_control(state, metrics, dashboard_sender=None, reason: str | None = None):
+def cancel_cruise_control(state, metrics, dashboard_sender = None, reason: str | None = None):
     if not state["cc_active"]:
         return
+
     state["cc_active"] = False
     metrics.cruise_ignore_throttle_until_release = False
     metrics.pid_integral_error = 0.0
     metrics.pid_previous_error = 0.0
     metrics.pid_output = 0.0
+
     if reason:
         print(reason)
+
     queue_cc_disabled_notification(dashboard_sender)
 
 
-def handle_manual_throttle_override(state, metrics, dashboard_sender=None):
+def handle_manual_throttle_override(state, metrics, dashboard_sender = None):
     if not state["cc_active"]:
         return
+
     if metrics.cruise_ignore_throttle_until_release:
         if state["throttle"] <= 0.05:
             metrics.cruise_ignore_throttle_until_release = False
         return
+
     if state["throttle"] > 0.05:
         cancel_cruise_control(
             state, metrics, dashboard_sender, "Cruise Control cancelled by throttle input."
@@ -1083,8 +1199,10 @@ def set_turn_signal_mode(state, metrics, mode: str):
     state["turn_signal_mode"] = mode
     metrics.turn_signal_blink_on = mode != "off"
     metrics.turn_signal_last_toggle_time = time.time()
+
     if previous_mode != mode:
         print(f"Turn signal mode -> {mode}")
+
     update_turn_signal_outputs(state, metrics)
 
 
@@ -1102,6 +1220,7 @@ def update_turn_signal_outputs(state, metrics):
     previous_right = state["turn_signal_right_visible"]
     state["turn_signal_left_visible"] = blink_on and mode in ("left", "hazard")
     state["turn_signal_right_visible"] = blink_on and mode in ("right", "hazard")
+
     if (
         previous_left != state["turn_signal_left_visible"]
         or previous_right != state["turn_signal_right_visible"]
@@ -1118,25 +1237,34 @@ def update_turn_signal_blink(state, metrics):
         state["turn_signal_left_visible"] = False
         state["turn_signal_right_visible"] = False
         return
+
     current_time = time.time()
+
     if current_time - metrics.turn_signal_last_toggle_time >= TURN_SIGNAL_BLINK_INTERVAL_SEC:
         metrics.turn_signal_blink_on = not metrics.turn_signal_blink_on
         metrics.turn_signal_last_toggle_time = current_time
+
     update_turn_signal_outputs(state, metrics)
 
 
 def get_dashboard_alert(state) -> str:
     if state["direction_arrow"] == "STOP_WARNING":
         return "STOP"
+
     if state["direction_arrow"] == "BLOCKED":
         return "STOP"
+
     if state["direction_arrow"] == "WARN_WARNING":
         return "WARN"
+
     stop_reason = state["stop_reason"]
+
     if stop_reason in ("blocked_path", "driveway_cut", "lidar_unavailable"):
         return "STOP"
+
     if stop_reason == "recovering_warn":
         return "WARN"
+
     return ""
 
 
@@ -1146,8 +1274,10 @@ def get_system_status(state, model_frame_is_stale: bool = False) -> str:
 
 def count_photos_all() -> int:
     base = Path(PHOTO_DIR)
+
     if not base.exists():
         return 0
+
     return sum(1 for f in base.rglob("*") if f.suffix.lower() in (".jpg", ".jpeg", ".png"))
 
 
@@ -1167,43 +1297,58 @@ def get_cpu_temp():
 
 def create_photo_run_dir() -> Path:
     base_dir = Path(PHOTO_DIR)
-    base_dir.mkdir(parents=True, exist_ok=True)
+    base_dir.mkdir(parents = True, exist_ok = True)
     day_prefix = datetime.datetime.now().strftime("%Y_%m_%d")
     existing_indices = []
+
     for child in base_dir.iterdir():
         if not child.is_dir():
             continue
+
         prefix = f"{day_prefix}_run_"
+
         if not child.name.startswith(prefix):
             continue
+
         suffix = child.name[len(prefix) :]
+
         if suffix.isdigit():
             existing_indices.append(int(suffix))
+
     next_index = (max(existing_indices) + 1) if existing_indices else 1
     run_dir = base_dir / f"{day_prefix}_run_{next_index}"
-    run_dir.mkdir(parents=True, exist_ok=False)
+    run_dir.mkdir(parents = True, exist_ok = False)
     return run_dir
 
 
 def cleanup_photo_run_dir() -> None:
     global current_photo_run_dir
+
     if current_photo_run_dir is None or not current_photo_run_dir.exists():
         return
+
     has_files = any(child.is_file() for child in current_photo_run_dir.iterdir())
+
     if not has_files:
         current_photo_run_dir.rmdir()
         print(f"Removed empty photo run folder: {current_photo_run_dir}")
+
     current_photo_run_dir = None
 
 
 def current_forward_throttle_label(state) -> float:
     """Return absolute physical PWM for training labels (55% remains 0.55)."""
+
+    # Store a forward-driving target in the training label convention. This need not be the raw
+    # command sent to the motor driver.
     if state is None:
         return 0.0
+
     try:
         motor_pwm = float(state.get("current_motor_pwm", state.get("throttle", 0.0)))
     except (TypeError, ValueError):
         motor_pwm = 0.0
+
     return max(0.0, min(1.0, motor_pwm))
 
 
@@ -1215,6 +1360,7 @@ def append_photo_run_row(
     steering = int(round(clamp_servo_degrees(servo_degrees)))
     thr = round(max(0.0, min(1.0, float(throttle))), 4)
     csv_path = run_dir / f"{run_dir.name}_labels.csv"
+
     try:
         new = not csv_path.exists()
         with open(csv_path, "a") as f:
@@ -1229,62 +1375,83 @@ def append_photo_run_row(
 def finalize_photo_run(run_dir: Path | None) -> None:
     """Build the trainer's <run>.json from the appended <run>_labels.csv. Called when
     a capture run ends (toggle off / shutdown) so the heavy JSON write happens once."""
+
     if run_dir is None:
         return
+
     csv_path = run_dir / f"{run_dir.name}_labels.csv"
+
     if not csv_path.exists():
         return
+
     labels: dict[str, dict] = {}
+
     try:
         for line in csv_path.read_text().splitlines()[1:]:  # skip header
             parts = line.split(",")
+
             if len(parts) < 3:
                 continue
+
             try:
                 labels[parts[0]] = {"steering": int(float(parts[1])), "throttle": float(parts[2])}
             except ValueError:
                 continue
-        (run_dir / f"{run_dir.name}.json").write_text(json.dumps(labels, indent=2) + "\n")
+
+        (run_dir / f"{run_dir.name}.json").write_text(json.dumps(labels, indent = 2) + "\n")
         print(f"Finalized photo run: {len(labels)} labels -> {run_dir.name}.json")
     except Exception as exc:
         print(f"Failed to finalize photo run {run_dir}: {exc}")
 
 
-def take_photo(webcam_vision=None, state=None, metrics=None, quiet=False):
+def take_photo(webcam_vision = None, state = None, metrics = None, quiet = False):
     global current_photo_run_dir, photo_status
+
     if current_photo_run_dir is None:
         current_photo_run_dir = create_photo_run_dir()
+
     # microsecond stamp -> unique + ordered + ms-precise at 30fps (no suffix churn)
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     photo_name = f"photo_{timestamp}.jpg"
     photo_path = current_photo_run_dir / photo_name
     suffix = 1
+
     while photo_path.exists():
         photo_name = f"photo_{timestamp}_{suffix}.jpg"
         photo_path = current_photo_run_dir / photo_name
         suffix += 1
+
     filename = str(photo_path)
+
     if webcam_vision:
         photo_status = "CTRE"
         # async: fast frame-copy + enqueue; the slow JPEG write is off the loop.
         queued = webcam_vision.queue_frame_save(filename)
+
         if queued:
             servo_degrees = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+
             if state is not None:
                 servo_degrees = float(state.get("steering_servo_deg", servo_degrees))
+
             append_photo_run_row(
                 current_photo_run_dir,
                 photo_name,
                 servo_degrees,
                 current_forward_throttle_label(state),
             )
+
             if metrics is not None:
                 metrics.dashboard_photos_run += 1
                 metrics.dashboard_photos_all += 1
+
             photo_status = "SAVE"
+
             if not quiet:
                 print(f"Photo queued from live Pi camera stream: {photo_name}")
+
             return True
+
         photo_status = "ERR"
         print(
             "Pi camera stream photo capture unavailable: "
@@ -1293,18 +1460,22 @@ def take_photo(webcam_vision=None, state=None, metrics=None, quiet=False):
     else:
         photo_status = "ERR"
         print("Pi camera stream photo capture unavailable: no active camera stream")
+
     return False
 
 
 def schedule_next_auto_photo(metrics, now: float | None = None) -> float:
     # Continuous high-rate capture: next frame one capture-period away.
+    # Sample images at the capture cadence, not once per control iteration. The two consumers
+    # have different timing requirements.
     delay_sec = 1.0 / max(1.0, float(PHOTO_RUN_CAPTURE_FPS))
     metrics.auto_photo_next_time = (time.time() if now is None else now) + delay_sec
     return delay_sec
 
 
-def toggle_auto_photo(state, metrics, dashboard_sender=None):
+def toggle_auto_photo(state, metrics, dashboard_sender = None):
     state["auto_photo_enabled"] = not bool(state.get("auto_photo_enabled", False))
+
     if state["auto_photo_enabled"]:
         schedule_next_auto_photo(metrics)
         print(f"Run capture ENABLED at {PHOTO_RUN_CAPTURE_FPS:.0f} fps (continuous).")
@@ -1312,18 +1483,23 @@ def toggle_auto_photo(state, metrics, dashboard_sender=None):
         metrics.auto_photo_next_time = 0.0
         finalize_photo_run(current_photo_run_dir)  # build the JSON from the CSV
         print("Run capture DISABLED.")
+
     queue_auto_photo_notification(dashboard_sender, state["auto_photo_enabled"])
 
 
-def update_auto_photo(state, metrics, webcam_vision, dashboard_sender=None):
+def update_auto_photo(state, metrics, webcam_vision, dashboard_sender = None):
     if not state.get("auto_photo_enabled"):
         return
+
     now = time.time()
+
     if metrics.auto_photo_next_time <= 0.0:
         schedule_next_auto_photo(metrics, now)
         return
+
     if now < metrics.auto_photo_next_time:
         return
+
     # Don't capture while the car is stopped: stationary frames are near-
     # duplicates that bias the dataset and waste the image budget without
     # teaching steering. Require BOTH ~0 speed AND ~0 throttle so a flaky hall
@@ -1334,7 +1510,8 @@ def update_auto_photo(state, metrics, webcam_vision, dashboard_sender=None):
         and float(state.get("throttle", 0.0)) < 0.05
     ):
         return
-    take_photo(webcam_vision, state, metrics, quiet=True)  # quiet: no per-frame spam at 10 fps
+
+    take_photo(webcam_vision, state, metrics, quiet = True)  # quiet: no per-frame spam at 10 fps
     schedule_next_auto_photo(metrics, now)
 
 
@@ -1342,26 +1519,32 @@ def write_steering_servo_safely(state, metrics, hardware, servo_degrees: float) 
     try:
         if getattr(hardware.steering_servo, "value", None) != servo_degrees:
             hardware.steering_servo.value = servo_degrees
+
         if metrics.servo_fault_until:
             metrics.servo_fault_until = 0.0
             print("Steering servo write recovered.")
+
         return True
     except OSError as exc:
         metrics.servo_error_count += 1
         metrics.servo_fault_until = time.time() + 0.5
         now = time.time()
+
         if now - metrics.servo_error_last_log_time >= 2.0:
             print(f"Steering servo I2C write failed; braking until it recovers: {exc}")
             metrics.servo_error_last_log_time = now
+
         state["stop_reason"] = "servo_i2c_fault"
         return False
     except Exception as exc:
         metrics.servo_error_count += 1
         metrics.servo_fault_until = time.time() + 0.5
         now = time.time()
+
         if now - metrics.servo_error_last_log_time >= 2.0:
             print(f"Steering servo write failed; braking until it recovers: {exc}")
             metrics.servo_error_last_log_time = now
+
         state["stop_reason"] = "servo_fault"
         return False
 
@@ -1372,6 +1555,7 @@ def calculate_speed(state, metrics, dt):
 
     if time_since_last_raw_speed_calc >= 0.1:
         pulses_in_interval = metrics.pulse_count - metrics.previous_pulse_count
+
         if pulses_in_interval > 0:
             pulses_per_second = pulses_in_interval / time_since_last_raw_speed_calc
             revs_per_second = pulses_per_second / PULSES_PER_REVOLUTION
@@ -1379,6 +1563,7 @@ def calculate_speed(state, metrics, dt):
             metrics.current_raw_mph = speed_cm_per_sec * CM_PER_SEC_TO_MPH
         else:
             metrics.current_raw_mph = 0.0
+
         metrics.previous_pulse_count = metrics.pulse_count
         metrics.previous_speed_calculation_time = current_time
 
@@ -1402,22 +1587,28 @@ def calculate_speed(state, metrics, dt):
     # it's excluded from AUT (avg uptime) + IPKM (interventions), but still counts for
     # ADT (distance, accumulated below) and ICSE (last cause code, set on every disengage).
     engaged = bool(state["autonomous_mode"])
+
     if engaged and not metrics.auto_prev_engaged:  # engage -> start a segment timer
         metrics.auto_segment_s = 0.0
     elif metrics.auto_prev_engaged and not engaged:  # disengage
         code = _cause_code(state.get("intervention_cause", ""))
         metrics.auto_last_cause_code = code  # ICSE: every disengage
+
         if metrics.auto_segment_s >= AUTONOMY_MIN_SEGMENT_S:  # only real stints count for AUT/IPKM
             metrics.auto_time_s += metrics.auto_segment_s
             metrics.auto_segments += 1
+
             if code != "ARR":  # arrivals aren't interventions
                 metrics.auto_intervention_count += 1
+
         metrics.auto_segment_s = 0.0
+
     if engaged:
         metrics.auto_segment_s += dt
         metrics.auto_distance_cm += (
             metrics.smoothed_speed_mph / CM_PER_SEC_TO_MPH
         ) * dt  # ADT: all segments
+
     metrics.auto_prev_engaged = engaged
 
 
@@ -1427,17 +1618,21 @@ def _run_number_today():
     path = os.path.expanduser("~/.sidewalkpilot_runcount.json")
     today = time.strftime("%Y%m%d")
     data = {}
+
     try:
         with open(path) as f:
             data = json.load(f)
     except Exception:
         pass
+
     n = int(data.get("count", 0)) + 1 if data.get("date") == today else 1
+
     try:
         with open(path, "w") as f:
             json.dump({"date": today, "count": n}, f)
     except Exception:
         pass
+
     return n
 
 
@@ -1483,12 +1678,16 @@ def _drive_telemetry(state, metrics, jetson_client):
         "infer_ms": _tf(g("infer_ms")),
         "infer_ips": _tf(g("infer_fps")),
     }
+
     if g("stop_reason"):
         fields["stop_reason"] = str(g("stop_reason"))
+
     probs = getattr(jetson_client, "bucket_probs", None) if jetson_client is not None else None
+
     if probs and len(probs) == 9:
         for i, p in enumerate(probs):
             fields[f"p{i}"] = float(p)
+
     fields = {k: v for k, v in fields.items() if v is not None}
     tags = {"gear": str(g("gear_mode", "?")), "mode": "auto" if g("autonomous_mode") else "manual"}
     return fields, tags
@@ -1500,23 +1699,25 @@ def apply_autonomous_controls(
     hardware,
     webcam_vision,
     lidar_scan,
-    jetson_client=None,
-    active_model_choice=None,
-    lidar_policy=None,
+    jetson_client = None,
+    active_model_choice = None,
+    lidar_policy = None,
 ):
     # Apply an already-computed emergency decision before waiting on camera/Jetson work.
     # The same policy object is reused below so one control loop cannot interpret two scans.
     av = lidar_policy or lidar_avoidance.evaluate(
         lidar_scan,
-        enabled=metrics.aeb_enabled,
-        scan_fresh=bool(state.get("lidar_scan_fresh", True)),
+        enabled = metrics.aeb_enabled,
+        scan_fresh = bool(state.get("lidar_scan_fresh", True)),
     )
     state["lidar_forward_clearance_m"] = av["front_m"]
     state["lidar_lane_occupancy"] = av["lane_occupancy"]
     state["lidar_emergency_lane_occupancy"] = av["emergency_lane_occupancy"]
     state["lidar_lane_action"] = av["lane_action"]
+
     if av["code"]:
         metrics.auto_last_cause_code = av["code"]
+
     if av["stop"]:
         apply_hard_stop_state(state, av["reason"])
         return 0.0, True
@@ -1537,37 +1738,44 @@ def apply_autonomous_controls(
     # loop. If the Jetson result is missing, mismatched, or stale, autonomy stops.
     if jetson_client is not None:
         frame_sample = None
+
         if webcam_vision is not None and hasattr(webcam_vision, "grab_latest_frame_sample"):
             frame_sample = webcam_vision.grab_latest_frame_sample(
-                after_sequence=int(state.get("_jon_submitted_frame_sequence", 0))
+                after_sequence = int(state.get("_jon_submitted_frame_sequence", 0))
             )
         elif webcam_vision is not None:
             frame = webcam_vision.grab_latest_frame()
             if frame is not None:
                 frame_sample = (int(state.get("_jon_submitted_frame_sequence", 0)) + 1, frame)
+
         if frame_sample is not None:
             if len(frame_sample) == 3:
                 frame_sequence, frame_captured_at, frame = frame_sample
             else:
                 frame_sequence, frame = frame_sample
                 frame_captured_at = time.monotonic()
+
             jetson_client.submit(
                 frame,
-                model_version=active_model_choice,
-                source_frame_sequence=frame_sequence,
-                captured_at=frame_captured_at,
+                model_version = active_model_choice,
+                source_frame_sequence = frame_sequence,
+                captured_at = frame_captured_at,
             )
             state["_jon_submitted_frame_sequence"] = int(frame_sequence)
+
         jon_sample = jetson_client.get_latest_sample(
-            model_version=active_model_choice,
-            max_age_sec=JETSON_RESULT_MAX_AGE_SEC,
+            model_version = active_model_choice,
+            max_age_sec = JETSON_RESULT_MAX_AGE_SEC,
         )
+
         if jon_sample is not None:
             source_frame_sequence = int(jon_sample.get("source_frame_sequence", 0))
             latest_frame_sequence = int(state.get("_jon_submitted_frame_sequence", 0))
             frame_lag = max(0, latest_frame_sequence - source_frame_sequence)
+
             if source_frame_sequence and frame_lag > JETSON_RESULT_MAX_FRAME_LAG:
                 jon_sample = None
+
         if jon_sample is not None:
             jon_result = jon_sample["result"]
             jon_steer_deg, _jon_throttle = jon_result
@@ -1575,17 +1783,21 @@ def apply_autonomous_controls(
             # frame-to-frame (blocky output). Blend with the previous command to damp it.
             # Apply the EMA once per completed inference, not once per control tick.
             jon_sequence = int(jon_sample["sequence"])
+
             if jon_sequence != int(state.get("_jon_result_sequence", 0)):
                 _prev_steer = state.get("steer_smoothed_deg")
+
                 if _prev_steer is not None and 0.0 < STEERING_SMOOTH_ALPHA < 1.0:
                     jon_steer_deg = (
                         STEERING_SMOOTH_ALPHA * jon_steer_deg
                         + (1.0 - STEERING_SMOOTH_ALPHA) * _prev_steer
                     )
+
                 state["steer_smoothed_deg"] = jon_steer_deg
                 state["_jon_result_sequence"] = jon_sequence
             else:
                 jon_steer_deg = float(state.get("steer_smoothed_deg", jon_steer_deg))
+
             # Jon reports its CPU/GPU temps + inference rate back with each frame
             state["jon_cpu_temp_c"] = float(getattr(jetson_client, "jon_cpu_temp_c", 0.0))
             state["jon_gpu_temp_c"] = float(getattr(jetson_client, "jon_gpu_temp_c", 0.0))
@@ -1596,6 +1808,7 @@ def apply_autonomous_controls(
             # perf on the Pi cmdline (Jon is headless): IPS vs FPS + Jon session.run ms, throttled ~2s.
             # If infer_ms is small but IPS<FPS -> Pi-loop/JPEG bound, not the model.
             _perf_now = time.time()
+
             if _perf_now >= state.get("_perf_next", 0.0):
                 state["_perf_next"] = _perf_now + 2.0
                 _cam_fps = webcam_vision.camera_fps if webcam_vision is not None else 0.0
@@ -1606,17 +1819,20 @@ def apply_autonomous_controls(
                     f"infer={state['infer_ms']:.1f}ms  "
                     f"capture-result={state['capture_to_result_ms']:.1f}ms  "
                     f"lag={state['model_frame_lag']}f",
-                    flush=True,
+                    flush = True,
                 )
+
                 if _latency["sample_count"]:
                     _request = _latency["inference_request_ms"]
                     _capture = _latency["capture_to_result_ms"]
                     _socket = _latency["socket_round_trip_ms"]
                     _deadline_ms = 1000.0 / float(CONTROL_LOOP_HZ)
+
                     if _latency["sample_count"] < CONTROL_LOOP_HZ:
                         _deadline_status = "WARMUP"
                     else:
                         _deadline_status = "PASS" if _request["p95"] <= _deadline_ms else "FAIL"
+
                     print(
                         f"[latency:{_latency['sample_count']}] "
                         f"request p50/p95/p99={_request['p50']:.1f}/"
@@ -1626,8 +1842,9 @@ def apply_autonomous_controls(
                         f"capture-result={_capture['p50']:.1f}/{_capture['p95']:.1f}/"
                         f"{_capture['p99']:.1f}ms  "
                         f"{CONTROL_LOOP_HZ}Hz-p95={_deadline_status}",
-                        flush=True,
+                        flush = True,
                     )
+
             camera_analysis = {
                 "heading_bias": max(-1.0, min(1.0, (jon_steer_deg - 90.0) / 90.0)),
                 "confidence": 1.0,
@@ -1664,6 +1881,7 @@ def apply_autonomous_controls(
     # debug (throttled ~1s, autonomous only): shows WHY the car does/doesn't roll --
     # forward clearance, avoidance code/stop, governed throttle, model confidence + source.
     _adbg_now = time.time()
+
     if _adbg_now >= state.get("_autodbg_next", 0.0):
         state["_autodbg_next"] = _adbg_now + 1.0
         print(
@@ -1671,11 +1889,13 @@ def apply_autonomous_controls(
             f"stop={av['stop']} gov_thr={av['throttle']:.2f} "
             f"lanes={av['emergency_lane_occupancy'] or '-'} action={av['lane_action']} "
             f"conf={camera_analysis['confidence']:.2f} method={camera_analysis['method']}",
-            flush=True,
+            flush = True,
         )
+
     lidar_governed_throttle = av["throttle"]
 
     camera_confidence = camera_analysis["confidence"]
+
     if webcam_vision is None or model_frame_is_stale or camera_confidence < LOW_CAMERA_CONFIDENCE:
         state["driveway_cut_suspected"] = False
         apply_hard_stop_state(
@@ -1709,11 +1929,11 @@ def update_gpio(
     webcam_vision,
     lidar_scan,
     dt,
-    dashboard_sender=None,
-    yaw_controller=None,
-    imu_reader=None,
-    jetson_client=None,
-    active_model_choice=None,
+    dashboard_sender = None,
+    yaw_controller = None,
+    imu_reader = None,
+    jetson_client = None,
+    active_model_choice = None,
 ):
     current_time = time.time()
     desired_pwm_from_input = 0.0
@@ -1725,8 +1945,8 @@ def update_gpio(
     effective_brake_force = manual_brake_force
     lidar_policy = lidar_avoidance.evaluate(
         lidar_scan,
-        enabled=metrics.aeb_enabled,
-        scan_fresh=bool(state.get("lidar_scan_fresh", True)),
+        enabled = metrics.aeb_enabled,
+        scan_fresh = bool(state.get("lidar_scan_fresh", True)),
     )
     state["lidar_lane_occupancy"] = lidar_policy["lane_occupancy"]
     state["lidar_emergency_lane_occupancy"] = lidar_policy["emergency_lane_occupancy"]
@@ -1741,9 +1961,9 @@ def update_gpio(
             hardware,
             webcam_vision,
             lidar_scan,
-            jetson_client=jetson_client,
-            active_model_choice=active_model_choice,
-            lidar_policy=lidar_policy,
+            jetson_client = jetson_client,
+            active_model_choice = active_model_choice,
+            lidar_policy = lidar_policy,
         )
         desired_pwm_from_input = max(0.0, min(AUTONOMOUS_CRUISE_PWM, desired_pwm_from_input))
         state["throttle"] = desired_pwm_from_input
@@ -1819,6 +2039,7 @@ def update_gpio(
         state.get("steering_servo_deg", float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0)
     )
     center_degrees = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+
     if abs(servo_degrees - center_degrees) < float(STEERING_CENTER_SNAP_DEG):
         servo_degrees = center_degrees
 
@@ -1832,16 +2053,20 @@ def update_gpio(
         yaw_controller.kp = float(state.get("yaw_kp", 0.0))
         yaw_controller.ki = float(state.get("yaw_ki", 0.0))
         yaw_controller.kd = float(state.get("yaw_kd", 0.0))
+
         if state.get("yaw_pid_reset"):
             yaw_controller.reset()
             state["yaw_pid_reset"] = False
+
         raw_command = clamp_servo_degrees(
             state.get("steering_servo_deg", float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0)
         )
         imu_fresh = imu_reader is not None and imu_reader.is_fresh()
         speed_mps = float(getattr(metrics, "smoothed_speed_mph", 0.0)) * 0.44704  # mph -> m/s
+
         if imu_reader is not None and speed_mps < 0.05:
             imu_reader.note_stationary()  # stopped -> true yaw is 0, learn out the residual bias
+
         measured_yaw = imu_reader.get_yaw() if imu_fresh else 0.0
         # No IMU correction in REVERSE -- yaw-rate feedback inverts driving backward,
         # so just keep plain open-loop steering (+17D trim) there.
@@ -1850,9 +2075,11 @@ def update_gpio(
             and not state.get("lidar_override_active", False)
             and state.get("gear_mode") != "R"
         )
-        pid_servo = yaw_controller.compute(raw_command, measured_yaw, speed_mps, dt, allow=allow)
+        pid_servo = yaw_controller.compute(raw_command, measured_yaw, speed_mps, dt, allow = allow)
+
         if yaw_controller.engaged:
             servo_degrees = clamp_servo_degrees(pid_servo)
+
         state["yaw_rate_dps"] = measured_yaw
         state["yaw_pid_engaged"] = yaw_controller.engaged
         state["yaw_pid_target_yaw_dps"] = yaw_controller.last_target_yaw
@@ -1869,6 +2096,7 @@ def update_gpio(
     aeb_stop_active = (
         metrics.aeb_enabled and state["gear_mode"] != "R" and is_stop_brake_condition(state)
     )
+
     if aeb_stop_active:
         metrics.stop_warning_start_time = current_time
         effective_brake = True
@@ -1877,8 +2105,10 @@ def update_gpio(
         current_brake_rate = AEB_BRAKE_RATE
         metrics.aeb_triggered = True
         state["throttle"] = 0.0
+
         if not state["stop_reason"]:
             state["stop_reason"] = "aeb_stop"
+
         cancel_cruise_control(state, metrics, dashboard_sender)
     else:
         metrics.stop_warning_start_time = 0.0
@@ -1900,6 +2130,7 @@ def update_gpio(
     state["brake_force"] = effective_brake_force if effective_brake else 0.0
 
     full_hard_brake = effective_brake and effective_brake_force >= 0.95
+
     if full_hard_brake:
         state["current_motor_pwm"] = 0.0
     else:
@@ -1949,22 +2180,27 @@ def update_gpio(
     calculate_speed(state, metrics, dt)
 
 
-def _ship_logs_to_jon(host=None):
+def _ship_logs_to_jon(host = None):
     """On exit, rsync the run CSV logs to Jon (/nvme/logs) and delete the ones that
     transferred (rsync --remove-source-files). Fails safe: keeps logs locally if Jon
     is unreachable or there's no passwordless SSH key. Never raises because shutdown
     must not depend on it."""
     configured_host = JETSON_STEERING_HOST if host is None else host
     host = (configured_host or "").strip()
+
     if not host:
         return
+
     logs_dir = os.path.dirname(CSV_FILENAME)
+
     try:
         csvs = sorted(os.path.join(logs_dir, f) for f in os.listdir(logs_dir) if f.endswith(".csv"))
     except OSError:
         return
+
     if not csvs:
         return
+
     try:
         subprocess.run(
             [
@@ -1976,30 +2212,34 @@ def _ship_logs_to_jon(host=None):
                 *csvs,
                 f"ram@{host}:/nvme/logs/",
             ],
-            timeout=30,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            timeout = 30,
+            check = True,
+            stdout = subprocess.DEVNULL,
+            stderr = subprocess.PIPE,
         )
         print(f"Shipped {len(csvs)} run log(s) to Jon:/nvme/logs and cleared them locally.")
     except Exception as exc:
         print(f"Log ship to Jon skipped (kept locally): {exc}")
 
 
-def run(model_choice=None, inference_host=None):
+def run(model_choice = None, inference_host = None):
     global photo_status
     shutdown_flag.clear()
     print("RC Car Controller Starting...")
     active_model_choice = str(model_choice or DEFAULT_STEERING_MODEL_CHOICE).strip()
+
     if active_model_choice not in STEERING_MODEL_CHOICES:
         valid = ", ".join(STEERING_MODEL_CHOICES)
         raise ValueError(f"Unknown steering model '{active_model_choice}'. Valid choices: {valid}")
+
     configured_inference_host = JETSON_STEERING_HOST if inference_host is None else inference_host
     jetson_host = (configured_inference_host or "").strip()
+
     if not jetson_host:
         raise ValueError(
             "JETSON_STEERING_HOST is required because steering inference is Jetson Orin Nano-only."
         )
+
     state = create_state()
     metrics = Metrics()
     csv_file = None
@@ -2027,6 +2267,7 @@ def run(model_choice=None, inference_host=None):
 
     pygame.init()
     pygame.joystick.init()
+
     if pygame.joystick.get_count() == 0:
         print("!!! WARNING: No joystick detected. Please connect a controller. !!!")
         hardware.cleanup()
@@ -2037,6 +2278,7 @@ def run(model_choice=None, inference_host=None):
     joystick.init()
     print(f"Initialized joystick: {joystick.get_name()}")
     print_controls()
+
     if DEBUG_CONTROLLER_INPUTS:
         print(
             f"Controller axis debug enabled. steer={STEERING_AXIS}, throttle={THROTTLE_AXIS}, brake={BRAKE_AXIS}"
@@ -2052,28 +2294,29 @@ def run(model_choice=None, inference_host=None):
     # IMU yaw-rate closed-loop steering (MG24 on the GPIO UART). Only opens the
     # serial port when armed; mode "off" leaves steering exactly open-loop.
     yaw_controller = YawController(
-        mode=STEERING_YAW_PID_MODE,
-        kp=STEERING_YAW_PID_KP,
-        ki=STEERING_YAW_PID_KI,
-        kd=STEERING_YAW_PID_KD,
-        curvature_coeffs=STEERING_YAW_PID_CURVATURE_COEFFS,
-        lff_deg=STEERING_YAW_PID_LFF_DEG,
-        rff_deg=STEERING_YAW_PID_RFF_DEG,
-        side_dwell_sec=STEERING_YAW_PID_SIDE_DWELL_SEC,
-        ref_speed_mps=STEERING_YAW_PID_REF_SPEED_MPS,
-        max_correction_deg=STEERING_YAW_PID_MAX_CORRECTION_DEG,
-        straight_band_deg=STEERING_YAW_PID_STRAIGHT_BAND_DEG,
-        min_speed_mps=STEERING_YAW_PID_MIN_SPEED_MPS,
-        center_deg=float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0,
-        actuation_range_deg=float(STEERING_SERVO_ACTUATION_RANGE_DEG),
+        mode = STEERING_YAW_PID_MODE,
+        kp = STEERING_YAW_PID_KP,
+        ki = STEERING_YAW_PID_KI,
+        kd = STEERING_YAW_PID_KD,
+        curvature_coeffs = STEERING_YAW_PID_CURVATURE_COEFFS,
+        lff_deg = STEERING_YAW_PID_LFF_DEG,
+        rff_deg = STEERING_YAW_PID_RFF_DEG,
+        side_dwell_sec = STEERING_YAW_PID_SIDE_DWELL_SEC,
+        ref_speed_mps = STEERING_YAW_PID_REF_SPEED_MPS,
+        max_correction_deg = STEERING_YAW_PID_MAX_CORRECTION_DEG,
+        straight_band_deg = STEERING_YAW_PID_STRAIGHT_BAND_DEG,
+        min_speed_mps = STEERING_YAW_PID_MIN_SPEED_MPS,
+        center_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0,
+        actuation_range_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG),
     )
     imu_reader = None
+
     if STEERING_YAW_PID_MODE != "off":
         imu_reader = ImuReader(
             STEERING_YAW_PID_PORT,
             STEERING_YAW_PID_BAUD,
-            axis=STEERING_YAW_PID_AXIS,
-            sign=STEERING_YAW_PID_YAW_SIGN,
+            axis = STEERING_YAW_PID_AXIS,
+            sign = STEERING_YAW_PID_YAW_SIGN,
         )
         if imu_reader.start():
             print(
@@ -2092,7 +2335,7 @@ def run(model_choice=None, inference_host=None):
     jetson_client = AsyncJetsonSteeringClient(
         jetson_host,
         JETSON_STEERING_PORT,
-        history_result_max_age_sec=JETSON_RESULT_MAX_AGE_SEC,
+        history_result_max_age_sec = JETSON_RESULT_MAX_AGE_SEC,
     )
     print(
         "Autonomy inference on Jetson Orin Nano at "
@@ -2104,9 +2347,9 @@ def run(model_choice=None, inference_host=None):
     # autonomous->manual takeover it saves the 2s-before as a clip (background thread), and
     # ships them to Jon at quit. Only meaningful when Jon is the inference source.
     clip_recorder = InterruptionClipRecorder(
-        clip_seconds=INTERRUPTION_CLIP_SECONDS,
-        out_dir=INTERRUPTION_CLIP_DIR,
-        enabled=INTERRUPTION_CLIP_ENABLED,
+        clip_seconds = INTERRUPTION_CLIP_SECONDS,
+        out_dir = INTERRUPTION_CLIP_DIR,
+        enabled = INTERRUPTION_CLIP_ENABLED,
     )
 
     # Telemetry -> local InfluxDB (non-blocking; disabled if ~/.influxdb.json absent).
@@ -2114,10 +2357,11 @@ def run(model_choice=None, inference_host=None):
     drive_run_id = time.strftime("%Y%m%d_%H%M%S")
     dashboard_run_number = _run_number_today()  # R### shown on z2w V1H1
     influx = InfluxLogger(
-        drive_run_id, base_tags={"model": str(active_model_choice), "device": "rpi5"}
+        drive_run_id, base_tags = {"model": str(active_model_choice), "device": "rpi5"}
     )
 
-    webcam_vision = WebcamVisionProcessor(model_choice=active_model_choice)
+    webcam_vision = WebcamVisionProcessor(model_choice = active_model_choice)
+
     if not webcam_vision.start():
         webcam_vision = None
 
@@ -2125,17 +2369,19 @@ def run(model_choice=None, inference_host=None):
     # The all-time photo count can be expensive with a large dataset. Scan once before
     # entering the real-time loop; successful captures increment this cached value.
     metrics.dashboard_photos_all = count_photos_all()
+
     if ENABLE_HUB75_DASHBOARD_TELEMETRY:
         dashboard_sender = AsyncDashboardSender(
             Hub75DashboardSender(
-                transport=HUB75_DASHBOARD_TRANSPORT,
-                baud_rate=HUB75_DASHBOARD_BAUD_RATE,
-                send_interval_sec=HUB75_DASHBOARD_SEND_INTERVAL_SEC,
-                serial_port=HUB75_DASHBOARD_SERIAL_PORT,
-                udp_host=HUB75_DASHBOARD_HOST,
-                udp_port=HUB75_DASHBOARD_UDP_PORT,
+                transport = HUB75_DASHBOARD_TRANSPORT,
+                baud_rate = HUB75_DASHBOARD_BAUD_RATE,
+                send_interval_sec = HUB75_DASHBOARD_SEND_INTERVAL_SEC,
+                serial_port = HUB75_DASHBOARD_SERIAL_PORT,
+                udp_host = HUB75_DASHBOARD_HOST,
+                udp_port = HUB75_DASHBOARD_UDP_PORT,
             )
         )
+
         if HUB75_DASHBOARD_TRANSPORT == "udp":
             print(
                 "Hub75 dashboard telemetry transport: UDP "
@@ -2154,6 +2400,7 @@ def run(model_choice=None, inference_host=None):
                 "Hub75 dashboard telemetry transport: serial "
                 f"({HUB75_DASHBOARD_SERIAL_PORT} @ {HUB75_DASHBOARD_BAUD_RATE})."
             )
+
         if HUB75_DASHBOARD_SHUTDOWN_ON_EXIT:
             print(
                 "Hub75 dashboard linked shutdown enabled "
@@ -2163,6 +2410,7 @@ def run(model_choice=None, inference_host=None):
             print(
                 "Hub75 dashboard linked shutdown disabled; receiver stays alive after controller exit."
             )
+
     print(
         f"Runtime rates: control/safety={CONTROL_LOOP_HZ} Hz, "
         f"camera target={CAMERA_FPS} FPS, dashboard={DASHBOARD_TELEMETRY_HZ} Hz."
@@ -2175,28 +2423,34 @@ def run(model_choice=None, inference_host=None):
         while not shutdown_flag.is_set():
             current_loop_time = time.monotonic()
             loop_rate_started = state.get("_loop_rate_started")
+
             if loop_rate_started is None:
                 state["_loop_rate_started"] = current_loop_time
                 state["_loop_rate_count"] = 0
             else:
                 state["_loop_rate_count"] = int(state.get("_loop_rate_count", 0)) + 1
                 loop_rate_elapsed = current_loop_time - float(loop_rate_started)
+
                 if loop_rate_elapsed >= 1.0:
                     state["control_loop_hz"] = float(state["_loop_rate_count"]) / loop_rate_elapsed
                     state["_loop_rate_started"] = current_loop_time
                     state["_loop_rate_count"] = 0
+
             try:
                 controller_attached = bool(joystick.get_attached())
             except (AttributeError, pygame.error):
                 controller_attached = pygame.joystick.get_count() > 0
+
             if not controller_attached:
-                print("Controller disconnected; stopping the car and exiting.", flush=True)
+                print("Controller disconnected; stopping the car and exiting.", flush = True)
                 apply_hard_stop_state(state, "controller_disconnected")
                 write_hardware_hard_stop(hardware)
                 shutdown_flag.set()
                 continue
+
             dt = current_loop_time - last_update_time
             last_update_time = current_loop_time
+
             if dt >= CONTROL_LOOP_STALL_WARN_SEC and current_loop_time >= state.get(
                 "_loop_stall_next_log", 0.0
             ):
@@ -2204,7 +2458,7 @@ def run(model_choice=None, inference_host=None):
                 print(
                     f"[loop-stall] control loop paused {dt * 1000.0:.0f}ms "
                     f"(auto={int(bool(state['autonomous_mode']))})",
-                    flush=True,
+                    flush = True,
                 )
 
             for event in pygame.event.get():
@@ -2222,6 +2476,7 @@ def run(model_choice=None, inference_host=None):
                 elif event.type == pygame.JOYAXISMOTION:
                     if event.axis == STEERING_AXIS:
                         raw_steer_val = event.value
+
                         if (
                             navigation_manual_input_should_cancel(
                                 navigation, latest_nav, navigation_operator_last
@@ -2234,16 +2489,19 @@ def run(model_choice=None, inference_host=None):
                                 navigation,
                                 "Navigation cancelled by steering input.",
                             )
+
                         if state["autonomous_mode"] and abs(raw_steer_val) > STEERING_DEADZONE:
                             cancel_autonomous_mode(
                                 state,
                                 metrics,
                                 "Autonomous driving cancelled by steering input.",
-                                center=False,
+                                center = False,
                             )
+
                         if not state["autonomous_mode"]:
                             scaled_steer_val = apply_steering_deadzone(raw_steer_val)
                             center_servo_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+
                             if scaled_steer_val == 0.0:
                                 state["steer"] = 0.0
                                 state["steering_servo_deg"] = center_servo_deg
@@ -2258,6 +2516,7 @@ def run(model_choice=None, inference_host=None):
                         )
                         state["manual_brake_force"] = state["brake_force"]
                         state["brake"] = state["brake_force"] > 0.1
+
                         if (
                             navigation_manual_input_should_cancel(
                                 navigation, latest_nav, navigation_operator_last
@@ -2269,16 +2528,19 @@ def run(model_choice=None, inference_host=None):
                                 metrics,
                                 navigation,
                                 "Navigation cancelled by gas pedal.",
-                                preserve_manual_throttle=True,
+                                preserve_manual_throttle = True,
                             )
+
                         if state["throttle"] > 0.05 and state["autonomous_mode"]:
                             cancel_autonomous_mode(
                                 state,
                                 metrics,
                                 "Autonomous driving cancelled by gas pedal.",
-                                preserve_manual_throttle=True,
+                                preserve_manual_throttle = True,
                             )
+
                         handle_manual_throttle_override(state, metrics, dashboard_sender)
+
                         if (
                             navigation_manual_input_should_cancel(
                                 navigation, latest_nav, navigation_operator_last
@@ -2290,17 +2552,19 @@ def run(model_choice=None, inference_host=None):
                                 metrics,
                                 navigation,
                                 "Navigation cancelled by brake.",
-                                preserve_manual_brake=True,
+                                preserve_manual_brake = True,
                             )
+
                         if state["brake"] and state["autonomous_mode"]:
                             cancel_autonomous_mode(
                                 state,
                                 metrics,
                                 "Autonomous driving cancelled by brake.",
-                                preserve_manual_brake=True,
+                                preserve_manual_brake = True,
                             )
                     elif event.axis == THROTTLE_AXIS:
                         state["throttle"] = manual_throttle_pwm(event.value)
+
                         if (
                             navigation_manual_input_should_cancel(
                                 navigation, latest_nav, navigation_operator_last
@@ -2312,20 +2576,23 @@ def run(model_choice=None, inference_host=None):
                                 metrics,
                                 navigation,
                                 "Navigation cancelled by gas pedal.",
-                                preserve_manual_throttle=True,
+                                preserve_manual_throttle = True,
                             )
+
                         if state["throttle"] > 0.05 and state["autonomous_mode"]:
                             cancel_autonomous_mode(
                                 state,
                                 metrics,
                                 "Autonomous driving cancelled by gas pedal.",
-                                preserve_manual_throttle=True,
+                                preserve_manual_throttle = True,
                             )
+
                         handle_manual_throttle_override(state, metrics, dashboard_sender)
                     elif not SHARED_TRIGGER_AXIS and event.axis == BRAKE_AXIS:
                         state["brake_force"] = normalize_trigger_axis(event.value)
                         state["manual_brake_force"] = state["brake_force"]
                         state["brake"] = state["brake_force"] > 0.1
+
                         if (
                             navigation_manual_input_should_cancel(
                                 navigation, latest_nav, navigation_operator_last
@@ -2337,14 +2604,15 @@ def run(model_choice=None, inference_host=None):
                                 metrics,
                                 navigation,
                                 "Navigation cancelled by brake.",
-                                preserve_manual_brake=True,
+                                preserve_manual_brake = True,
                             )
+
                         if state["brake"] and state["autonomous_mode"]:
                             cancel_autonomous_mode(
                                 state,
                                 metrics,
                                 "Autonomous driving cancelled by brake.",
-                                preserve_manual_brake=True,
+                                preserve_manual_brake = True,
                             )
                     elif event.axis == DASHBOARD_PAGE_AXIS:
                         state["dashboard_page_axis_value"] = event.value
@@ -2360,16 +2628,16 @@ def run(model_choice=None, inference_host=None):
                             state,
                             metrics,
                             -1,
-                            navigation=navigation,
-                            dashboard_sender=dashboard_sender,
+                            navigation = navigation,
+                            dashboard_sender = dashboard_sender,
                         )
                     elif event.button == SHIFT_UP_BUTTON:
                         shift_gear(
                             state,
                             metrics,
                             1,
-                            navigation=navigation,
-                            dashboard_sender=dashboard_sender,
+                            navigation = navigation,
+                            dashboard_sender = dashboard_sender,
                         )
                     elif event.button == AUTONOMY_TOGGLE_BUTTON:
                         if not state["autonomous_mode"] and webcam_vision is None:
@@ -2390,7 +2658,7 @@ def run(model_choice=None, inference_host=None):
                                 state,
                                 metrics,
                                 "Autonomous Driving DISABLED.",
-                                cause="a",
+                                cause = "a",
                             )
                     elif event.button == AEB_TOGGLE_BUTTON:
                         metrics.aeb_enabled = not metrics.aeb_enabled
@@ -2414,8 +2682,10 @@ def run(model_choice=None, inference_host=None):
                             print("Navigation cancelled.")
                         else:
                             operator = navigation.advance()
+
                             if operator:
                                 navigation_operator_last = str(operator).upper()
+
                             if operator == "AUTO" and webcam_vision is not None:
                                 if engage_autonomous_mode(
                                     state,
@@ -2448,6 +2718,7 @@ def run(model_choice=None, inference_host=None):
                     # Track hat_x on the tuning page so hold-to-repeat can keep
                     # adjusting the selected value; clear it elsewhere/on release.
                     state["dpad_x_value"] = int(hat_x) if on_tuning_page else 0
+
                     if hat_x:
                         if on_tuning_page:
                             adjust_tuning_value(state, hardware, int(hat_x))
@@ -2457,10 +2728,13 @@ def run(model_choice=None, inference_host=None):
                             toggle_turn_signal(state, metrics, "left")
                         elif hat_x == 1:
                             toggle_turn_signal(state, metrics, "right")
+
                     if on_tuning_page and hat_y:
                         # Up/down selects the tuning row; no model cycling here.
                         cycle_tuning_row(state, int(hat_y))
+
                     state["dpad_y_value"] = 0 if on_tuning_page else int(hat_y)
+
                     if hat_y and not on_tuning_page:
                         active_model_choice = handle_dpad_y_action(
                             int(hat_y),
@@ -2470,7 +2744,7 @@ def run(model_choice=None, inference_host=None):
                             webcam_vision,
                             active_model_choice,
                             dashboard_sender,
-                            repeated=False,
+                            repeated = False,
                         )
 
             if shutdown_flag.is_set():
@@ -2497,6 +2771,7 @@ def run(model_choice=None, inference_host=None):
                 if nav_letter_repeat
                 else DPAD_SCROLL_REPEAT_INTERVAL_SEC,
             )
+
             if dpad_repeat_direction:
                 active_model_choice = handle_dpad_y_action(
                     dpad_repeat_direction,
@@ -2506,7 +2781,7 @@ def run(model_choice=None, inference_host=None):
                     webcam_vision,
                     active_model_choice,
                     dashboard_sender,
-                    repeated=True,
+                    repeated = True,
                 )
 
             update_auto_photo(state, metrics, webcam_vision, dashboard_sender)
@@ -2517,6 +2792,7 @@ def run(model_choice=None, inference_host=None):
                 jetson_client.observe_manual_steering(state["steering_servo_deg"])
 
             latest_scan = []
+
             if lidar_parser:
                 try:
                     if hasattr(lidar_parser, "get_latest_scan_state"):
@@ -2530,17 +2806,18 @@ def run(model_choice=None, inference_host=None):
                     print(f"LiDAR latest scan unavailable; ignoring LiDAR this loop: {exc}")
                     latest_scan = []
                     state["lidar_scan_fresh"] = False
+
                 obstacle_stop_threshold_m, obstacle_warn_threshold_m, hard_stop_threshold_m = (
                     get_speed_scaled_lidar_thresholds(metrics.smoothed_speed_mph)
                 )
                 direction, min_front, min_left, min_right, min_back = determine_turn_direction(
                     latest_scan,
-                    front_clear_threshold_m=0.8,
-                    side_clear_threshold_m=0.8,
-                    reverse_clear_threshold_m=0.5,
-                    critical_front_stop_threshold_m=0.3,
-                    obstacle_stop_threshold_m=obstacle_stop_threshold_m,
-                    obstacle_warn_threshold_m=obstacle_warn_threshold_m,
+                    front_clear_threshold_m = 0.8,
+                    side_clear_threshold_m = 0.8,
+                    reverse_clear_threshold_m = 0.5,
+                    critical_front_stop_threshold_m = 0.3,
+                    obstacle_stop_threshold_m = obstacle_stop_threshold_m,
+                    obstacle_warn_threshold_m = obstacle_warn_threshold_m,
                 )
                 state["direction_arrow"] = direction
                 state["lidar_front_dist"] = min_front
@@ -2569,30 +2846,36 @@ def run(model_choice=None, inference_host=None):
                 latest_scan,
                 dt,
                 dashboard_sender,
-                yaw_controller=yaw_controller,
-                imu_reader=imu_reader,
-                jetson_client=jetson_client,
-                active_model_choice=active_model_choice,
+                yaw_controller = yaw_controller,
+                imu_reader = imu_reader,
+                jetson_client = jetson_client,
+                active_model_choice = active_model_choice,
             )
+
             # buffer the exact frame just sent to Jon; saves a clip on the takeover edge
             if clip_recorder is not None:
                 clip_recorder.update(
                     bool(state["autonomous_mode"]), getattr(jetson_client, "last_jpeg", None)
                 )
+
             if influx.enabled:
                 _tel_fields, _tel_tags = _drive_telemetry(state, metrics, jetson_client)
-                influx.log(_tel_fields, tags=_tel_tags)
+                influx.log(_tel_fields, tags = _tel_tags)
+
             update_turn_signal_blink(state, metrics)
             update_dashboard_page_selection(state, metrics)
+
             if current_loop_time - metrics.dashboard_cpu_temp_last_sample_time >= 1.0:
                 metrics.dashboard_cpu_temp_c = get_cpu_temp()
                 metrics.dashboard_cpu_temp_last_sample_time = current_loop_time
+
                 # The asynchronous client refreshes these fields in its worker. Reading
                 # cached values here cannot wait on a powered-off or unreachable Jon.
                 if jetson_client is not None and not state["autonomous_mode"]:
                     state["jon_cpu_temp_c"] = jetson_client.jon_cpu_temp_c
                     state["jon_gpu_temp_c"] = jetson_client.jon_gpu_temp_c
                     state["infer_fps"] = jetson_client.infer_fps
+
             if current_loop_time - last_navigation_update >= NAVIGATION_UPDATE_INTERVAL_SEC:
                 last_navigation_update = current_loop_time
                 gps_state = (
@@ -2604,6 +2887,7 @@ def run(model_choice=None, inference_host=None):
                     metrics.smoothed_speed_mph * 0.44704,
                 )
                 navigation.set_start_from_gps(latest_nav.get("nearest_node", ""))
+
                 if not latest_nav.get("active"):
                     if navigation_operator_last == "AUTO" and latest_nav.get("arrived_visible"):
                         cancel_autonomous_mode(state, metrics, "Navigation arrived at destination.")
@@ -2632,11 +2916,13 @@ def run(model_choice=None, inference_host=None):
                                 state, metrics, "Navigation operator: human/manual segment."
                             )
                         navigation_operator_last = nav_operator
+
             # Motion-based page swap: tune on v1h3 (TUNE) while stopped, show v1h4
             # (YAW telemetry) while driving. Only toggles between these two pages,
             # so it never yanks you off any other page.
             speed_now_mph = float(getattr(metrics, "smoothed_speed_mph", 0.0))
             current_page_now = int(state.get("dashboard_page", 1))
+
             if speed_now_mph > 0.01 and current_page_now == STEERING_TRIM_DASHBOARD_PAGE:
                 set_dashboard_page(state, YAW_DASHBOARD_PAGE)  # v1h3 -> v1h4
                 metrics.dashboard_page_transition = "right"
@@ -2649,9 +2935,11 @@ def run(model_choice=None, inference_host=None):
                 and current_loop_time - last_dashboard_telemetry_update
                 >= HUB75_DASHBOARD_SEND_INTERVAL_SEC
             )
+
             if dashboard_update_due:
                 last_dashboard_telemetry_update = current_loop_time
                 camera_pixels = []
+
                 if state["dashboard_page"] == 11 and webcam_vision is not None:
                     if (
                         current_loop_time - last_dashboard_camera_update
@@ -2662,7 +2950,9 @@ def run(model_choice=None, inference_host=None):
                     camera_pixels = cached_dashboard_camera_pixels
                 else:
                     cached_dashboard_camera_pixels = []
+
                 lidar_dashboard_points = []
+
                 if state["dashboard_page"] == LIDAR_DASHBOARD_PAGE:
                     if (
                         current_loop_time - last_dashboard_lidar_update
@@ -2673,6 +2963,7 @@ def run(model_choice=None, inference_host=None):
                     lidar_dashboard_points = cached_dashboard_lidar_points
                 else:
                     cached_dashboard_lidar_points = []
+
                 dashboard_sent = dashboard_sender.send(
                     metrics.smoothed_speed_mph,
                     state["gear_mode"],
@@ -2680,53 +2971,54 @@ def run(model_choice=None, inference_host=None):
                     state["turn_signal_right_visible"],
                     get_dashboard_alert(state),
                     state["dashboard_brightness_percent"],
-                    dashboard_page=state["dashboard_page"],
-                    dashboard_page_transition=metrics.dashboard_page_transition,
-                    servo_deg=state.get(
+                    dashboard_page = state["dashboard_page"],
+                    dashboard_page_transition = metrics.dashboard_page_transition,
+                    servo_deg = state.get(
                         "steering_effective_servo_deg", state["steering_servo_deg"]
                     ),
-                    throttle_percent=state["dashboard_throttle_percent"],
-                    brake_percent=state["dashboard_brake_percent"],
-                    drive_mode=get_dashboard_drive_mode(state),
-                    lidar_points=lidar_dashboard_points,
-                    lidar_point_count=state["num_lidar_points"],
-                    lidar_lane_occupancy=state.get("lidar_lane_occupancy", ""),
-                    lidar_emergency_lane_occupancy=state.get("lidar_emergency_lane_occupancy", ""),
-                    lidar_lane_action=state.get("lidar_lane_action", "normal"),
-                    model_choice=active_model_choice,
-                    camera_confidence_percent=int(
+                    throttle_percent = state["dashboard_throttle_percent"],
+                    brake_percent = state["dashboard_brake_percent"],
+                    drive_mode = get_dashboard_drive_mode(state),
+                    lidar_points = lidar_dashboard_points,
+                    lidar_point_count = state["num_lidar_points"],
+                    lidar_lane_occupancy = state.get("lidar_lane_occupancy", ""),
+                    lidar_emergency_lane_occupancy = state.get("lidar_emergency_lane_occupancy", ""),
+                    lidar_lane_action = state.get("lidar_lane_action", "normal"),
+                    model_choice = active_model_choice,
+                    camera_confidence_percent = int(
                         round(max(0.0, min(1.0, state["camera_confidence"])) * 100.0)
                     ),
-                    cpu_temp_c=metrics.dashboard_cpu_temp_c,
-                    jon_cpu_temp_c=state.get("jon_cpu_temp_c", 0.0),
-                    jon_gpu_temp_c=state.get("jon_gpu_temp_c", 0.0),
-                    infer_fps=state.get("infer_fps", 0.0),
-                    camera_pixels=camera_pixels,
-                    photos_run=metrics.dashboard_photos_run,
-                    photos_all=metrics.dashboard_photos_all,
-                    camera_fps=webcam_vision.camera_fps if webcam_vision is not None else 0.0,
-                    system_status=get_system_status(state),
-                    nav_status=latest_nav,
-                    steering_trim_delta_deg=state["steering_trim_delta_deg"],
-                    steering_trim_total_deg=state["steering_trim_total_deg"],
-                    steering_center_offset=state["steering_center_offset"],
-                    tune_selected_row=state.get("tune_selected_row", 0),
-                    yaw_kp=state.get("yaw_kp", 0.0),
-                    yaw_ki=state.get("yaw_ki", 0.0),
-                    yaw_kd=state.get("yaw_kd", 0.0),
-                    yaw_rate_dps=state.get("yaw_rate_dps", 0.0),
-                    yaw_pid_correction_deg=state.get("yaw_pid_correction_deg", 0.0),
-                    yaw_pid_engaged=state.get("yaw_pid_engaged", False),
-                    steering_cmd_deg=state.get("steering_servo_deg", 90.0),
-                    autonomy_cause_code=metrics.auto_last_cause_code,
-                    autonomy_distance_m=metrics.auto_distance_cm / 100.0,
-                    autonomy_interv_per_km=(
+                    cpu_temp_c = metrics.dashboard_cpu_temp_c,
+                    jon_cpu_temp_c = state.get("jon_cpu_temp_c", 0.0),
+                    jon_gpu_temp_c = state.get("jon_gpu_temp_c", 0.0),
+                    infer_fps = state.get("infer_fps", 0.0),
+                    camera_pixels = camera_pixels,
+                    photos_run = metrics.dashboard_photos_run,
+                    photos_all = metrics.dashboard_photos_all,
+                    camera_fps = webcam_vision.camera_fps if webcam_vision is not None else 0.0,
+                    system_status = get_system_status(state),
+                    nav_status = latest_nav,
+                    steering_trim_delta_deg = state["steering_trim_delta_deg"],
+                    steering_trim_total_deg = state["steering_trim_total_deg"],
+                    steering_center_offset = state["steering_center_offset"],
+                    tune_selected_row = state.get("tune_selected_row", 0),
+                    yaw_kp = state.get("yaw_kp", 0.0),
+                    yaw_ki = state.get("yaw_ki", 0.0),
+                    yaw_kd = state.get("yaw_kd", 0.0),
+                    yaw_rate_dps = state.get("yaw_rate_dps", 0.0),
+                    yaw_pid_correction_deg = state.get("yaw_pid_correction_deg", 0.0),
+                    yaw_pid_engaged = state.get("yaw_pid_engaged", False),
+                    steering_cmd_deg = state.get("steering_servo_deg", 90.0),
+                    autonomy_cause_code = metrics.auto_last_cause_code,
+                    autonomy_distance_m = metrics.auto_distance_cm / 100.0,
+                    autonomy_interv_per_km = (
                         metrics.auto_intervention_count
                         / max(0.001, metrics.auto_distance_cm / 100.0 / 1000.0)
                     ),
-                    autonomy_avg_uptime_s=metrics.auto_time_s / max(1, metrics.auto_segments),
-                    run_number=dashboard_run_number,
+                    autonomy_avg_uptime_s = metrics.auto_time_s / max(1, metrics.auto_segments),
+                    run_number = dashboard_run_number,
                 )
+
                 if dashboard_sent:
                     metrics.dashboard_page_transition = ""
                     if photo_status in ("SAVE", "ERR"):
@@ -2735,12 +3027,13 @@ def run(model_choice=None, inference_host=None):
             if current_loop_time - last_log_time >= LOG_INTERVAL_SEC:
                 if dashboard_sender is not None:
                     state["dashboard_payload_json"] = dashboard_sender.get_last_payload_json()
+
                 log_data_to_csv(
                     csv_file,
                     csv_writer,
                     state,
                     metrics,
-                    psutil.cpu_percent(interval=None),
+                    psutil.cpu_percent(interval = None),
                     psutil.virtual_memory().percent,
                     metrics.dashboard_cpu_temp_c,
                 )
@@ -2754,43 +3047,59 @@ def run(model_choice=None, inference_host=None):
         shutdown_flag.set()
         apply_hard_stop_state(state, state.get("stop_reason") or "runtime_shutdown")
         write_hardware_hard_stop(hardware)
+
         if dashboard_sender is not None:
             state["dashboard_payload_json"] = dashboard_sender.get_last_payload_json()
+
         if state["event_quit_pressed"] and csv_writer:
             log_data_to_csv(
                 csv_file,
                 csv_writer,
                 state,
                 metrics,
-                psutil.cpu_percent(interval=None),
+                psutil.cpu_percent(interval = None),
                 psutil.virtual_memory().percent,
                 get_cpu_temp(),
             )
+
         dashboard_shutdown_sent = False
+
         if dashboard_sender and HUB75_DASHBOARD_SHUTDOWN_ON_EXIT:
             dashboard_sender.send_shutdown()
             dashboard_shutdown_sent = True
+
         if lidar_parser:
             lidar_parser.stop()
+
         if gps_reader:
             gps_reader.stop()
+
         if imu_reader:
             imu_reader.stop()
+
         finalize_photo_run(current_photo_run_dir)  # build <run>.json from the CSV on exit
+
         if webcam_vision:
             webcam_vision.stop()
+
         if jetson_client:
             jetson_client.close()
+
         if dashboard_sender:
             if HUB75_DASHBOARD_SHUTDOWN_ON_EXIT and not dashboard_shutdown_sent:
                 dashboard_sender.send_shutdown()
             dashboard_sender.close()
+
         hardware.cleanup()
+
         if csv_file:
             csv_file.close()
+
         _ship_logs_to_jon(jetson_host)
+
         if clip_recorder is not None:
             clip_recorder.ship_to_jon(jetson_host)
+
         influx.close()  # drain remaining telemetry to InfluxDB
         cleanup_photo_run_dir()
         pygame.quit()

@@ -1,16 +1,17 @@
 import RPi.GPIO as GPIO
 import time
 
-# Set up GPIO
+# BCM numbering identifies GPIO21, not physical header pin 21.
 GPIO.setmode(GPIO.BCM)
 GPIO.setup(21, GPIO.OUT)
 
-# Set up PWM on GPIO18 at 1000Hz
+# The requested PWM frequency is 440 Hz, but the duty cycle below is 100%.
+# That holds the output high rather than generating a 440 Hz square wave.
 pwm = GPIO.PWM(21, 440)
-pwm.start(100)  # 50% duty cycle
+pwm.start(100)
 
 try:
-    time.sleep(2)  # Play tone for 2 seconds
+    time.sleep(2)
 finally:
     pwm.stop()
     GPIO.cleanup()

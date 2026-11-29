@@ -31,34 +31,48 @@ MASK_THRESHOLD = 0.5
 
 
 def binary_mask(mask, shape):
+    # Validate the class values before combining instances. Thresholding an arbitrary label map
+    # as if it were binary could include unrelated objects.
     mask = np.asarray(mask)
+
     if mask.ndim != 2 or mask.shape != tuple(shape) or not np.isin(mask, [0, 1]).all():
         raise ValueError("Expected a binary mask at original image dimensions")
+
     return mask.astype(bool)
 
 
 def union_instances(masks, shape):
+    # A prompt can yield several proposals on one photo. The union asks which pixels any
+    # proposal covered, not which instance was best.
     masks = np.asarray(masks)
+
     if masks.ndim != 3:
         raise ValueError("Expected instance masks shaped N x height x width")
+
     # Transformers leaves an empty instance batch at the model's native resolution.
     if masks.shape[0] == 0:
-        return np.zeros(shape, dtype=bool)
+        return np.zeros(shape, dtype = bool)
+
     if masks.shape[1:] != tuple(shape):
         raise ValueError("Expected instance masks at original image dimensions")
+
     if not np.isin(masks, [0, 1]).all():
         raise ValueError("Instance masks must be binary")
-    return np.any(masks.astype(bool), axis=0)
+
+    return np.any(masks.astype(bool), axis = 0)
 
 
 def output_path(output, protected):
     output = output.resolve()
+
     if output.exists():
         raise ValueError("Use a new output directory; never replace prior results")
+
     for item in protected:
         item = item.resolve()
         if output == item or output in item.parents or item in output.parents:
             raise ValueError("Output must be separate from source and baseline trees")
+
     return output
 
 
@@ -66,39 +80,54 @@ def validate_inputs(audit):
     selection_path = audit / "comparison" / "selection.json"
     selection = json.loads(selection_path.read_text())
     frames = selection["frames"]
+
     if (
         tuple(f["prior_index"] for f in frames) != INDICES
         or selection["images"] != [f["image"] for f in frames]
         or len(set(selection["images"])) != 10
     ):
         raise ValueError("Expected the unchanged, ordered ten-frame audit selection")
+
     source, baseline = Path(selection["source"]), Path(selection["baseline"])
+
     if sha256(baseline / "manifest.json") != selection["baseline_manifest_sha256"]:
         raise ValueError("Baseline manifest changed")
+
     automatic = audit / "automatic-stages"
     config = json.loads((automatic / "config.json").read_text())
+
     if config["selection_sha256"] != sha256(selection_path):
         raise ValueError("Automatic SAM 2 stage trace belongs to another selection")
+
     for number, frame in enumerate(frames, 1):
         name = frame["image"]
+
         if Path(name).name != name:
             raise ValueError("Source image must be a plain filename")
+
         verify_record(baseline, frame["record"], source)
         record = json.loads((automatic / "records" / f"{number:02d}.json").read_text())
+
         if record["image"] != name or record["source_sha256"] != frame["record"]["source_sha256"]:
             raise ValueError("Automatic SAM 2 record does not match source")
+
         shape = tuple(reversed(frame["record"]["size"]))
-        raw_union = np.zeros(shape, dtype=bool)
+        raw_union = np.zeros(shape, dtype = bool)
+
         for detection in record["detections"]["detections"]:
             path = automatic / detection["raw_sam_mask"]
+
             if sha256(path) != detection["raw_sam_mask_sha256"]:
                 raise ValueError("Automatic SAM 2 candidate changed")
+
             if detection["class_id"] == 1:
                 with Image.open(path) as handle:
                     raw_union |= np.asarray(handle) == 1
+
         with Image.open(automatic / "masks" / f"{number:02d}-raw-sidewalk-union.png") as handle:
             if not np.array_equal(raw_union, np.asarray(handle) == 1):
                 raise ValueError("Automatic SAM 2 raw union differs from its candidates")
+
     return selection
 
 
@@ -114,16 +143,17 @@ def save_binary(out, name, mask):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--audit", type=Path, required=True)
-    parser.add_argument("--runtime", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--approval-status", choices=("not-confirmed", "confirmed"), required=True)
-    parser.add_argument("--validate-only", action="store_true")
+    parser = argparse.ArgumentParser(description = __doc__)
+    parser.add_argument("--audit", type = Path, required = True)
+    parser.add_argument("--runtime", type = Path, required = True)
+    parser.add_argument("--output", type = Path, required = True)
+    parser.add_argument("--approval-status", choices = ("not-confirmed", "confirmed"), required = True)
+    parser.add_argument("--validate-only", action = "store_true")
     args = parser.parse_args()
     selection = validate_inputs(args.audit)
     source, baseline = Path(selection["source"]), Path(selection["baseline"])
     out = output_path(args.output, [source, baseline, args.audit, args.runtime])
+
     if args.validate_only:
         print(
             json.dumps(
@@ -148,14 +178,16 @@ def main():
 
     if transformers.__version__ != TRANSFORMERS_VERSION:
         raise RuntimeError("Unexpected Transformers version; use the pinned audit runtime")
+
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required for this diagnostic")
+
     try:
         snapshot = Path(
             snapshot_download(
                 MODEL,
-                revision=REVISION,
-                allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "LICENSE*"],
+                revision = REVISION,
+                allow_patterns = ["*.json", "*.safetensors", "*.txt", "*.model", "LICENSE*"],
             )
         )
     except GatedRepoError:
@@ -163,20 +195,23 @@ def main():
             2,
             "Official SAM 3 checkpoint access is not approved for the current HF login. No inference performed.\n",
         )
+
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    processor = Sam3Processor.from_pretrained(snapshot, local_files_only=True)
+    processor = Sam3Processor.from_pretrained(snapshot, local_files_only = True)
     model = (
         Sam3Model.from_pretrained(
-            snapshot, local_files_only=True, dtype=torch.float32, attn_implementation="sdpa"
+            snapshot, local_files_only = True, dtype = torch.float32, attn_implementation = "sdpa"
         )
         .eval()
         .to("cuda")
     )
-    out.mkdir(parents=True, exist_ok=False)
+    out.mkdir(parents = True, exist_ok = False)
+
     for directory in ("masks", "raw", "panels", "records"):
         (out / directory).mkdir()
+
     config = {
         "created_utc": utc_now(),
         "model": MODEL,
@@ -213,14 +248,17 @@ def main():
     write_json(out / "selection.json", selection)
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     rows = []
+
     with torch.inference_mode():
         for number, frame in enumerate(selection["frames"], 1):
             name = frame["image"]
             verify_record(baseline, frame["record"], source)
+
             with Image.open(source / name) as handle:
                 image = handle.convert("RGB")
+
             shape = (image.height, image.width)
-            inputs = processor(images=image, text=PROMPT, return_tensors="pt").to("cuda")
+            inputs = processor(images = image, text = PROMPT, return_tensors = "pt").to("cuda")
             torch.cuda.synchronize()
             started = time.perf_counter()
             outputs = model(**inputs)
@@ -228,17 +266,17 @@ def main():
             seconds = time.perf_counter() - started
             result = processor.post_process_instance_segmentation(
                 outputs,
-                threshold=SCORE_THRESHOLD,
-                mask_threshold=MASK_THRESHOLD,
-                target_sizes=[shape],
+                threshold = SCORE_THRESHOLD,
+                mask_threshold = MASK_THRESHOLD,
+                target_sizes = [shape],
             )[0]
             masks = result["masks"].detach().cpu().numpy()
             union = union_instances(masks, shape)
             semantic = (
                 processor.post_process_semantic_segmentation(
                     outputs,
-                    target_sizes=[shape],
-                    threshold=MASK_THRESHOLD,
+                    target_sizes = [shape],
+                    threshold = MASK_THRESHOLD,
                 )[0]
                 .detach()
                 .cpu()
@@ -255,17 +293,24 @@ def main():
                     "semantic_seg",
                 )
             }
+
             if not all(np.isfinite(value).all() for value in raw.values()):
                 raise ValueError("Non-finite model output")
+
             raw_path = f"raw/{number:02d}.npz"
             np.savez_compressed(out / raw_path, **raw)
+
             with Image.open(baseline / frame["record"]["mask"]) as handle:
                 reviewed = np.asarray(handle) == 1
+
             automatic = args.audit / "automatic-stages" / "masks"
+
             with Image.open(automatic / f"{number:02d}-raw-sidewalk-union.png") as handle:
                 sam2_raw = np.asarray(handle) == 1
+
             with Image.open(automatic / f"{number:02d}-composed.png") as handle:
                 sam2_final = np.asarray(handle) == 1
+
             instances = [
                 save_binary(out, f"{number:02d}-instance-{i:03d}", binary_mask(mask, shape))
                 for i, mask in enumerate(masks)
@@ -314,8 +359,9 @@ def main():
                         "semantic_pixels": int(semantic.sum()),
                     }
                 ),
-                flush=True,
+                flush = True,
             )
+
     validate_inputs(args.audit)
     write_json(
         out / "summary.json",
@@ -325,7 +371,7 @@ def main():
             "note": "Unreviewed proposals; no accuracy, acceptance rate, or winning model established.",
         },
     )
-    print(str(out), flush=True)
+    print(str(out), flush = True)
 
 
 if __name__ == "__main__":

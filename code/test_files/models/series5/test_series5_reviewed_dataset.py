@@ -38,9 +38,9 @@ class ReviewedDatasetTests(unittest.TestCase):
         self.output = self.root / "dataset"
         self.number = 0
 
-    def candidate(self, values, scope="class-1-only", correction=False):
+    def candidate(self, values, scope = "class-1-only", correction = False):
         self.number += 1
-        pixels = np.asarray(values, dtype=np.uint8)
+        pixels = np.asarray(values, dtype = np.uint8)
         name = f"2026_07_02_run_1__photo_20260702_163850_{self.number:06d}.jpg"
         source = self.inputs / name
         Image.new("RGB", tuple(reversed(pixels.shape)), (self.number * 30, 100, 30)).save(source)
@@ -50,6 +50,7 @@ class ReviewedDatasetTests(unittest.TestCase):
         value = {"schema": "fixture-review", "decision": "correct"}
         when = "2026-11-09T04:53:43+00:00"
         package = "fixture-package"
+
         if correction:
             scope = "binary-class1-reference"
             value = {
@@ -72,6 +73,7 @@ class ReviewedDatasetTests(unittest.TestCase):
                     }
                 ],
             }
+
         evidence.write_text(json.dumps(value))
         return {
             "source_name": name,
@@ -108,32 +110,34 @@ class ReviewedDatasetTests(unittest.TestCase):
         return path
 
     def test_binary_uncertainty_is_preserved(self):
-        pixels = np.array([[0, 1, 255]], dtype=np.uint8)
+        pixels = np.array([[0, 1, 255]], dtype = np.uint8)
         labels, kind = binary_labels(pixels, "binary-class1-reference")
         np.testing.assert_array_equal(labels, pixels)
         self.assertEqual(kind, "binary-reference")
         self.assertFalse(np.shares_memory(labels, pixels))
 
     def test_unreviewed_classes_and_zero_become_ignore(self):
-        pixels = np.array([[0, 1, 2, 11, 255]], dtype=np.uint8)
+        # Positive-only annotations cannot establish what the unmarked surface is. Preserve that
+        # limitation when preparing training targets.
+        pixels = np.array([[0, 1, 2, 11, 255]], dtype = np.uint8)
         labels, kind = binary_labels(pixels, "class-1-only")
         np.testing.assert_array_equal(labels, [[255, 1, 255, 255, 255]])
         np.testing.assert_array_equal(pixels, [[0, 1, 2, 11, 255]])
         self.assertEqual(kind, "sidewalk-positive-only")
 
     def test_positive_only_pixels_remain_unchanged(self):
-        pixels = np.array([[1, 255, 1]], dtype=np.uint8)
+        pixels = np.array([[1, 255, 1]], dtype = np.uint8)
         np.testing.assert_array_equal(binary_labels(pixels, "class-1-only")[0], pixels)
 
     def test_invalid_mask_scope_ids_dtype_and_shape_rejected(self):
         for pixels, scope in (
-            (np.array([[2]], dtype=np.uint8), "binary-class1-reference"),
-            (np.array([[12]], dtype=np.uint8), "class-1-only"),
-            (np.array([[1]], dtype=np.int32), "class-1-only"),
-            (np.array([1], dtype=np.uint8), "class-1-only"),
-            (np.array([[1]], dtype=np.uint8), "unknown"),
+            (np.array([[2]], dtype = np.uint8), "binary-class1-reference"),
+            (np.array([[12]], dtype = np.uint8), "class-1-only"),
+            (np.array([[1]], dtype = np.int32), "class-1-only"),
+            (np.array([1], dtype = np.uint8), "class-1-only"),
+            (np.array([[1]], dtype = np.uint8), "unknown"),
         ):
-            with self.subTest(scope=scope, pixels=pixels), self.assertRaises(ValueError):
+            with self.subTest(scope = scope, pixels = pixels), self.assertRaises(ValueError):
                 binary_labels(pixels, scope)
 
     def test_binary_reference_preferred_over_newer_partial(self):
@@ -169,18 +173,19 @@ class ReviewedDatasetTests(unittest.TestCase):
             {"timestamp": "2026-11-19T00:00:00"},
         ):
             row = self.row(good, {**good, **change})
-            with self.subTest(change=change), self.assertRaises(ValueError):
+            with self.subTest(change = change), self.assertRaises(ValueError):
                 select_candidate(row)
 
     def test_reviewed_rle_decoded_exactly(self):
-        candidate = self.candidate([[0, 1, 255]], correction=True)
+        candidate = self.candidate([[0, 1, 255]], correction = True)
         pixels = candidate_pixels(candidate, Inputs(self.output))
         np.testing.assert_array_equal(pixels, [[0, 1, 255]])
 
     def test_rle_draft_wrong_identity_or_invalid_runs_rejected(self):
-        candidate = self.candidate([[0, 1, 255]], correction=True)
+        candidate = self.candidate([[0, 1, 255]], correction = True)
         path = Path(candidate["evidence_path"])
         original = json.loads(path.read_text())
+
         for change in (
             {"status": "draft"},
             {"source_sha256": "wrong"},
@@ -192,23 +197,26 @@ class ReviewedDatasetTests(unittest.TestCase):
             value["entries"][0].update(change)
             path.write_text(json.dumps(value))
             modified = {**candidate, "evidence_sha256": sha256(path)}
-            with self.subTest(change=change), self.assertRaises(ValueError):
+
+            with self.subTest(change = change), self.assertRaises(ValueError):
                 candidate_pixels(modified, Inputs(self.output))
 
     def test_source_mask_evidence_or_counts_tampering_rejected(self):
         for field in ("source_path", "mask_path", "evidence_path", "pixel_counts"):
             candidate = self.candidate([[1, 255]])
+
             if field == "pixel_counts":
                 candidate[field] = {"1": 2}
             else:
                 with Path(candidate[field]).open("ab") as handle:
                     handle.write(b"tamper")
-            with self.subTest(field=field), self.assertRaises(ValueError):
+
+            with self.subTest(field = field), self.assertRaises(ValueError):
                 candidate_pixels(candidate, Inputs(self.output))
 
     def test_export_and_receipt_preserve_originals_and_exclude_empty(self):
         candidates = [
-            self.candidate([[0, 1, 255]], correction=True),
+            self.candidate([[0, 1, 255]], correction = True),
             self.candidate([[1, 255, 255]]),
             self.candidate([[1, 2, 0]]),
             self.candidate([[255, 255, 255]]),
@@ -233,20 +241,26 @@ class ReviewedDatasetTests(unittest.TestCase):
     def test_duplicate_images_and_existing_output_rejected(self):
         candidate = self.candidate([[1, 255]])
         row = self.row(candidate)
+
         with self.assertRaises(ValueError):
             prepare(self.inventory([row, row]), self.output)
+
         self.output.mkdir()
         marker = self.output / "keep.txt"
         marker.write_text("keep")
+
         with self.assertRaises(FileExistsError):
             prepare(self.inventory([row]), self.output)
+
         self.assertEqual(marker.read_text(), "keep")
 
     def test_failed_export_does_not_publish_or_leave_staging_files(self):
         candidate = self.candidate([[1, 255]])
         candidate["pixels_sha256"] = "wrong"
+
         with self.assertRaises(ValueError):
             prepare(self.inventory([self.row(candidate)]), self.output)
+
         self.assertFalse(self.output.exists())
         self.assertFalse(list(self.root.glob("*.building-*")))
 
@@ -254,7 +268,8 @@ class ReviewedDatasetTests(unittest.TestCase):
         candidate = self.candidate([[0, 1]], "binary-class1-reference")
         prepare(self.inventory([self.row(candidate)]), self.output)
         mask = next((self.output / "masks").iterdir())
-        Image.fromarray(np.array([[1, 1]], dtype=np.uint8)).save(mask)
+        Image.fromarray(np.array([[1, 1]], dtype = np.uint8)).save(mask)
+
         with self.assertRaises(ValueError):
             verify_dataset(self.output)
 

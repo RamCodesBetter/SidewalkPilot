@@ -31,6 +31,8 @@
     syncing = false,
     ready = false;
 
+  // Rebuild each pixel row from value/count pairs. A run of 255 is uncertainty, not a long run
+  // of sidewalk.
   function decode(rle, size) {
     if (!Array.isArray(rle) || !rle.length || rle.length % 2) throw Error("Invalid mask RLE.");
     const result = new Uint8Array(size);
@@ -52,6 +54,8 @@
     return result;
   }
 
+  // Validate a saved review before attaching it to this bundle. Frame position alone is not a
+  // stable identity across samples.
   function checkedReviews(reviews) {
     if (!reviews || typeof reviews !== "object" || Array.isArray(reviews))
       throw Error("Invalid review records.");
@@ -247,6 +251,8 @@
       document.querySelector('[data-level="1"]').focus();
     } else closeLevel();
   }
+  // A correction level qualifies a needs-correction verdict. It is not a second accuracy score
+  // for the mask.
   function setLevel(level) {
     if (!ready || decision(state.method) !== "needs_correction" || ![1, 2, 3].includes(level))
       return;

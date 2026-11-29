@@ -114,13 +114,14 @@ current_video_filename = None  # To store the filename of the video being record
 
 PHOTO_DIR = "/home/Ram/Desktop/rc_car_media/photos"
 VIDEO_DIR = "/home/Ram/Desktop/rc_car_media/videos"
-os.makedirs(PHOTO_DIR, exist_ok=True)
-os.makedirs(VIDEO_DIR, exist_ok=True)
+os.makedirs(PHOTO_DIR, exist_ok = True)
+os.makedirs(VIDEO_DIR, exist_ok = True)
 
 
 def take_photo():
     """Captures a still photo and saves it to disk, applying a flip if configured."""
     global picam2
+
     if picam2:
         try:
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -133,6 +134,7 @@ def take_photo():
                 img = cv2.imread(filename)
                 if img is not None:
                     flipped_img = None
+
                     if CAMERA_FLIP_MODE == "HFLIP":
                         flipped_img = cv2.flip(img, 1)  # 1 for horizontal flip
                         print("Applying horizontal flip to photo with OpenCV.")
@@ -163,6 +165,7 @@ def take_photo():
         except Exception as e:
             print(f"Error taking photo: {e}")
             return False, f"Error taking photo: {e}"
+
     return False, "Camera not initialized."
 
 
@@ -175,6 +178,7 @@ def toggle_video_recording():
         video_recording_active, \
         video_start_timestamp, \
         current_video_filename
+
     if not picam2:
         return False, "Camera not initialized."
 
@@ -185,6 +189,7 @@ def toggle_video_recording():
                 picam2.stop_encoder()  # Stop the encoder
                 video_recorder_encoder = None
                 video_recorder_output = None
+
             video_recording_active = False
             print("Video recording stopped.")
 
@@ -197,6 +202,7 @@ def toggle_video_recording():
                 )
 
                 ffmpeg_command = ["ffmpeg", "-i", input_filename, "-vf"]
+
                 if CAMERA_FLIP_MODE == "HFLIP":
                     ffmpeg_command.append("hflip")
                     print(f"Applying horizontal flip to video: {input_filename}")
@@ -215,7 +221,7 @@ def toggle_video_recording():
                     print(f"Executing FFmpeg command: {' '.join(ffmpeg_command)}")
                     # Use subprocess.run to execute ffmpeg
                     result = subprocess.run(
-                        ffmpeg_command, capture_output=True, text=True, check=True
+                        ffmpeg_command, capture_output = True, text = True, check = True
                     )
                     print(f"FFmpeg stdout:\n{result.stdout}")
                     print(f"FFmpeg stderr:\n{result.stderr}")
@@ -236,6 +242,7 @@ def toggle_video_recording():
                     import traceback
 
                     traceback.print_exc()
+
             current_video_filename = None  # Reset after processing
 
             return True, "Video recording stopped and processed."
@@ -262,11 +269,13 @@ def toggle_video_recording():
             return True, f"Video recording started to {current_video_filename}"
         except Exception as e:
             print(f"Error starting video recording: {e}")
+
             if video_recorder_encoder:
                 try:
                     picam2.stop_encoder()
                 except:
                     pass
+
             video_recorder_encoder = None
             video_recorder_output = None
             video_recording_active = False
@@ -276,40 +285,40 @@ def toggle_video_recording():
 
 # Attempt to initialize GPIOs
 try:
-    headlight = PWMOutputDevice(headlight_pin, frequency=500, initial_value=0)
-    brakeL = PWMOutputDevice(brake_light_pin, frequency=500, initial_value=0)
-    indL = PWMOutputDevice(indicator_left_pin, frequency=500, initial_value=0)
-    indR = PWMOutputDevice(indicator_right_pin, frequency=500, initial_value=0)
-    horn = PWMOutputDevice(horn_pin, frequency=440, initial_value=0)
+    headlight = PWMOutputDevice(headlight_pin, frequency = 500, initial_value = 0)
+    brakeL = PWMOutputDevice(brake_light_pin, frequency = 500, initial_value = 0)
+    indL = PWMOutputDevice(indicator_left_pin, frequency = 500, initial_value = 0)
+    indR = PWMOutputDevice(indicator_right_pin, frequency = 500, initial_value = 0)
+    horn = PWMOutputDevice(horn_pin, frequency = 440, initial_value = 0)
 
-    ir_sensor_f = DigitalInputDevice(IR_SENSOR_F_PIN, pull_up=True)
-    ir_sensor_b = DigitalInputDevice(IR_SENSOR_B_PIN, pull_up=True)
+    ir_sensor_f = DigitalInputDevice(IR_SENSOR_F_PIN, pull_up = True)
+    ir_sensor_b = DigitalInputDevice(IR_SENSOR_B_PIN, pull_up = True)
 
     steering_servo = Servo(
         STEERING_SERVO_PIN,
-        min_pulse_width=1 / 1000,
-        max_pulse_width=2 / 1000,
-        frame_width=20 / 1000,
+        min_pulse_width = 1 / 1000,
+        max_pulse_width = 2 / 1000,
+        frame_width = 20 / 1000,
     )
 
     # Motor control initialization using selected GPIO pins
     # These assignments map the logical "fwd" and "bwd" to their respective physical pins.
     # We will handle any necessary inversion in the update_gpio function based on observed behavior.
     motor_left_fwd = PWMOutputDevice(
-        MOTOR_LEFT_FWD_PIN, frequency=1000, initial_value=0
+        MOTOR_LEFT_FWD_PIN, frequency = 1000, initial_value = 0
     )  # Connect to BIN2 (Left Motor Forward)
     motor_left_bwd = PWMOutputDevice(
-        MOTOR_LEFT_BWD_PIN, frequency=1000, initial_value=0
+        MOTOR_LEFT_BWD_PIN, frequency = 1000, initial_value = 0
     )  # Connect to BIN1 (Left Motor Reverse)
     motor_right_fwd = PWMOutputDevice(
-        MOTOR_RIGHT_FWD_PIN, frequency=1000, initial_value=0
+        MOTOR_RIGHT_FWD_PIN, frequency = 1000, initial_value = 0
     )  # Connect to AIN2 (Right Motor Forward)
     motor_right_bwd = PWMOutputDevice(
-        MOTOR_RIGHT_BWD_PIN, frequency=1000, initial_value=0
+        MOTOR_RIGHT_BWD_PIN, frequency = 1000, initial_value = 0
     )  # Connect to AIN1 (Right Motor Reverse)
 
     # Hall Sensor for Speedometer (configured as input with pull-up)
-    hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up=True)
+    hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up = True)
     # Attach callback for both rising and falling edges to accurately count pulses for Hall sensor
     hall_sensor.when_activated = pulse_detected
     hall_sensor.when_deactivated = pulse_detected
@@ -350,7 +359,7 @@ except Exception as e:
 
     # Define dummy classes for continued operation without GPIO, to prevent errors if hardware isn't connected
     class DummyPWM:
-        def __init__(self, pin=None, frequency=None, initial_value=None):
+        def __init__(self, pin = None, frequency = None, initial_value = None):
             self.pin = pin
             self._value = initial_value if initial_value is not None else 0
 
@@ -366,7 +375,7 @@ except Exception as e:
             pass
 
     class DummyDigitalInput:
-        def __init__(self, pin=None, pull_up=None):
+        def __init__(self, pin = None, pull_up = None):
             self.pin = pin
             self._value = 0  # Simulate no obstacle by default
 
@@ -378,7 +387,7 @@ except Exception as e:
             pass
 
     class DummyServo:
-        def __init__(self, pin=None, min_pulse_width=None, max_pulse_width=None, frame_width=None):
+        def __init__(self, pin = None, min_pulse_width = None, max_pulse_width = None, frame_width = None):
             self.pin = pin
             self._value = 0
             self.is_active = False
@@ -447,6 +456,7 @@ def check_aeb():
     If an obstacle is detected, AEB is activated, forcing brake and zero throttle.
     """
     global aeb_triggered_by_sensor, state
+
     if not gpio_initialized:
         state["aeb_active"] = False
         return
@@ -474,6 +484,7 @@ def check_aeb():
             # Force brake and zero throttle when AEB is active
             state["brake"] = True
             state["throttle"] = 0.0
+
             # Deactivate cruise control if AEB triggers
             if state.get("cc_active", False):
                 state["cc_active"] = False
@@ -492,6 +503,8 @@ def calculate_speed(dt):
     Calculates the current speed in MPH based on Hall sensor pulses.
     Applies exponential moving average for smoothing.
     """
+    # Wheel pulses measure increments of motion. Their timing is needed to convert a pulse count
+    # into a speed estimate.
     global g_previous_pulse_count, g_previous_speed_calculation_time
     global g_current_raw_mph, g_smoothed_speed_mph
 
@@ -550,8 +563,10 @@ def update_gpio(dt):
         dt (float): The time elapsed since the last update, in seconds.
     """
     global g_smoothed_speed_mph  # Reference the global smoothed speed
+
     if not gpio_initialized:
         return
+
     current_time = time.time()
 
     # Steering Servo
@@ -584,6 +599,7 @@ def update_gpio(dt):
     if state["gear_mode"] == "P":  # Park
         desired_motor_pwm = 0.0
         state["brake"] = True  # Force brake in Park
+
         # Deactivate cruise control if gear is Park
         if state.get("cc_active", False):
             state["cc_active"] = False
@@ -592,6 +608,7 @@ def update_gpio(dt):
     elif state["gear_mode"] == "N":  # Neutral
         desired_motor_pwm = 0.0
         state["brake"] = False  # No brake in Neutral (car can coast/roll freely)
+
         # Deactivate cruise control if gear is Neutral
         if state.get("cc_active", False):
             state["cc_active"] = False
@@ -669,6 +686,7 @@ def update_gpio(dt):
     elif abs(desired_motor_pwm) < abs(state["current_motor_pwm"]):
         # Decelerating: move current_motor_pwm towards desired_motor_pwm by a deceleration rate
         deceleration_rate = COASTING_RATE  # Default for coasting
+
         if state["aeb_active"]:
             deceleration_rate = AEB_RATE
         elif state["brake"] and state["gear_mode"] not in ["P", "N"]:
@@ -714,11 +732,13 @@ def update_gpio(dt):
 
     # Headlights (Night Mode)
     new_headlight_value = 1.0 if state["night_mode"] else 0.0
+
     if headlight.value != new_headlight_value:
         headlight.value = new_headlight_value
 
     # Brake Light
     new_brake_light_value = 0.0
+
     if current_effective_brake_state:  # Manual brake or AEB
         new_brake_light_value = 1.0
     elif (
@@ -756,12 +776,14 @@ def update_gpio(dt):
 
     if indL.value != new_indL_value:
         indL.value = new_indL_value
+
     if indR.value != new_indR_value:
         indR.value = new_indR_value
 
     # Horn
     # Horn should be disabled if steering is active (i.e., state["steer"] is not close to 0)
     new_horn_value = 0.5 if state["horn"] and abs(state["steer"]) < IDLE_STEERING_THRESHOLD else 0.0
+
     if horn.value != new_horn_value:
         horn.value = new_horn_value
 
@@ -778,6 +800,7 @@ def cmd_thread():
     global state, g_smoothed_speed_mph, video_recording_active, video_start_timestamp, current_video_filename  # Access global smoothed speed and camera states
     server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
     try:
         server_socket.bind(("0.0.0.0", CMD_PORT))
     except Exception as e:
@@ -796,6 +819,7 @@ def cmd_thread():
                 conn, addr = server_socket.accept()
                 print(f"Z2W client connected from: {addr}")
                 conn.settimeout(0.1)
+
                 with conn:
                     # TCP reads bytes, not commands. Keep the unfinished suffix
                     # for the next read when a command spans two network packets.
@@ -803,18 +827,21 @@ def cmd_thread():
                     while not shutdown_flag.is_set():
                         try:
                             chunk = conn.recv(1024 * 1024)
+
                             if not chunk:
                                 print(
                                     "Z2W client disconnected (received empty chunk). Signalling server shutdown."
                                 )
                                 shutdown_flag.set()
                                 break
+
                             data_buffer += chunk
 
                             while True:  # Process all complete JSON objects in the buffer
                                 try:
                                     decoded_data_str = data_buffer.decode("utf-8")
                                     idx = decoded_data_str.find("}")
+
                                     if idx == -1:  # No complete JSON object found yet
                                         break
 
@@ -846,6 +873,7 @@ def cmd_thread():
                                         state["throttle"] = (
                                             0.0  # Client throttle is ignored if brake is active
                                         )
+
                                         # When manual brake or AEB is active, cruise control must be deactivated
                                         if state.get("cc_active", False):
                                             state["cc_active"] = False
@@ -876,6 +904,7 @@ def cmd_thread():
                                     )
                                     new_indicators = command.get("indicators", state["indicators"])
                                     new_hazard = bool(command.get("hazard", state["hazard"]))
+
                                     if (
                                         new_indicators != state["indicators"]
                                         or new_hazard != state["hazard"]
@@ -885,6 +914,7 @@ def cmd_thread():
                                         blink_state["left_on"] = True
                                         blink_state["right_on"] = True
                                         blink_state["last_toggle_time"] = time.time()
+
                                     state["horn"] = bool(command.get("horn", state["horn"]))
 
                                     # Cruise control can only be active if not braking (manual or AEB) AND in Drive mode
@@ -919,6 +949,7 @@ def cmd_thread():
                                             print(
                                                 "Cruise Control deactivated due to braking, AEB, gas input, or not in Drive mode (server-side)."
                                             )
+
                                         state["cc_active"] = False
                                         state["cc_target_speed"] = 0  # Reset target speed
 
@@ -995,7 +1026,9 @@ def cmd_thread():
                         conn.close()
                     except:
                         pass
+
                 conn = None  # Reset conn for the next iteration of the while loop
+
                 if not shutdown_flag.is_set():  # Only print if not shutting down entirely
                     print("Client connection closed. Listening for new connection.")
 
@@ -1011,6 +1044,7 @@ def cmd_thread():
 # --- MAIN EXECUTION ---
 if __name__ == "__main__":
     print("RC Car Command Server Starting...")
+
     if gpio_initialized:
         print(
             f"AEB will be in a grace period for {AEB_GRACE_PERIOD_SECONDS} seconds from script start."
@@ -1023,10 +1057,11 @@ if __name__ == "__main__":
         )
         print(f"If ir_sensor.value is 0 (LEDs off, as reported), AEB should remain OFF.")
 
-    cmd_thread_instance = threading.Thread(target=cmd_thread, daemon=True)
+    cmd_thread_instance = threading.Thread(target = cmd_thread, daemon = True)
     cmd_thread_instance.start()
 
     last_update_time = time.time()
+
     try:
         while not shutdown_flag.is_set():
             current_loop_time = time.time()
@@ -1046,7 +1081,8 @@ if __name__ == "__main__":
 
         if cmd_thread_instance and cmd_thread_instance.is_alive():
             print("Waiting for command thread to exit...")
-            cmd_thread_instance.join(timeout=2.5)
+            cmd_thread_instance.join(timeout = 2.5)
+
             if cmd_thread_instance.is_alive():
                 print("Warning: Command thread did not exit cleanly after join attempt.")
 
@@ -1056,15 +1092,19 @@ if __name__ == "__main__":
                 if hasattr(headlight, "value"):
                     headlight.value = 0.0
                     headlight.close()
+
                 if hasattr(brakeL, "value"):
                     brakeL.value = 0.0
                     brakeL.close()
+
                 if hasattr(indL, "value"):
                     indL.value = 0.0
                     indL.close()
+
                 if hasattr(indR, "value"):
                     indR.value = 0.0
                     indR.close()
+
                 if hasattr(horn, "value"):
                     horn.value = 0.0
                     horn.close()
@@ -1077,11 +1117,13 @@ if __name__ == "__main__":
                         steering_servo.detach()
                     except Exception as e_servo_detach:
                         print(f"Note: Error during servo detach during cleanup: {e_servo_detach}")
+
                 if hasattr(steering_servo, "close"):
                     steering_servo.close()
 
                 if hasattr(ir_sensor_f, "close"):
                     ir_sensor_f.close()
+
                 if hasattr(ir_sensor_b, "close"):
                     ir_sensor_b.close()
 
@@ -1093,12 +1135,15 @@ if __name__ == "__main__":
                 if hasattr(motor_left_fwd, "value"):
                     motor_left_fwd.value = 0.0
                     motor_left_fwd.close()
+
                 if hasattr(motor_left_bwd, "value"):
                     motor_left_bwd.value = 0.0
                     motor_left_bwd.close()
+
                 if hasattr(motor_right_fwd, "value"):
                     motor_right_fwd.value = 0.0
                     motor_right_fwd.close()
+
                 if hasattr(motor_right_bwd, "value"):
                     motor_right_bwd.value = 0.0
                     motor_right_bwd.close()
@@ -1121,6 +1166,7 @@ if __name__ == "__main__":
                     print("Stopping active video recording during shutdown.")
                     if video_recorder_encoder:
                         picam2.stop_encoder()
+
                 picam2.stop()  # Stop the camera itself
                 picam2.close()
                 print("Camera closed.")

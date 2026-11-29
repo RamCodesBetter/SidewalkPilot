@@ -76,6 +76,8 @@ void setup() {
   Serial1.println("READY"); // the Pi can wait for this line
 }
 
+// Subtract the measured resting offset from the gyro readings. The resulting stream is angular
+// rate, not an absolute compass heading.
 void loop() {
   float gx = imu.readFloatGyroX() - bias_x; // deg/s
   float gy = imu.readFloatGyroY() - bias_y;

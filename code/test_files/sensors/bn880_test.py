@@ -43,12 +43,15 @@ _CORRECTION = [
 
 def _apply_correction(raw):
     """Interpolate correction table to map raw heading to true heading."""
+
     for i in range(len(_CORRECTION) - 1):
         r0, t0 = _CORRECTION[i]
         r1, t1 = _CORRECTION[i + 1]
+
         if r0 <= raw <= r1:
             frac = (raw - r0) / (r1 - r0)
             return (t0 + frac * (t1 - t0)) % 360.0
+
     return raw
 
 
@@ -65,10 +68,14 @@ gps_state = {"lat": None, "lon": None, "fix": False, "sats": 0, "alt": None}
 # ── GPS thread ──────────────────────────────────────────────────────────────
 def parse_nmea_gga(line):
     """Parse $GPGGA or $GNGGA and update gps_state."""
+    # GPS latitude and longitude fields include minutes; reading the fields as ordinary decimal
+    # degrees would put the fix in the wrong place.
     try:
         parts = line.strip().split(",")
+
         if len(parts) < 10:
             return
+
         if parts[6] == "0" or parts[6] == "":
             gps_state["fix"] = False
             return
@@ -76,12 +83,15 @@ def parse_nmea_gga(line):
         def dm_to_dd(dm, hemi):
             if not dm:
                 return None
+
             dot = dm.index(".")
             deg = float(dm[: dot - 2])
             mins = float(dm[dot - 2 :])
             dd = deg + mins / 60.0
+
             if hemi in ("S", "W"):
                 dd = -dd
+
             return dd
 
         gps_state["lat"] = dm_to_dd(parts[2], parts[3])
@@ -95,14 +105,14 @@ def parse_nmea_gga(line):
 
 def gps_thread():
     try:
-        ser = serial.Serial(GPS_PORT, GPS_BAUD, timeout=1)
+        ser = serial.Serial(GPS_PORT, GPS_BAUD, timeout = 1)
         print(f"GPS: connected on {GPS_PORT} @ {GPS_BAUD}")
     except Exception as e:
         print(f"GPS: failed to open {GPS_PORT}: {e}")
         return
     while True:
         try:
-            line = ser.readline().decode("ascii", errors="ignore")
+            line = ser.readline().decode("ascii", errors = "ignore")
             if line.startswith(("$GPGGA", "$GNGGA")):
                 parse_nmea_gga(line)
         except Exception:
@@ -130,8 +140,10 @@ def read_heading(bus):
     x = s16(data[0], data[1])
     y = s16(data[4], data[5])
     heading = math.degrees(math.atan2((y - HARD_IRON_Y) * SOFT_IRON_SCALE_Y, -(x - HARD_IRON_X)))
+
     if heading < 0:
         heading += 360.0
+
     heading = (heading + 180.0 - 30.0) % 360.0
     return _apply_correction(heading)
 
@@ -143,6 +155,7 @@ def calibrate():
     Collects X/Y samples, finds min/max, computes hard-iron offsets.
     Keep the sensor flat and away from other metal during calibration.
     """
+
     try:
         bus = smbus2.SMBus(I2C_BUS)
         init_qmc(bus)
@@ -179,8 +192,8 @@ def calibrate():
             print(
                 f"\r  samples={samples:4d}  x=[{x_min:6d},{x_max:6d}]  y=[{y_min:6d},{y_max:6d}]"
                 f"  offset=({offset_x:.1f}, {offset_y:.1f})",
-                end="",
-                flush=True,
+                end = "",
+                flush = True,
             )
             time.sleep(0.05)
     except KeyboardInterrupt:
@@ -200,7 +213,7 @@ def calibrate():
 # ── Main ────────────────────────────────────────────────────────────────────
 def main():
     # Start GPS thread
-    t = threading.Thread(target=gps_thread, daemon=True)
+    t = threading.Thread(target = gps_thread, daemon = True)
     t.start()
 
     # Init compass
@@ -220,6 +233,7 @@ def main():
 
     while True:
         heading_str = "---.-°"
+
         if compass_ok:
             try:
                 h = read_heading(bus)
@@ -242,8 +256,9 @@ if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--calibrate", action="store_true", help="Run hard-iron calibration")
+    ap.add_argument("--calibrate", action = "store_true", help = "Run hard-iron calibration")
     args = ap.parse_args()
+
     try:
         if args.calibrate:
             calibrate()

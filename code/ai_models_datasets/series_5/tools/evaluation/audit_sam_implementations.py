@@ -44,9 +44,13 @@ REASONS = (
 
 
 def agreement(a, b):
-    a, b = np.asarray(a, dtype=bool), np.asarray(b, dtype=bool)
+    # Compare predicted pixel sets, not confidence values: two detectors can give similar scores
+    # while outlining different pavement.
+    a, b = np.asarray(a, dtype = bool), np.asarray(b, dtype = bool)
+
     if a.shape != b.shape or a.ndim != 2:
         raise ValueError("Expected equally sized two-dimensional masks")
+
     union = int(np.count_nonzero(a | b))
     return {
         "iou": float(np.count_nonzero(a & b) / union) if union else None,
@@ -58,7 +62,7 @@ def agreement(a, b):
 def selected_pixels(masks, scores, points, labels):
     selected, consistent = choose_mask(masks, scores, points, labels)
     raw_best = int(np.argmax(scores))
-    gated = masks[selected] if selected is not None else np.zeros_like(masks[0], dtype=bool)
+    gated = masks[selected] if selected is not None else np.zeros_like(masks[0], dtype = bool)
     return gated, {
         "selected": selected,
         "point_consistent": consistent,
@@ -68,6 +72,8 @@ def selected_pixels(masks, scores, points, labels):
 
 
 def check_weights(original, converted, converter_path):
+    # Compare implementations using the intended weights; a preprocessing comparison is hard to
+    # interpret if the detector parameters also changed.
     import torch
 
     # Execute only the upstream pure key-mapping definition, not its converter CLI.
@@ -81,10 +87,12 @@ def check_weights(original, converted, converter_path):
         )
         or (isinstance(n, ast.FunctionDef) and n.name == "replace_keys")
     ]
+
     if len(nodes) != 2:
         raise ValueError("Unexpected upstream conversion helper structure")
+
     namespace = {"re": re, "torch": torch}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(converter_path), "exec"), namespace)
+    exec(compile(ast.Module(body = nodes, type_ignores = []), str(converter_path), "exec"), namespace)
     mapped = namespace["replace_keys"](original, None)
     missing = [key for key in converted if key not in mapped]
     unequal = [
@@ -99,21 +107,25 @@ def check_weights(original, converted, converter_path):
         "upstream_conversion_sha256": sha256(converter_path),
         "unused_original_video_keys": sorted(set(mapped) - set(converted)),
     }
+
     if missing or unequal:
         raise ValueError("Checkpoints do not match: " + json.dumps(report))
+
     return report
 
 
 def save_variant(out, prefix, masks, scores, points, labels, logits):
     gated, detail = selected_pixels(masks, scores, points, labels)
     mask_paths = []
+
     for i, mask in enumerate(masks):
         relative = f"masks/{prefix}-{i}.png"
         Image.fromarray(np.where(mask, 1, 255).astype(np.uint8)).save(out / relative)
         mask_paths.append({"path": relative, "sha256": sha256(out / relative)})
+
     detail["masks"] = mask_paths
     detail["low_res_logits"] = f"logits/{prefix}.npz"
-    np.savez_compressed(out / detail["low_res_logits"], logits=logits)
+    np.savez_compressed(out / detail["low_res_logits"], logits = logits)
     detail["low_res_logits_sha256"] = sha256(out / detail["low_res_logits"])
     detail["class_1_pixels"] = int(gated.sum())
     return gated, detail
@@ -124,35 +136,44 @@ def make_panel(path, image, views, heading):
     width, height = 640, 390
     sheet = Image.new("RGB", (columns * width, ((len(views) + 2) // 3) * height + 28), "white")
     draw = ImageDraw.Draw(sheet)
-    draw.text((8, 6), heading, fill="black")
+    draw.text((8, 6), heading, fill = "black")
+
     for i, (label, mask) in enumerate(views):
         x, y = (i % columns) * width, (i // columns) * height + 28
-        draw.text((x + 8, y + 4), label, fill="black")
+        draw.text((x + 8, y + 4), label, fill = "black")
         view = image if mask is None else focus_overlay(image, np.where(mask, 1, 255))
         sheet.paste(view.resize((640, 360)), (x, y + 26))
-    sheet.save(path, quality=93)
+
+    sheet.save(path, quality = 93)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pilot", type=Path, required=True)
-    parser.add_argument("--review", type=Path, required=True)
-    parser.add_argument("--dependencies", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser = argparse.ArgumentParser(description = __doc__)
+    parser.add_argument("--pilot", type = Path, required = True)
+    parser.add_argument("--review", type = Path, required = True)
+    parser.add_argument("--dependencies", type = Path, required = True)
+    parser.add_argument("--output", type = Path, required = True)
     args = parser.parse_args()
+
     if args.output.exists():
         parser.error("Use a new output directory")
+
     manifest, reviews = review_rows(args.pilot, args.review)
+
     if len(manifest["images"]) != 20:
         parser.error("Expected the reviewed 20-image correction diagnostic")
+
     source = Path(manifest["contract"]["source"])
     frames = []
+
     for index, reason in zip(INDICES, REASONS):
         name = manifest["images"][index - 1]
         record = json.loads((args.pilot / "records" / (Path(name).stem + ".json")).read_text())
         verify_record(args.pilot, record, source)
+
         if record["prompt"] is None:
             raise ValueError("Matched point comparison requires existing explicit prompts")
+
         frames.append(
             {
                 "prior_index": index,
@@ -162,14 +183,20 @@ def main():
                 "record": record,
             }
         )
+
     if Counter(f["review"] for f in frames) != {"needs_correction": 8, "correct": 2}:
         raise ValueError("Unexpected review selection")
+
     out = args.output.resolve()
+
     if source == out or source in out.parents or out in source.parents:
         raise ValueError("Output must be outside the source tree")
+
     out.mkdir()
+
     for directory in ("masks", "logits", "panels", "records"):
         (out / directory).mkdir()
+
     selection = {
         "created_utc": utc_now(),
         "baseline": str(args.pilot),
@@ -189,12 +216,14 @@ def main():
     from transformers import Sam2Model, Sam2Processor
 
     torch.set_num_threads(4)
+
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
+
     checkpoint = args.dependencies / "sam2.1_hiera_large.pt"
-    processor = Sam2Processor.from_pretrained(MODEL, revision=REVISION, local_files_only=True)
-    hf = Sam2Model.from_pretrained(MODEL, revision=REVISION, local_files_only=True).eval()
-    original_weights = torch.load(checkpoint, map_location="cpu", weights_only=True)["model"]
+    processor = Sam2Processor.from_pretrained(MODEL, revision = REVISION, local_files_only = True)
+    hf = Sam2Model.from_pretrained(MODEL, revision = REVISION, local_files_only = True).eval()
+    original_weights = torch.load(checkpoint, map_location = "cpu", weights_only = True)["model"]
     weight_report = check_weights(
         original_weights, hf.state_dict(), args.dependencies / "convert_sam2_video_to_hf.py"
     )
@@ -204,16 +233,16 @@ def main():
     native = build_sam2(
         "configs/sam2.1/sam2.1_hiera_l.yaml",
         str(checkpoint),
-        device="cuda",
-        apply_postprocessing=True,
+        device = "cuda",
+        apply_postprocessing = True,
     )
-    predictor = SAM2ImagePredictor(native, max_hole_area=0, max_sprinkle_area=0)
+    predictor = SAM2ImagePredictor(native, max_hole_area = 0, max_sprinkle_area = 0)
     config = {
         "model": MODEL,
         "revision": REVISION,
         "official_checkpoint_sha256": sha256(checkpoint),
         "official_git_commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=args.dependencies / "sam2", text=True
+            ["git", "rev-parse", "HEAD"], cwd = args.dependencies / "sam2", text = True
         ).strip(),
         "runner_sha256": sha256(Path(__file__)),
         "dtype": "float32",
@@ -241,20 +270,24 @@ def main():
     write_json(out / "config.json", config)
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     results = []
+
     with torch.inference_mode():
         for number, frame in enumerate(frames, 1):
             name, record = frame["image"], frame["record"]
+
             with Image.open(source / name) as handle:
                 image = handle.convert("RGB")
+
             with Image.open(args.pilot / record["mask"]) as handle:
                 reviewed = np.asarray(handle) == 1
+
             points, labels = validate_points(record["prompt"], image.width, image.height)
             inputs = processor(
-                images=image, input_points=[[points]], input_labels=[[labels]], return_tensors="pt"
+                images = image, input_points = [[points]], input_labels = [[labels]], return_tensors = "pt"
             ).to("cuda")
             native_pixels = predictor._transforms(np.asarray(image)).unsqueeze(0).to("cuda")
             transformed_points = predictor._transforms.transform_coords(
-                torch.tensor(points, device="cuda", dtype=torch.float32),
+                torch.tensor(points, device = "cuda", dtype = torch.float32),
                 True,
                 (image.height, image.width),
             )
@@ -268,22 +301,26 @@ def main():
             }
             predictor.set_image(np.asarray(image))
             variants, arrays, all_masks = {}, {}, {}
+
             # One-variable comparisons: engine; resize order; then mask-output mode.
             for multi in (True, False):
                 suffix = "multi" if multi else "single"
                 for engine in ("hf_native", "official_native", "hf_official_pixels"):
                     key = engine + "_" + suffix
+
                     if engine == "official_native":
                         masks, scores, logits = predictor.predict(
-                            point_coords=np.asarray(points, dtype=np.float32),
-                            point_labels=np.asarray(labels),
-                            multimask_output=multi,
+                            point_coords = np.asarray(points, dtype = np.float32),
+                            point_labels = np.asarray(labels),
+                            multimask_output = multi,
                         )
                     else:
                         values = dict(inputs)
+
                         if engine == "hf_official_pixels":
                             values["pixel_values"] = native_pixels
-                        result = hf(**values, multimask_output=multi)
+
+                        result = hf(**values, multimask_output = multi)
                         masks = (
                             processor.post_process_masks(
                                 result.pred_masks.cpu(), inputs.original_sizes.cpu()
@@ -294,13 +331,16 @@ def main():
                         )
                         scores = result.iou_scores.cpu().numpy().ravel()
                         logits = result.pred_masks[0, 0].cpu().numpy()
+
                     arrays[key], variants[key] = save_variant(
                         out, f"{number:02d}-{key}", masks, scores, points, labels, logits
                     )
                     all_masks[key] = masks
+
             # Reproduce the delivered bounded feedback policy separately from raw parity.
-            result = hf(**inputs, multimask_output=True)
+            result = hf(**inputs, multimask_output = True)
             trace = []
+
             for step in range(4):
                 masks = (
                     processor.post_process_masks(
@@ -314,13 +354,16 @@ def main():
                 selected, _ = choose_mask(masks, scores, points, labels)
                 seed, violations = refinement_seed(masks, scores, points, labels)
                 trace.append({"step": step, "selected": selected, "point_violations": violations})
+
                 if selected is not None or step == 3 or seed is None:
                     break
+
                 result = hf(
                     **inputs,
-                    input_masks=result.pred_masks[:, 0, seed : seed + 1].detach(),
-                    multimask_output=True,
+                    input_masks = result.pred_masks[:, 0, seed : seed + 1].detach(),
+                    multimask_output = True,
                 )
+
             arrays["hf_delivered_policy"], variants["hf_delivered_policy"] = save_variant(
                 out,
                 f"{number:02d}-hf_delivered_policy",
@@ -331,6 +374,7 @@ def main():
                 result.pred_masks[0, 0].cpu().numpy(),
             )
             pairwise = {}
+
             for first, second in (
                 ("hf_native_multi", "official_native_multi"),
                 ("hf_official_pixels_multi", "official_native_multi"),
@@ -340,7 +384,9 @@ def main():
                 ("official_native_multi", "official_native_single"),
             ):
                 pairwise[first + "__" + second] = agreement(arrays[first], arrays[second])
+
             raw_parity = {}
+
             for suffix in ("multi", "single"):
                 for first in ("hf_native", "hf_official_pixels"):
                     raw_parity[first + "_" + suffix] = [
@@ -349,6 +395,7 @@ def main():
                             all_masks[first + "_" + suffix], all_masks["official_native_" + suffix]
                         )
                     ]
+
             result_row = {
                 "image": name,
                 "prior_index": frame["prior_index"],
@@ -393,8 +440,9 @@ def main():
                         "reproduction": result_row["delivered_reproduction"],
                     }
                 ),
-                flush=True,
+                flush = True,
             )
+
     write_json(
         out / "summary.json",
         {
@@ -403,7 +451,7 @@ def main():
             "note": "All IoUs are output agreement, NOT ground-truth accuracy. No new human decisions. No automatic winner selected.",
         },
     )
-    print(str(out), flush=True)
+    print(str(out), flush = True)
 
 
 if __name__ == "__main__":

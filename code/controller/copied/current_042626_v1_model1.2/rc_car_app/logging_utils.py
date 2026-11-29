@@ -4,11 +4,15 @@ import datetime
 
 
 def init_csv_logger(csv_filename, csv_headers):
+    # Field order is part of the log format: later analysis must interpret each recorded value
+    # under the same column header.
     try:
-        csv_file = open(csv_filename, "a", newline="")
+        csv_file = open(csv_filename, "a", newline = "")
         csv_writer = csv.writer(csv_file)
+
         if csv_file.tell() == 0:
             csv_writer.writerow(csv_headers)
+
         print(f"CSV logging initialized: {csv_filename}")
         return csv_file, csv_writer
     except Exception as e:
@@ -19,12 +23,15 @@ def init_csv_logger(csv_filename, csv_headers):
 def log_data_to_csv(csv_file, csv_writer, state, metrics, cpu_percent, memory_percent, cpu_temp):
     if not csv_writer:
         return
+
     current_time = datetime.datetime.now()
     time_since_start = current_time.timestamp() - metrics.start_time
     average_speed_mph = 0.0
+
     if time_since_start > 0:
         total_distance_miles = metrics.total_distance_cm * 0.00000621371
         average_speed_mph = total_distance_miles / (time_since_start / 3600.0)
+
     time_since_last_pulse = current_time.timestamp() - metrics.last_pulse_time
 
     row = [
@@ -71,6 +78,7 @@ def log_data_to_csv(csv_file, csv_writer, state, metrics, cpu_percent, memory_pe
         f"{state['camera_corridor_width_px']:.2f}",
         int(state["driveway_cut_suspected"]),
     ]
+
     try:
         csv_writer.writerow(row)
         csv_file.flush()

@@ -40,22 +40,32 @@ except ImportError:
 
 
 def _percentile(values, percentile):
+    # Interpolate between ordered samples when a percentile falls between two observations
+    # instead of treating its index as a duration.
     ordered = sorted(float(value) for value in values)
+
     if not ordered:
         return 0.0
+
     position = (len(ordered) - 1) * max(0.0, min(100.0, float(percentile))) / 100.0
     lower = int(math.floor(position))
     upper = int(math.ceil(position))
+
     if lower == upper:
         return ordered[lower]
+
     fraction = position - lower
     return ordered[lower] + fraction * (ordered[upper] - ordered[lower])
 
 
 def _latency_stats(values):
+    # Tail latency and typical latency answer different questions. A few delayed replies may
+    # matter even when the average looks good.
     samples = list(values)
+
     if not samples:
         return {"mean": 0.0, "p50": 0.0, "p95": 0.0, "p99": 0.0}
+
     return {
         "mean": sum(samples) / len(samples),
         "p50": _percentile(samples, 50.0),
@@ -65,7 +75,7 @@ def _latency_stats(values):
 
 
 class JetsonSteeringClient:
-    def __init__(self, host, port=8770, jpeg_quality=80, timeout=0.4):
+    def __init__(self, host, port = 8770, jpeg_quality = 80, timeout = 0.4):
         self.host = host
         self.port = int(port)
         self.jpeg_quality = int(jpeg_quality)
@@ -87,6 +97,7 @@ class JetsonSteeringClient:
     def connect(self):
         self.close()
         s = None
+
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s.settimeout(self.timeout)
@@ -100,6 +111,7 @@ class JetsonSteeringClient:
                     s.close()
                 except OSError:
                     pass
+
             self.sock = None
             return False
 
@@ -112,35 +124,49 @@ class JetsonSteeringClient:
             self.sock = None
 
     def _recv_exact(self, n):
+        # TCP is a byte stream: a single read can return less than one full reply. Assemble the
+        # requested bytes before decoding its fields.
         buf = b""
+
         while len(buf) < n:
             chunk = self.sock.recv(n - len(buf))
+
             if not chunk:
                 return None
+
             buf += chunk
+
         return buf
 
-    def infer(self, frame_bgr, model_version=None, target_history=None):
+    def infer(self, frame_bgr, model_version = None, target_history = None):
         """Send one BGR frame (+ desired model version), return (steering_deg, throttle) or None."""
+
         if cv2 is None:
             return None
+
         if self.sock is None and not self.connect():
             return None
+
         request_started = time.perf_counter()
         encode_started = time.perf_counter()
         ok, jpg = cv2.imencode(
             ".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality]
         )
         self.jpeg_encode_ms = (time.perf_counter() - encode_started) * 1000.0
+
         if not ok:
             return None
+
         data = jpg.tobytes()
         vbytes = ("" if model_version is None else str(model_version)).encode("utf-8")[:127]
+
         try:
             history_values = () if target_history is None else target_history
             history = [float(value) for value in history_values][:255]
+
             if not all(math.isfinite(value) and 0.0 <= value <= 180.0 for value in history):
                 raise ValueError("invalid steering history")
+
             history_payload = struct.pack(f">{len(history)}f", *history) if history else b""
             socket_started = time.perf_counter()
             self.sock.sendall(
@@ -154,14 +180,20 @@ class JetsonSteeringClient:
             self.last_jpeg = data  # exact bytes sent to Jon -> interruption recorder buffers these
             # reply: steering, throttle, jcpu, jgpu, infer_fps, infer_ms + 9 bucket probs (15x f32)
             reply = self._recv_exact(60)
+
             if reply is None:
                 raise OSError("short reply")
+
             v = struct.unpack(">15f", reply)
+
             if not all(math.isfinite(value) for value in v):
                 raise OSError("non-finite inference reply")
+
             steering, throttle, jcpu, jgpu, ifps, ims = v[0:6]
+
             if not 0.0 <= float(steering) <= 180.0:
                 raise OSError(f"steering reply outside 0..180 degrees: {steering}")
+
             self.jon_cpu_temp_c = float(jcpu)
             self.jon_gpu_temp_c = float(jgpu)
             self.infer_fps = float(ifps)
@@ -178,18 +210,24 @@ class JetsonSteeringClient:
         """Ask Jon for temps + inference rate WITHOUT running inference (sends a
         zero-length frame). Updates jon_cpu_temp_c/jon_gpu_temp_c/infer_fps. Returns
         True on success. Lets the dashboard show Jon's temps even in manual mode."""
+
         if self.sock is None and not self.connect():
             return False
+
         try:
             # v2, version-len 0, history-count 0, jpeg-len 0
             status_started = time.perf_counter()
             self.sock.sendall(bytes([0x80, 0]) + struct.pack(">I", 0))
             reply = self._recv_exact(60)
+
             if reply is None:
                 raise OSError("short reply")
+
             values = struct.unpack(">15f", reply)
+
             if not all(math.isfinite(value) for value in values):
                 raise OSError("non-finite status reply")
+
             _s, _t, jcpu, jgpu, ifps, ims = values[0:6]
             self.jon_cpu_temp_c = float(jcpu)
             self.jon_gpu_temp_c = float(jgpu)
@@ -215,20 +253,20 @@ class AsyncJetsonSteeringClient:
     def __init__(
         self,
         host,
-        port=8770,
-        jpeg_quality=80,
-        timeout=0.4,
-        status_interval_sec=1.0,
-        history_sample_interval_sec=0.1,
-        history_result_max_age_sec=0.25,
-        latency_window_size=250,
-        client=None,
+        port = 8770,
+        jpeg_quality = 80,
+        timeout = 0.4,
+        status_interval_sec = 1.0,
+        history_sample_interval_sec = 0.1,
+        history_result_max_age_sec = 0.25,
+        latency_window_size = 250,
+        client = None,
     ):
         self.client = client or JetsonSteeringClient(
             host,
-            port=port,
-            jpeg_quality=jpeg_quality,
-            timeout=timeout,
+            port = port,
+            jpeg_quality = jpeg_quality,
+            timeout = timeout,
         )
         self.status_interval_sec = max(0.1, float(status_interval_sec))
         self.history_sample_interval_sec = max(0.0, float(history_sample_interval_sec))
@@ -257,7 +295,7 @@ class AsyncJetsonSteeringClient:
         self.submit_to_result_ms = 0.0
         self.capture_to_result_ms = 0.0
         self._latency_samples = {
-            name: deque(maxlen=self.latency_window_size)
+            name: deque(maxlen = self.latency_window_size)
             for name in (
                 "jpeg_encode_ms",
                 "socket_round_trip_ms",
@@ -272,34 +310,39 @@ class AsyncJetsonSteeringClient:
         self._target_timeline = [(float("-inf"), 90.0)] * 3
         self._last_history_sample_time = 0.0
         self._thread = threading.Thread(
-            target=self._run,
-            name="sidewalkpilot-jetson-client",
-            daemon=True,
+            target = self._run,
+            name = "sidewalkpilot-jetson-client",
+            daemon = True,
         )
         self._thread.start()
 
     def submit(
         self,
         frame_bgr,
-        model_version=None,
+        model_version = None,
         *,
-        source_frame_sequence=None,
-        captured_at=None,
+        source_frame_sequence = None,
+        captured_at = None,
     ) -> int:
         """Queue one frame with the steering history present at camera capture."""
+
         if frame_bgr is None:
             return 0
+
         with self._condition:
             if not self._running:
                 return 0
+
             submitted_at = time.monotonic()
             frame_captured_at = submitted_at if captured_at is None else float(captured_at)
+
             if (
                 not math.isfinite(frame_captured_at)
                 or frame_captured_at <= 0.0
                 or frame_captured_at > submitted_at
             ):
                 frame_captured_at = submitted_at
+
             self._request_sequence += 1
             sequence = self._request_sequence
             target_history = self._history_at_locked(frame_captured_at)
@@ -322,23 +365,29 @@ class AsyncJetsonSteeringClient:
             for timestamp, value in self._target_timeline
             if timestamp <= float(sampled_at) + 1e-9
         ][-3:]
+
         if len(values) < 3:
             values = ([90.0] * (3 - len(values))) + values
+
         return tuple(values)
 
-    def _record_target_locked(self, steering_deg, sampled_at, *, force=False) -> bool:
+    def _record_target_locked(self, steering_deg, sampled_at, *, force = False) -> bool:
         value = float(steering_deg)
+
         if not math.isfinite(value):
             return False
+
         value = max(0.0, min(180.0, value))
         sampled_at = float(sampled_at)
         elapsed = sampled_at - self._last_history_sample_time
+
         if (
             not force
             and self._last_history_sample_time
             and elapsed + 1e-9 < self.history_sample_interval_sec
         ):
             return False
+
         if (
             force
             and self._last_history_sample_time
@@ -346,15 +395,17 @@ class AsyncJetsonSteeringClient:
             and abs(self._target_history[-1] - value) < 1e-6
         ):
             return False
+
         self._target_history = (self._target_history + [value])[-3:]
         self._target_timeline.append((sampled_at, value))
         self._target_timeline = self._target_timeline[-64:]
         self._last_history_sample_time = sampled_at
         return True
 
-    def observe_manual_steering(self, steering_deg, *, sampled_at=None, force=False) -> None:
+    def observe_manual_steering(self, steering_deg, *, sampled_at = None, force = False) -> None:
         """Sample manual targets at the same 10 Hz cadence used by Series 4 training."""
         now = time.monotonic() if sampled_at is None else float(sampled_at)
+
         with self._condition:
             if self._autonomous_sequence_active:
                 self._autonomous_sequence_active = False
@@ -366,13 +417,14 @@ class AsyncJetsonSteeringClient:
                 self._latest_result_time = 0.0
                 self._latest_result_source_frame_sequence = 0
                 self._latest_result_generation = -1
-            self._record_target_locked(steering_deg, now, force=force)
+            self._record_target_locked(steering_deg, now, force = force)
 
-    def begin_autonomous_sequence(self, steering_deg, *, sampled_at=None) -> None:
+    def begin_autonomous_sequence(self, steering_deg, *, sampled_at = None) -> None:
         """Prime PC/PCF from manual steering and invalidate every older inference."""
         now = time.monotonic() if sampled_at is None else float(sampled_at)
+
         with self._condition:
-            self._record_target_locked(steering_deg, now, force=True)
+            self._record_target_locked(steering_deg, now, force = True)
             self._autonomous_sequence_active = True
             self._sequence_generation += 1
             self._latest_request = None
@@ -383,21 +435,26 @@ class AsyncJetsonSteeringClient:
             self._latest_result_source_frame_sequence = 0
             self._latest_result_generation = -1
 
-    def get_latest_sample(self, model_version=None, max_age_sec=0.25):
+    def get_latest_sample(self, model_version = None, max_age_sec = 0.25):
         """Return a fresh cached result dict, or ``None`` without doing network I/O."""
         expected_model = str(model_version or "")
         now = time.monotonic()
+
         with self._condition:
             if self._latest_result is None:
                 return None
+
             # A reply can be recent and still belong to the previous autonomous
             # sequence or model. Age alone cannot establish that it is usable.
             if self._latest_result_generation != self._sequence_generation:
                 return None
+
             if expected_model and self._latest_result_model != expected_model:
                 return None
+
             if now - self._latest_result_time > max(0.0, float(max_age_sec)):
                 return None
+
             return {
                 "sequence": self._latest_result_sequence,
                 "source_frame_sequence": self._latest_result_source_frame_sequence,
@@ -411,8 +468,10 @@ class AsyncJetsonSteeringClient:
 
     def get_latency_summary(self):
         """Return rolling successful-request latency percentiles without network I/O."""
+
         with self._condition:
             samples = {name: tuple(values) for name, values in self._latency_samples.items()}
+
         sample_count = len(samples["capture_to_result_ms"])
         return {
             "sample_count": sample_count,
@@ -449,6 +508,7 @@ class AsyncJetsonSteeringClient:
         next_status_poll = time.monotonic() + self.status_interval_sec
         while True:
             request = None
+
             with self._condition:
                 while self._running:
                     if (
@@ -457,10 +517,13 @@ class AsyncJetsonSteeringClient:
                     ):
                         request = self._latest_request
                         break
+
                     wait_sec = max(0.0, next_status_poll - time.monotonic())
+
                     if wait_sec <= 0.0:
                         break
-                    self._condition.wait(timeout=wait_sec)
+
+                    self._condition.wait(timeout = wait_sec)
                 if not self._running:
                     break
 
@@ -475,23 +538,29 @@ class AsyncJetsonSteeringClient:
                     model_version,
                     target_history,
                 ) = request
+
                 try:
                     result = self.client.infer(
                         frame_bgr,
-                        model_version=model_version,
-                        target_history=target_history,
+                        model_version = model_version,
+                        target_history = target_history,
                     )
                 except Exception as exc:
-                    print(f"Jetson inference worker error ignored: {exc}", flush=True)
+                    print(f"Jetson inference worker error ignored: {exc}", flush = True)
                     result = None
+
                 completed_at = time.monotonic()
                 self._copy_client_state()
+
                 with self._condition:
                     self.submit_to_result_ms = max(0.0, (completed_at - submitted_at) * 1000.0)
                     self.capture_to_result_ms = max(0.0, (completed_at - captured_at) * 1000.0)
+
                     if result is not None:
                         self._record_latency_locked()
+
                     self._processed_sequence = max(self._processed_sequence, sequence)
+
                     if generation == self._sequence_generation:
                         self._latest_result = result
                         self._latest_result_sequence = sequence
@@ -501,7 +570,9 @@ class AsyncJetsonSteeringClient:
                         # reconnecting, loading a model, or completing inference.
                         self._latest_result_time = captured_at
                         self._latest_result_generation = generation
+
                     result_age_sec = completed_at - captured_at
+
                     if (
                         result is not None
                         and generation == self._sequence_generation
@@ -509,6 +580,7 @@ class AsyncJetsonSteeringClient:
                     ):
                         steering = max(0.0, min(180.0, float(result[0])))
                         self._record_target_locked(steering, completed_at)
+
                 # A status-only request resets Series 4 temporal history on the
                 # Jetson. Keep postponing it while inference frames are active;
                 # manual/idle mode still gets a poll after one full idle interval.
@@ -518,7 +590,8 @@ class AsyncJetsonSteeringClient:
             try:
                 self.client.poll_status()
             except Exception as exc:
-                print(f"Jetson status worker error ignored: {exc}", flush=True)
+                print(f"Jetson status worker error ignored: {exc}", flush = True)
+
             self._copy_client_state()
             next_status_poll = time.monotonic() + self.status_interval_sec
 
@@ -526,30 +599,37 @@ class AsyncJetsonSteeringClient:
         with self._condition:
             self._running = False
             self._condition.notify_all()
+
         self.client.close()
-        self._thread.join(timeout=max(1.0, float(getattr(self.client, "timeout", 0.4)) + 0.5))
+        self._thread.join(timeout = max(1.0, float(getattr(self.client, "timeout", 0.4)) + 0.5))
         self.client.close()
 
 
 def _main():
     import argparse
 
-    ap = argparse.ArgumentParser(description="Test the Jetson steering client")
-    ap.add_argument("--host", required=True)
-    ap.add_argument("--port", type=int, default=8770)
-    ap.add_argument("--image", required=True, help="a test JPEG to send")
+    ap = argparse.ArgumentParser(description = "Test the Jetson steering client")
+    ap.add_argument("--host", required = True)
+    ap.add_argument("--port", type = int, default = 8770)
+    ap.add_argument("--image", required = True, help = "a test JPEG to send")
     args = ap.parse_args()
+
     if cv2 is None:
         raise SystemExit("opencv-python required")
+
     frame = cv2.imread(args.image)
+
     if frame is None:
         raise SystemExit(f"could not read {args.image}")
+
     jon = JetsonSteeringClient(args.host, args.port)
     result = jon.infer(frame)
+
     if result is None:
         print("FAILED to reach Jon / no reply")
     else:
         print(f"steering={result[0]:.2f} deg, throttle={result[1]:.3f}")
+
     jon.close()
 
 

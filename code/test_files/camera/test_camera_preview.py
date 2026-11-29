@@ -17,8 +17,11 @@ PREVIEW_WINDOW_SIZE = (640, 360)
 
 
 def draw_camera_preview(screen, font, webcam_vision):
+    # The preview is a display surface; an orientation or color error here can be diagnosed
+    # separately from what the camera captures.
     screen.fill((20, 20, 20))
     preview_frame, analysis, last_frame_time = webcam_vision.get_preview_frame()
+
     if preview_frame is None:
         label = font.render("Waiting for camera frame...", True, (255, 255, 255))
         screen.blit(label, (20, 20))
@@ -53,6 +56,7 @@ def main():
     clock = pygame.time.Clock()
 
     webcam_vision = WebcamVisionProcessor()
+
     if not webcam_vision.start():
         print("Failed to start webcam vision processor.")
         pygame.quit()
@@ -65,6 +69,7 @@ def main():
                     return 0
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     return 0
+
             draw_camera_preview(screen, font, webcam_vision)
             clock.tick(30)
     finally:

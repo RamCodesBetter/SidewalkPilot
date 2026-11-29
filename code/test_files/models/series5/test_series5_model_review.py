@@ -17,9 +17,11 @@ import package_model_lab as review
 
 class ModelReviewTests(unittest.TestCase):
     def test_mask_record_preserves_ignore_and_exact_rle(self):
+        # A viewer record must reconstruct the exact class-ID image, including uncertainty,
+        # rather than just a visually similar binary outline.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            labels = np.array([[0, 1, 255], [255, 255, 1]], dtype=np.uint8)
+            labels = np.array([[0, 1, 255], [255, 255, 1]], dtype = np.uint8)
             path = root / "mask.png"
             Image.fromarray(labels).save(path)
             result = review.mask_record(path, root, labels)
@@ -27,5 +29,6 @@ class ModelReviewTests(unittest.TestCase):
             np.testing.assert_array_equal(restored, labels)
             self.assertEqual(result["positive_pixels"], 2)
             self.assertEqual(result["ignored_pixels"], 3)
+
             with self.assertRaises(ValueError):
-                review.mask_record(path, root, np.array([[2]], dtype=np.uint8))
+                review.mask_record(path, root, np.array([[2]], dtype = np.uint8))

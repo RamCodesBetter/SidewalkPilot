@@ -17,8 +17,10 @@ try:
     import gpiozero  # noqa: F401
 except ImportError:
     gpiozero = types.ModuleType("gpiozero")
+
     for class_name in ("PWMOutputDevice", "DigitalInputDevice", "DigitalOutputDevice", "Servo"):
         setattr(gpiozero, class_name, type(class_name, (), {}))
+
     sys.modules["gpiozero"] = gpiozero
 
 from rc_car_app import config as C  # noqa: E402
@@ -26,10 +28,12 @@ from rc_car_app import runtime  # noqa: E402
 
 
 class Output:
-    def __init__(self, value=0.0):
+    def __init__(self, value = 0.0):
         self.value = value
 
 
+# Simulate an actuator write failure independently of the joystick input, so the test covers the
+# takeover error path.
 class FailingOutput:
     def __init__(self):
         self.attempts = []
@@ -46,11 +50,11 @@ class FailingOutput:
 
 def hardware_stub():
     return SimpleNamespace(
-        steering_servo=Output(C.STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
-        motor_left_fwd=Output(),
-        motor_left_bwd=Output(),
-        motor_right_fwd=Output(),
-        motor_right_bwd=Output(),
+        steering_servo = Output(C.STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
+        motor_left_fwd = Output(),
+        motor_left_bwd = Output(),
+        motor_right_fwd = Output(),
+        motor_right_bwd = Output(),
     )
 
 
@@ -95,7 +99,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             def reset(self):
                 self.engaged = False
 
-            def compute(self, commanded, _yaw, _speed, _dt, allow=True):
+            def compute(self, commanded, _yaw, _speed, _dt, allow = True):
                 self.allow_values.append(allow)
                 self.engaged = bool(allow)
                 return commanded + 30.0 if allow else commanded
@@ -111,11 +115,11 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision=None,
-            lidar_scan=[],
-            dt=1.0 / 60.0,
-            yaw_controller=controller,
-            imu_reader=StaleImu(),
+            webcam_vision = None,
+            lidar_scan = [],
+            dt = 1.0 / 60.0,
+            yaw_controller = controller,
+            imu_reader = StaleImu(),
         )
 
         self.assertEqual(controller.allow_values, [False])
@@ -177,7 +181,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             navigation,
             VisionStub(),
             "3.4",
-            dashboard_sender=None,
+            dashboard_sender = None,
         )
 
         self.assertEqual(selected, "3.4b")
@@ -223,7 +227,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
         )
         jetson = JetsonStub()
 
-        self.assertTrue(runtime.engage_autonomous_mode(state, C.Metrics(), jetson_client=jetson))
+        self.assertTrue(runtime.engage_autonomous_mode(state, C.Metrics(), jetson_client = jetson))
         self.assertTrue(state["autonomous_mode"])
         self.assertEqual(state["gear_mode"], "D")
         self.assertEqual(state["steer_smoothed_deg"], 73.0)
@@ -271,7 +275,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             C.Metrics(),
             "Autonomous driving cancelled by gas pedal.",
-            preserve_manual_throttle=True,
+            preserve_manual_throttle = True,
         )
 
         self.assertFalse(state["autonomous_mode"])
@@ -294,7 +298,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             C.Metrics(),
             navigation,
             "Navigation cancelled by gas pedal.",
-            preserve_manual_throttle=True,
+            preserve_manual_throttle = True,
         )
 
         self.assertFalse(navigation.active)
@@ -318,7 +322,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             C.Metrics(),
             "Autonomous driving cancelled by brake.",
-            preserve_manual_brake=True,
+            preserve_manual_brake = True,
         )
 
         self.assertFalse(state["autonomous_mode"])
@@ -343,7 +347,7 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             C.Metrics(),
             navigation,
             "Navigation cancelled by brake.",
-            preserve_manual_brake=True,
+            preserve_manual_brake = True,
         )
 
         self.assertFalse(navigation.active)
@@ -370,9 +374,9 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             C.Metrics(),
             hardware,
-            webcam_vision=None,
-            lidar_scan=[],
-            dt=1.0 / 60.0,
+            webcam_vision = None,
+            lidar_scan = [],
+            dt = 1.0 / 60.0,
         )
 
         self.assertEqual(state["current_motor_pwm"], 0.0)
@@ -385,10 +389,10 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
     def test_aeb_brake_does_not_latch_after_the_hazard_clears(self):
         def point(distance_m):
             return SimpleNamespace(
-                angle_deg=0.0,
-                distance_mm=distance_m * 1000.0,
-                confidence=255,
-                is_valid=True,
+                angle_deg = 0.0,
+                distance_mm = distance_m * 1000.0,
+                confidence = 255,
+                is_valid = True,
             )
 
         state = C.create_state()
@@ -407,9 +411,9 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision=None,
-            lidar_scan=[point(0.5)],
-            dt=1.0 / 60.0,
+            webcam_vision = None,
+            lidar_scan = [point(0.5)],
+            dt = 1.0 / 60.0,
         )
         self.assertTrue(state["brake"])
         self.assertTrue(metrics.aeb_triggered)
@@ -418,9 +422,9 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             state,
             metrics,
             hardware,
-            webcam_vision=None,
-            lidar_scan=[],
-            dt=1.0 / 60.0,
+            webcam_vision = None,
+            lidar_scan = [],
+            dt = 1.0 / 60.0,
         )
         self.assertFalse(state["brake"])
         self.assertFalse(metrics.aeb_triggered)

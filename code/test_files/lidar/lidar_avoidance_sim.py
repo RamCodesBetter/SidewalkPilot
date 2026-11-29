@@ -66,7 +66,7 @@ SWERVE_MAX_DEG = 80.0  # hard swerve when it's close (~GOV_STOP_M); logical stee
 class Pt:
     """Mirrors rc_car_app.lidar.LidarPoint's fields used by the runtime filters."""
 
-    def __init__(self, angle_deg, distance_m, confidence=200):
+    def __init__(self, angle_deg, distance_m, confidence = 200):
         self.angle_deg = angle_deg
         self.distance_mm = distance_m * 1000.0
         self.confidence = confidence
@@ -78,10 +78,13 @@ class Pt:
 # ---------------------------------------------------------------------------
 def governor_target(front_clear_m):
     """Steady-state throttle for a given forward clearance (before rate-limiting)."""
+
     if front_clear_m <= GOV_STOP_M:
         return 0.0
+
     if front_clear_m >= GOV_FULL_M:
         return CRUISE_PWM
+
     # map clearance to [MIN_MOVE_PWM .. CRUISE_PWM] -- no dead 0<pwm<0.55 zone (car can't move there)
     frac = (front_clear_m - GOV_STOP_M) / (GOV_FULL_M - GOV_STOP_M)
     return round(MIN_MOVE_PWM + frac * (CRUISE_PWM - MIN_MOVE_PWM), 3)
@@ -90,10 +93,14 @@ def governor_target(front_clear_m):
 def governed_throttle(front_clear_m, prev_throttle):
     """Apply the governor with an asymmetric rate limit: brake instantly, resume at ACCEL_RATE.
     Speeding up from a brake uses the SAME slew as manual/normal driving (config.ACCEL_RATE)."""
+    # Treat throttle demand and the obstacle-based limit separately: a simulated limit should
+    # not be read as a driver command.
     target = governor_target(front_clear_m)
     resume_step = ACCEL_RATE / SIM_FPS  # ACCEL_RATE per second -> per-frame cap
+
     if target >= prev_throttle:  # speeding up -> ramp at ACCEL_RATE
         return round(min(target, prev_throttle + resume_step), 3)
+
     return target  # slowing down -> immediate
 
 
@@ -102,31 +109,42 @@ def governed_throttle(front_clear_m, prev_throttle):
 # ---------------------------------------------------------------------------
 def _near_points(scan):
     pts = []
+
     for p in scan or []:
         if not getattr(p, "is_valid", False) or p.distance_mm <= 0 or p.confidence < MIN_CONFIDENCE:
             continue
+
         a = p.angle_deg
+
         if a > 180.0:
             a -= 360.0
+
         if abs(a) > NEAR_ANGLE_DEG:
             continue
+
         d = p.distance_mm / 1000.0
+
         if d <= WARN_M:
             pts.append((a, d))
+
     return sorted(pts)
 
 
 def _cluster(pts):
     """Split angle-sorted near points into clusters wherever the angular gap is large."""
     clusters, cur = [], []
+
     for a, d in pts:
         if cur and a - cur[-1][0] > CLUSTER_GAP_DEG:
             clusters.append(cur)
             cur = []
         cur.append((a, d))
+
     if cur:
         clusters.append(cur)
+
     out = []
+
     for c in clusters:
         angles = [a for a, _ in c]
         dists = [d for _, d in c]
@@ -138,6 +156,7 @@ def _cluster(pts):
                 "n": len(c),
             }
         )
+
     return out
 
 
@@ -147,9 +166,12 @@ def classify(scan):
     side wedges (hedges/fences running alongside) are ignored here; they only inform
     swerve clearance (left_dist/right_dist), handled in decide()."""
     pts = [(a, d) for (a, d) in _near_points(scan) if abs(a) <= FORWARD_CONE_DEG]
+
     if not pts:
         return "CLEAR", {"front_m": GOV_FULL_M}  # forward path open (side objects don't count)
+
     front_m = min(d for _, d in pts)
+
     if front_m < EMERGENCY_STOP_M:
         return "EMERGENCY", {"front_m": front_m}
 
@@ -161,6 +183,7 @@ def classify(scan):
         gap = abs(a["centre_deg"] - b["centre_deg"])
         range_match = abs(a["min_dist_m"] - b["min_dist_m"]) <= LEG_RANGE_TOL_M
         both_narrow = a["width_deg"] < NARROW_MAX_DEG and b["width_deg"] < NARROW_MAX_DEG
+
         if gap <= LEG_GAP_MAX_DEG and range_match and both_narrow:
             return "PERSON", {
                 "front_m": front_m,
@@ -169,7 +192,8 @@ def classify(scan):
             }
 
     # one wide solid arc = wall / hedge / broadside person
-    widest = max(clusters, key=lambda c: c["width_deg"])
+    widest = max(clusters, key = lambda c: c["width_deg"])
+
     if widest["width_deg"] >= WIDE_MIN_DEG:
         return "WALL", {"front_m": front_m, "width_deg": round(widest["width_deg"], 1)}
 
@@ -217,6 +241,7 @@ def decide(scan, left_dist_m, right_dist_m, prev_throttle):
         other = "right" if away == "left" else "left"
         other_clear = right_clear if away == "left" else left_clear
         off = swerve_offset(front_m)
+
         if away_clear:
             steer = 90 - off if away == "left" else 90 + off
             new, thr = f"SWERVE {away} ->{steer:.0f}", governed_throttle(front_m, prev_throttle)
@@ -227,18 +252,21 @@ def decide(scan, left_dist_m, right_dist_m, prev_throttle):
             new, thr = "STOP + HOLD", 0.0  # boxed in, no swerve room -> full stop
     else:  # PERSON or WALL -> full stop, never swerve off the sidewalk
         new, thr = "STOP + HOLD", 0.0
+
     return label, detail, old, new, thr
 
 
 # ---------------------------------------------------------------------------
 # scenarios
 # ---------------------------------------------------------------------------
-def arc(centre_deg, half_width_deg, dist_m, step=3.0):
+def arc(centre_deg, half_width_deg, dist_m, step = 3.0):
     """A short arc of returns (a solid object spanning an angular width)."""
     pts, a = [], centre_deg - half_width_deg
+
     while a <= centre_deg + half_width_deg + 1e-9:
         pts.append(Pt(a, dist_m))
         a += step
+
     return pts
 
 
@@ -259,11 +287,13 @@ def run_scenarios():
     print(f"{'scenario':<44} {'class':<9} {'front':>6}  {'OLD':<12} -> {'NEW':<18} {'thr':>5}")
     print("-" * 100)
     prev = 1.0
+
     for name, scan, left, right in scenarios():
         label, detail, old, new, thr = decide(scan, left, right, prev)
         print(
             f"{name:<44} {label:<9} {detail['front_m']:>5.2f}m  {old:<12} -> {new:<18} {thr:>5.2f}"
         )
+
     print("-" * 100)
     print(
         "OLD swerves off the sidewalk for the person (a side is 'clear' = grass); "
@@ -274,36 +304,44 @@ def run_scenarios():
 def run_csv(path, col):
     """Replay the throttle governor over a real forward-distance trace from a run CSV."""
     vals = []
+
     with open(path) as f:
         for row in _csv.DictReader(f):
             try:
                 vals.append(float(row[col]))
             except (KeyError, ValueError, TypeError):
                 pass
+
     if not vals:
         raise SystemExit(f"no numeric values in column '{col}' of {path}")
+
     print(f"governor replay over {len(vals)} frames of '{col}' from {path}\n")
     print(f"{'frame':>6} {'front_m':>8} {'target':>8} {'governed':>9}")
     prev = 0.0
+
     for i, d in enumerate(vals):
         g = governed_throttle(d, prev)
+
         if i < 20 or i % max(1, len(vals) // 20) == 0:
             print(f"{i:>6} {d:>8.2f} {governor_target(d):>8.2f} {g:>9.2f}")
+
         prev = g
+
     print("\n(target = instantaneous governor; governed = after resume rate-limit)")
 
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Offline prototype for LiDAR throttle governor + person detection."
+        description = "Offline prototype for LiDAR throttle governor + person detection."
     )
     ap.add_argument(
-        "--csv", help="run CSV to replay the throttle governor over a forward-distance column"
+        "--csv", help = "run CSV to replay the throttle governor over a forward-distance column"
     )
     ap.add_argument(
-        "--col", default="LiDAR Front Distance (m)", help="forward-distance column name in --csv"
+        "--col", default = "LiDAR Front Distance (m)", help = "forward-distance column name in --csv"
     )
     a = ap.parse_args()
+
     if a.csv:
         run_csv(a.csv, a.col)
     else:

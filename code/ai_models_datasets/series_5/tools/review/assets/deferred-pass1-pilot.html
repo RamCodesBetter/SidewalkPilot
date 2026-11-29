@@ -142,6 +142,8 @@
       </table>
     </div>
   </main>
+  <!-- The pilot bundle supplies precomputed choices and overlays. Switching examples here -->
+  <!-- does not run SAM again. -->
   <script src="data.js"></script>
   <script>
     const el = (id) => document.getElementById(id),
@@ -161,6 +163,8 @@
       ])
         tr.insertCell().textContent = v;
     });
+    // Switch the displayed pilot example without altering the proposed mask saved in the review
+    // bundle.
     function draw(i) {
       pos = i;
       const r = rows[i],

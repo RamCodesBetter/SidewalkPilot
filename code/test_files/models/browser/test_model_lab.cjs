@@ -25,6 +25,8 @@ const { chromium } = require("playwright");
     }
     assert.equal(await page.locator(".pane:visible").count(), 9);
     const first = data.frames[0];
+    // Decode saved mask records independently of the viewer so the browser test can catch a
+    // rendering or scoring disagreement.
     function expand(rec) {
       const pixels = new Uint8Array(first.size[0] * first.size[1]);
       let k = 0;

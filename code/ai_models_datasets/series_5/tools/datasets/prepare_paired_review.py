@@ -35,12 +35,16 @@ def timestamp(name):
     ).timestamp()
 
 
-def near_time(value, ordered, gap=GUARD_SECONDS):
+def near_time(value, ordered, gap = GUARD_SECONDS):
+    # A different filename can still describe almost the same view a fraction of a second later.
+    # Check neighbors in time as well as exact identity.
     index = bisect_left(ordered, value)
     return any(abs(value - ordered[i]) <= gap for i in (index - 1, index) if 0 <= i < len(ordered))
 
 
 def dhash(image):
+    # Compare image structure as well as capture time. Re-encoding a near-identical view can
+    # change its file checksum.
     pixels = np.asarray(image.convert("L").resize((9, 8), Image.Resampling.LANCZOS))
     return int.from_bytes(np.packbits(pixels[:, 1:] > pixels[:, :-1]).tobytes(), "big")
 
@@ -60,19 +64,24 @@ def image_names(value):
 def quotas(groups, count):
     total = sum(map(len, groups.values()))
     result = {run: count * len(items) // total for run, items in groups.items()}
-    order = sorted(groups, key=lambda r: (-(count * len(groups[r]) % total), r))
+    order = sorted(groups, key = lambda r: (-(count * len(groups[r]) % total), r))
+
     for run in order[: count - sum(result.values())]:
         result[run] += 1
+
     return result
 
 
 def validate_selection(path):
     selection = json.loads(path.read_text())
+
     if selection.get("kind") != "paired-class1-review-selection-v1":
         raise ValueError("Not a paired review selection")
+
     source = Path(selection["source"])
     names = sorted(p.name for p in source.glob("*.jpg"))
     selected = selection["images"]
+
     if (
         len(selected) != 200
         or len(set(selected)) != 200
@@ -82,28 +91,35 @@ def validate_selection(path):
         or [f["image"] for f in selection["frames"]] != selected
     ):
         raise ValueError("Changed source pool or invalid selection")
+
     for frame in selection["frames"]:
         if sha256(source / frame["image"]) != frame["source_sha256"]:
             raise ValueError("Selected source image changed")
+
     return selection
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
-    parser.add_argument("--history", type=Path, default=Path.home() / "sidewalkpilot-labels")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--seed", type=int, default=20261027)
-    parser.add_argument("--mac-host", required=True)
+    parser = argparse.ArgumentParser(description = __doc__)
+    parser.add_argument("--source", type = Path, default = DEFAULT_SOURCE)
+    parser.add_argument("--history", type = Path, default = Path.home() / "sidewalkpilot-labels")
+    parser.add_argument("--output", type = Path, required = True)
+    parser.add_argument("--seed", type = int, default = 20261027)
+    parser.add_argument("--mac-host", required = True)
     args = parser.parse_args()
+
     if args.output.exists():
         raise ValueError("Selection output already exists")
+
     source, history = args.source.resolve(), args.history.resolve()
     names = sorted(p.name for p in source.glob("*.jpg"))
+
     if set(names) != set(json.loads((source / "labels.json").read_text())):
         raise ValueError("Steering labels and JPEG filenames differ")
+
     # Only prior manifests/review exports, not dependency trees or the full source labels.
     paths = set()
+
     for pattern in (
         "*/manifest.json",
         "*/selection.json",
@@ -113,13 +129,17 @@ def main():
         "*/*corrections*.json",
     ):
         paths.update(history.glob(pattern))
+
     excluded, provenance = set(), {}
+
     for path in sorted(paths):
         data = json.loads(path.read_text())
         found = set(image_names(data)) & set(names)
+
         if found:
             excluded.update(found)
             provenance[str(path)] = {"sha256": sha256(path), "source_images": len(found)}
+
     listing = subprocess.check_output(
         [
             "ssh",
@@ -130,26 +150,35 @@ def main():
             args.mac_host,
             "ls /Users/ramsabavat/Downloads/sidewalk_label_test",
         ],
-        text=True,
+        text = True,
     )
     mac_images = {
         match + ".jpg"
         for match in re.findall(r"(\d{4}_\d{2}_\d{2}_run_\d+__photo_\d{8}_\d{6}_\d{6})", listing)
     } & set(names)
+
     if len(mac_images) < 10:
         raise ValueError("Expected at least the ten previous Mac pilot images")
+
     excluded.update(mac_images)
+
     if len(excluded) < 200:
         raise ValueError("Prior review inventory unexpectedly small")
+
     groups, old_times = defaultdict(list), defaultdict(list)
+
     for name in names:
         groups[name.split("__", 1)[0]].append(name)
+
     for name in excluded:
         insort(old_times[name.split("__", 1)[0]], timestamp(name))
+
     previous_hashes = []
+
     for name in sorted(excluded):
         with Image.open(source / name) as image:
             previous_hashes.append(dhash(image))
+
     limits, rng, chosen, hashes, rejected = (
         quotas(groups, 200),
         random.Random(args.seed),
@@ -158,29 +187,36 @@ def main():
         Counter(),
     )
     available, chosen_times, shortages = {}, {}, {}
+
     for run, items in sorted(groups.items()):
         candidates = [
             n for n in items if n not in excluded and not near_time(timestamp(n), old_times[run])
         ]
         print(
             json.dumps({"run": run, "time_eligible": len(candidates), "quota": limits[run]}),
-            flush=True,
+            flush = True,
         )
         rng.shuffle(candidates)
         available[run] = candidates
         times, selected = [], []
+
         for name in candidates:
             if len(selected) == limits[run]:
                 break
+
             value = timestamp(name)
+
             if near_time(value, times):
                 rejected["within_new_sample_time_guard"] += 1
                 continue
+
             with Image.open(source / name) as image:
                 descriptor, size = dhash(image), list(image.size)
+
             if any((descriptor ^ old).bit_count() <= HASH_DISTANCE for old in hashes):
                 rejected["perceptual_near_duplicate"] += 1
                 continue
+
             selected.append(
                 {
                     "image": name,
@@ -191,22 +227,30 @@ def main():
             )
             hashes.append(descriptor)
             insort(times, value)
+
         if len(selected) != limits[run]:
             shortages[run] = limits[run] - len(selected)
+
         chosen.extend(selected)
         chosen_times[run] = times
+
     # Preserve duplicate guards; redistribute exhausted-run slots, not near-duplicates.
     chosen_names = {f["image"] for f in chosen}
-    for run in sorted(groups, key=lambda r: (-len(groups[r]), r)):
+
+    for run in sorted(groups, key = lambda r: (-len(groups[r]), r)):
         for name in available[run]:
             if len(chosen) == 200:
                 break
+
             if name in chosen_names or near_time(timestamp(name), chosen_times[run]):
                 continue
+
             with Image.open(source / name) as image:
                 descriptor, size = dhash(image), list(image.size)
+
             if any((descriptor ^ old).bit_count() <= HASH_DISTANCE for old in hashes):
                 continue
+
             chosen.append(
                 {
                     "image": name,
@@ -218,10 +262,12 @@ def main():
             chosen_names.add(name)
             hashes.append(descriptor)
             insort(chosen_times[run], timestamp(name))
+
     if len(chosen) != 200:
         raise ValueError("Cannot fill 200 without relaxing duplicate guards")
+
     rng.shuffle(chosen)
-    args.output.mkdir(parents=True)
+    args.output.mkdir(parents = True)
     exclusions = {
         "created_utc": utc_now(),
         "images": sorted(excluded),
@@ -275,7 +321,7 @@ def main():
                 "rejections": dict(rejected),
                 "redistributed": shortages,
             },
-            indent=2,
+            indent = 2,
         )
     )
 

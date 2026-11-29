@@ -20,19 +20,19 @@ class CheckpointNamesTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.write("config.json", dict(model_name="5.C", smoke_only=False))
+        self.write("config.json", dict(model_name = "5.C", smoke_only = False))
         self.write(
             "status.json",
             dict(
-                status="complete",
-                epochs_completed=3,
-                best_validation_sidewalk_iou=0.9,
-                early_stopped=True,
+                status = "complete",
+                epochs_completed = 3,
+                best_validation_sidewalk_iou = 0.9,
+                early_stopped = True,
             ),
         )
         self.write(
             "history.json",
-            [dict(epoch=i, validation_sidewalk_iou=v) for i, v in enumerate((0.9, 0.9, 0.8), 1)],
+            [dict(epoch = i, validation_sidewalk_iou = v) for i, v in enumerate((0.9, 0.9, 0.8), 1)],
         )
         (self.root / "best.pt").write_bytes(b"best epoch 1")
         (self.root / "last.pt").write_bytes(b"end epoch 3")
@@ -42,11 +42,12 @@ class CheckpointNamesTests(unittest.TestCase):
 
     def test_names_support_beta_and_release_and_reject_paths_or_suffixes(self):
         self.assertEqual(
-            naming.checkpoint_names("5.C"), dict(end="5.C", best_iou="5.Cb", smart="5.Cs")
+            naming.checkpoint_names("5.C"), dict(end = "5.C", best_iou = "5.Cb", smart = "5.Cs")
         )
         self.assertEqual(naming.checkpoint_names("5.0")["smart"], "5.0s")
+
         for name in ("../5.C", "5.Cb", "5.Cs", "5.c", "5.#"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
+            with self.subTest(name = name), self.assertRaises(ValueError):
                 naming.checkpoint_names(name)
 
     def test_completed_run_publishes_end_and_first_best_tie_but_no_smart(self):
@@ -63,6 +64,8 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertEqual(naming.publish_completed_run(self.root, "5.C"), record)
 
     def test_snapshot_does_not_follow_later_atomic_replacement(self):
+        # An epoch snapshot is a historical candidate. Replacing the latest checkpoint must not
+        # silently change its weights too.
         naming.publish_completed_run(self.root, "5.C")
         replacement = self.root / "replacement.tmp"
         replacement.write_bytes(b"later resume")
@@ -72,7 +75,7 @@ class CheckpointNamesTests(unittest.TestCase):
     def test_smart_uses_final_inclusive_band_not_boundary_score(self):
         rows = [
             dict(
-                epoch=i, validation_sidewalk_iou=v, validation_precision=p, validation_boundary_f1=f
+                epoch = i, validation_sidewalk_iou = v, validation_precision = p, validation_boundary_f1 = f
             )
             for i, (v, p, f) in enumerate(
                 ((0.8899, 1.0, 1.0), (0.89, 0.98, 0.2), (0.9, 0.96, 0.99)), 1
@@ -82,9 +85,9 @@ class CheckpointNamesTests(unittest.TestCase):
         self.write(
             "config.json",
             dict(
-                model_name="5.C",
-                smoke_only=False,
-                training_policy=dict(smart_selection=naming.SMART_RULE),
+                model_name = "5.C",
+                smoke_only = False,
+                training_policy = dict(smart_selection = naming.SMART_RULE),
             ),
         )
         candidate = self.root / naming.candidate_path(2)
@@ -98,28 +101,33 @@ class CheckpointNamesTests(unittest.TestCase):
 
     def test_smart_ties_and_undefined_precision(self):
         rows = [
-            dict(epoch=i, validation_precision=p, validation_sidewalk_iou=v)
+            dict(epoch = i, validation_precision = p, validation_sidewalk_iou = v)
             for i, (p, v) in enumerate(((0.98, 0.89), (0.98, 0.9), (0.98, 0.9), (None, 0.9)), 1)
         ]
         self.assertEqual(naming.smart_epoch(rows, 0.9)["epoch"], 2)
         self.assertIsNone(naming.smart_epoch(rows[-1:], 0.9))
 
     def test_boundary_tolerance_empty_and_unknown(self):
-        target = np.zeros((8, 12), dtype=np.uint8)
+        # Evaluate edge matching separately from filled-area overlap. Ignored regions should not
+        # create artificial boundaries.
+        target = np.zeros((8, 12), dtype = np.uint8)
         target[:, :4] = 1
+
         for shift, expected in ((0, 1.0), (2, 1.0), (3, 0.0)):
             prediction = np.zeros_like(target)
             prediction[:, : 4 + shift] = 1
             self.assertEqual(
                 boundary.boundary_f1(boundary.boundary_counts(prediction, target)), expected
             )
+
         self.assertEqual(boundary.boundary_f1(boundary.boundary_counts(target * 0, target)), 0.0)
         target[:, 4:] = 255
         self.assertIsNone(boundary.boundary_f1(boundary.boundary_counts(target == 1, target)))
 
     def test_copy_fallback_on_unsupported_hardlinks(self):
-        with patch.object(Path, "hardlink_to", side_effect=OSError(errno.ENOTSUP, "unsupported")):
+        with patch.object(Path, "hardlink_to", side_effect = OSError(errno.ENOTSUP, "unsupported")):
             naming.publish_completed_run(self.root, "5.C")
+
         self.assertEqual((self.root / "5.Cb.pt").read_bytes(), b"best epoch 1")
         self.assertEqual(list(self.root.glob(".*.tmp")), [])
 
@@ -129,10 +137,11 @@ class CheckpointNamesTests(unittest.TestCase):
             (False, "interrupted", "5.C"),
             (False, "complete", "5.D"),
         ):
-            self.write("config.json", dict(model_name=model, smoke_only=smoke))
-            self.write("status.json", dict(status=status))
+            self.write("config.json", dict(model_name = model, smoke_only = smoke))
+            self.write("status.json", dict(status = status))
+
             with (
-                self.subTest(smoke=smoke, status=status, model=model),
+                self.subTest(smoke = smoke, status = status, model = model),
                 self.assertRaises(ValueError),
             ):
                 naming.publish_completed_run(self.root, "5.C")
@@ -140,18 +149,20 @@ class CheckpointNamesTests(unittest.TestCase):
 
     def test_missing_checkpoint_preflight_does_not_publish_partial_pair(self):
         (self.root / "best.pt").unlink()
+
         with self.assertRaises(FileNotFoundError):
             naming.publish_completed_run(self.root, "5.C")
+
         self.assertFalse((self.root / "5.C.pt").exists())
 
     def test_invalid_history_or_status_cannot_publish(self):
         for history in (
             [],
-            [dict(epoch=1, validation_sidewalk_iou=float("nan"))] * 3,
-            [dict(epoch=i, validation_sidewalk_iou=0.7) for i in range(1, 4)],
+            [dict(epoch = 1, validation_sidewalk_iou = float("nan"))] * 3,
+            [dict(epoch = i, validation_sidewalk_iou = 0.7) for i in range(1, 4)],
         ):
             self.write("history.json", history)
-            with self.subTest(history=history), self.assertRaises(ValueError):
+            with self.subTest(history = history), self.assertRaises(ValueError):
                 naming.publish_completed_run(self.root, "5.C")
         self.assertFalse((self.root / "checkpoint-selection.json").exists())
 

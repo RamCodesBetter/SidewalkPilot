@@ -49,19 +49,19 @@ PRINT_BUTTON = 0
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Tune steering center with the D-pad.")
+    parser = argparse.ArgumentParser(description = "Tune steering center with the D-pad.")
     parser.add_argument(
-        "--start", type=float, default=DEFAULT_START_ANGLE_DEG, help="starting servo angle"
+        "--start", type = float, default = DEFAULT_START_ANGLE_DEG, help = "starting servo angle"
     )
     parser.add_argument(
-        "--step", type=float, default=DEFAULT_STEP_DEG, help="D-pad trim step in degrees"
+        "--step", type = float, default = DEFAULT_STEP_DEG, help = "D-pad trim step in degrees"
     )
-    parser.add_argument("--min-angle", type=float, default=0.0, help="minimum servo angle")
+    parser.add_argument("--min-angle", type = float, default = 0.0, help = "minimum servo angle")
     parser.add_argument(
         "--max-angle",
-        type=float,
-        default=float(STEERING_SERVO_ACTUATION_RANGE_DEG),
-        help="maximum servo angle",
+        type = float,
+        default = float(STEERING_SERVO_ACTUATION_RANGE_DEG),
+        help = "maximum servo angle",
     )
     return parser.parse_args()
 
@@ -71,6 +71,8 @@ def clamp(value: float, min_value: float, max_value: float) -> float:
 
 
 def print_trim(angle_deg: float) -> None:
+    # Report the trim separately from the center command: the physical linkage can need an
+    # offset even when the logical steering request is straight.
     center_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
     delta_deg = angle_deg - center_deg
     center_offset = delta_deg / center_deg if center_deg else 0.0
@@ -83,7 +85,7 @@ def print_trim(angle_deg: float) -> None:
 def init_servo():
     i2c = busio.I2C(board.SCL, board.SDA)
     kit = ServoKit(
-        channels=16, i2c=i2c, address=PCA9685_I2C_ADDRESS, frequency=PCA9685_FREQUENCY_HZ
+        channels = 16, i2c = i2c, address = PCA9685_I2C_ADDRESS, frequency = PCA9685_FREQUENCY_HZ
     )
     servo = kit.servo[PCA9685_SERVO_CHANNEL]
     servo.set_pulse_width_range(STEERING_SERVO_MIN_PULSE_US, STEERING_SERVO_MAX_PULSE_US)
@@ -94,9 +96,11 @@ def init_servo():
 def init_joystick():
     pygame.display.init()
     pygame.joystick.init()
+
     if pygame.joystick.get_count() == 0:
         print("No joystick detected.")
         raise SystemExit(1)
+
     joystick = pygame.joystick.Joystick(0)
     joystick.init()
     print(f"Initialized joystick: {joystick.get_name()}")
@@ -105,6 +109,7 @@ def init_joystick():
 
 def main() -> int:
     args = parse_args()
+
     if args.max_angle <= args.min_angle:
         print("--max-angle must be greater than --min-angle")
         return 1
@@ -131,12 +136,14 @@ def main() -> int:
         RESET_BUTTON: False,
         PRINT_BUTTON: False,
     }
+
     try:
         while True:
             pygame.event.pump()
 
             for button in list(previous_buttons):
                 pressed = joystick.get_numbuttons() > button and bool(joystick.get_button(button))
+
                 if pressed and not previous_buttons[button]:
                     if button == QUIT_BUTTON:
                         return 0
@@ -146,11 +153,14 @@ def main() -> int:
                         print_trim(angle)
                     elif button == PRINT_BUTTON:
                         print_trim(angle)
+
                 previous_buttons[button] = pressed
 
             hat_x = 0
+
             if joystick.get_numhats() > 0:
                 hat_x, _ = joystick.get_hat(0)
+
             if hat_x != previous_hat_x:
                 if hat_x == -1:
                     angle = clamp(angle - step, args.min_angle, args.max_angle)
@@ -160,6 +170,7 @@ def main() -> int:
                     angle = clamp(angle + step, args.min_angle, args.max_angle)
                     servo.angle = angle
                     print_trim(angle)
+
             previous_hat_x = hat_x
             clock.tick(30)
     except KeyboardInterrupt:

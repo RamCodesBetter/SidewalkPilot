@@ -23,6 +23,8 @@ class SingleCorridorTests(unittest.TestCase):
         np.testing.assert_array_equal(best[1], self.mask)
 
     def test_competing_anchored_corridors_defer(self):
+        # Two plausible near-camera regions need not describe the same path. This case should be
+        # deferred rather than resolved by proposal order.
         other = self.mask.copy()
         other[:, 25:50] = False
         self.assertEqual(
@@ -32,5 +34,6 @@ class SingleCorridorTests(unittest.TestCase):
     def test_low_score_fragment_and_empty_defer(self):
         fragmented = self.mask.copy()
         fragmented[:8, :8] = True
+
         for masks, scores in (([self.mask], [0.4]), ([fragmented], [0.95]), ([], [])):
             self.assertIsNone(instance(masks, scores, 0.65)[0])

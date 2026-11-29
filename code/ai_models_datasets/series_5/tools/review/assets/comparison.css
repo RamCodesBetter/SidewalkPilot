@@ -449,6 +449,7 @@ dialog::backdrop {
     gap: 16px;
   }
 }
+/* Change the panel arrangement, not the image coordinate system used by the review overlays. */
 @media (max-width: 850px) {
   .panes[data-layout="columns"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));

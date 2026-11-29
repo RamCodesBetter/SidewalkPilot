@@ -54,6 +54,8 @@ class LidarPoint:
         self.y = -distance_m * math.cos(angle_rad)  # Y-coordinate (flipped)
 
     def calculate_screen_coordinates(self, max_lidar_range_m):
+        # Translate sensor coordinates into display pixels only at rendering time. Zooming the
+        # view should not change the reported range.
         if not self.is_valid:
             self.screen_x = -1
             self.screen_y = -1
@@ -80,7 +82,7 @@ class LidarParser:
 
     def connect(self):
         try:
-            self.ser = serial.Serial(self.port, self.baudrate, timeout=1)
+            self.ser = serial.Serial(self.port, self.baudrate, timeout = 1)
             print(f"Connected to LiDAR on {self.port} at {self.baudrate} baud.")
             return True
         except serial.SerialException as e:
@@ -97,6 +99,7 @@ class LidarParser:
             return
 
         bytes_to_read = self.ser.in_waiting
+
         if bytes_to_read:
             self.buffer += self.ser.read(bytes_to_read)
 
@@ -133,6 +136,7 @@ class LidarParser:
                     end_angle += 360.0
 
                 points_in_packet = []
+
                 for i in range(MEASUREMENT_POINTS_PER_PACKET):
                     offset = i * 3
                     distance_raw = struct.unpack("<H", data_bytes[offset : offset + 2])[0]
@@ -185,6 +189,7 @@ class LidarDisplay:
 
     def draw_grid(self):
         colors = [(30, 30, 30), (50, 50, 50), (70, 70, 70), (90, 90, 90)]
+
         for i in range(1, 5):
             radius_pixels = int((i * 3.0 / self.max_lidar_range_m) * LIDAR_DISPLAY_RADIUS)
             pygame.draw.circle(self.screen, colors[i - 1], (CENTER_X, CENTER_Y), radius_pixels, 1)
@@ -238,6 +243,7 @@ class LidarDisplay:
 
         max_width = 0
         total_height = 0
+
         for line in info_lines:
             text_surface = self.font.render(line, True, INFO_TEXT_COLOR)
             max_width = max(max_width, text_surface.get_width())
@@ -257,6 +263,7 @@ class LidarDisplay:
         pygame.draw.rect(self.screen, (100, 100, 100), table_rect, 2)
 
         y_offset = table_rect.top + padding
+
         for line in info_lines:
             text_surface = self.font.render(line, True, INFO_TEXT_COLOR)
             self.screen.blit(text_surface, (table_rect.left + padding, y_offset))
@@ -264,6 +271,7 @@ class LidarDisplay:
 
     def run(self, lidar_parser):
         running = True
+
         while running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -275,6 +283,7 @@ class LidarDisplay:
                         min_distance_sq = float("inf")
 
                         current_scan_for_click = lidar_parser.get_latest_scan()
+
                         for point in current_scan_for_click:
                             if point.is_valid:
                                 point.calculate_cartesian()
@@ -282,6 +291,7 @@ class LidarDisplay:
                                 dist_sq = (point.screen_x - mouse_x) ** 2 + (
                                     point.screen_y - mouse_y
                                 ) ** 2
+
                                 if dist_sq < min_distance_sq:
                                     min_distance_sq = dist_sq
                                     closest_point = point
@@ -310,6 +320,7 @@ class LidarDisplay:
 # --- Main Execution ---
 if __name__ == "__main__":
     lidar_parser = LidarParser(SERIAL_PORT, BAUD_RATE)
+
     if not lidar_parser.connect():
         sys.exit(1)
 

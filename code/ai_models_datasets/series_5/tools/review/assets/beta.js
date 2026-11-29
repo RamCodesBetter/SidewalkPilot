@@ -114,6 +114,8 @@
     if (offset !== size) throw Error("Incomplete mask.");
     return result;
   }
+  // Treat imported reviews as external data. A verdict belongs to a specific frame and model,
+  // not whatever happens to be visible now.
   function checkedReviews(incoming) {
     if (!incoming || typeof incoming !== "object" || Array.isArray(incoming))
       throw Error("Invalid reviews.");
@@ -162,6 +164,8 @@
       }
     );
   }
+  // Persist ratings separately from precomputed predictions so revisiting a frame does not
+  // rerun a model or change its scores.
   function persist() {
     try {
       localStorage.setItem(
@@ -205,6 +209,8 @@
     updateReview();
     persist();
   }
+  // Store the decision under the selected model side; the same frame can need correction for
+  // one prediction and not the other.
   function rate(decision, level) {
     if (!ready) return;
     const row = { ...currentReview(), decision };

@@ -35,6 +35,8 @@
       }
     }
     const binary = supervision !== "sidewalk-positive-only";
+    // An absent denominator means the metric is undefined. Returning zero would incorrectly
+    // rank it below a measured score.
     const ratio = (a, b) => (b ? a / b : null);
     if (supervision === "derived-binary-reference" && ignored)
       throw Error("Derived binary references must not contain unknown pixels.");
@@ -63,6 +65,8 @@
       total_pixels: reference.length,
     };
   }
+  // Compare the precision shown in the viewer so two rounded values that look identical are not
+  // styled as a visible win.
   function higherDisplayed(a, b) {
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
     const left = Number((100 * a).toFixed(2)),

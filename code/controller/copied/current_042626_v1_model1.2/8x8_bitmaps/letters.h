@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// The renderer indexes glyphs by table position. Reordering entries changes the displayed
+// letters even when every bitmap stays the same.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00111100, 0b01100110, 0b01100110, 0b01111110,
                               0b01100110, 0b01100110, 0b01100110},
                              {0b00000000, 0b01111100, 0b01100110, 0b01100110, 0b01111100,

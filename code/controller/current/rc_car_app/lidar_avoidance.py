@@ -33,17 +33,24 @@ def _normalized_angle_deg(point) -> float:
 
 def center_forward_distance(scan) -> float:
     """Return the nearest forward distance inside the car-relative center corridor."""
+    # Radial distance alone does not tell whether a point blocks the path. Restrict the search
+    # to the forward corridor first.
     nearest = _MAX_RANGE_M
+
     for point in scan or []:
         if not _valid(point):
             continue
+
         angle_rad = math.radians(_normalized_angle_deg(point))
         distance_m = float(point.distance_mm) / 1000.0
         lateral_m = distance_m * math.sin(angle_rad)
         forward_m = distance_m * math.cos(angle_rad)
+
         if forward_m <= 0.0 or abs(lateral_m) > C.LIDAR_CENTER_HALF_WIDTH_M:
             continue
+
         nearest = min(nearest, forward_m)
+
     return nearest
 
 
@@ -59,12 +66,16 @@ def lane_occupancy(scan, max_forward_m: float) -> str:
 
 def governor_target(front_m: float) -> float:
     """Map center clearance to physical PWM, flooring the governor at 60% reference."""
+
     if front_m <= C.LIDAR_OVERRIDE_EMERGENCY_STOP_M:
         return 0.0
+
     if front_m <= C.LIDAR_GOV_STOP_M:
         return C.LIDAR_GOV_MIN_PWM
+
     if front_m >= C.LIDAR_GOV_FULL_M:
         return C.AUTONOMOUS_CRUISE_PWM
+
     fraction = (front_m - C.LIDAR_GOV_STOP_M) / (C.LIDAR_GOV_FULL_M - C.LIDAR_GOV_STOP_M)
     return C.LIDAR_GOV_MIN_PWM + fraction * (C.AUTONOMOUS_CRUISE_PWM - C.LIDAR_GOV_MIN_PWM)
 
@@ -115,12 +126,14 @@ def evaluate(scan, enabled: bool = True, scan_fresh: bool = True) -> dict:
         }
 
     throttle = governor_target(front_m)
+
     if throttle <= C.LIDAR_GOV_MIN_PWM and occupancy:
         action = "creep"
     elif throttle < C.AUTONOMOUS_CRUISE_PWM:
         action = "slow"
     else:
         action = "normal"
+
     return {
         "code": "",
         "stop": False,

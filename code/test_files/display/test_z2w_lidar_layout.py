@@ -37,6 +37,7 @@ def load_dashboard_module():
 D = load_dashboard_module()
 
 
+# Capture pixel writes in memory so the layout can be checked without a powered LED panel.
 class PixelCanvas:
     def __init__(self):
         self.pixels = {}
@@ -56,10 +57,10 @@ def renderer():
 class LidarDashboardLayoutTest(unittest.TestCase):
     def test_dashboard_sender_reports_failed_transport_write(self):
         sender = Hub75DashboardSender(
-            transport="udp",
-            baud_rate=115200,
-            udp_host="192.168.10.2",
-            udp_port=8765,
+            transport = "udp",
+            baud_rate = 115200,
+            udp_host = "192.168.10.2",
+            udp_port = 8765,
         )
         sender._ensure_connected = lambda: True
         sender._write_payload = lambda _payload, _now: False
@@ -79,9 +80,11 @@ class LidarDashboardLayoutTest(unittest.TestCase):
 
         value = renderer()
         value._draw_lidar_page({"lidar_points": [[0.0, 2.0]], "lidar_point_count": 1})
+
         for guide_x in D.LIDAR_CENTER_GUIDE_X:
             self.assertEqual(value.canvas.pixels[(guide_x, 8)], D.LIDAR_CENTER_GUIDE)
             self.assertEqual(value.canvas.pixels[(guide_x, 30)], D.LIDAR_CENTER_GUIDE)
+
         self.assertNotEqual(value.canvas.pixels.get((6, 30)), D.LIDAR_CENTER_GUIDE)
         self.assertNotEqual(value.canvas.pixels.get((57, 30)), D.LIDAR_CENTER_GUIDE)
 

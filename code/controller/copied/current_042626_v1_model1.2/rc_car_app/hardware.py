@@ -72,18 +72,24 @@ def apply_steering_center_trim_degrees(
     center_preload: float,
     center_preload_window: float,
 ) -> float:
+    # Center trim compensates for the physical linkage. Clamp after adjustment so the offset
+    # cannot push the servo beyond its travel.
     actuation_range = max(1.0, float(actuation_range_deg))
     center_angle = actuation_range / 2.0
     clamped = max(0.0, min(actuation_range, float(raw_angle_deg)))
     centered = (clamped - center_angle) / center_angle
     adjusted = clamped + (max(-1.0, min(1.0, center_offset)) * center_angle)
     preload_window = max(0.0, float(center_preload_window))
+
     if preload_window > 0.0 and abs(centered) < preload_window:
         preload_scale = 1.0 - (abs(centered) / preload_window)
         adjusted += max(-1.0, min(1.0, center_preload)) * center_angle * preload_scale
+
     return max(0.0, min(actuation_range, adjusted))
 
 
+# Keep trim at the hardware boundary so logs and model outputs can stay in the controller's
+# logical coordinate system.
 class CenteredServoAdapter:
     def __init__(
         self,
@@ -136,8 +142,9 @@ class PCA9685SteeringServo:
     ):
         if ServoKit is None or busio is None or board is None:
             raise RuntimeError("PCA9685 servo dependencies are unavailable")
+
         self._i2c = busio.I2C(board.SCL, board.SDA)
-        self._kit = ServoKit(channels=16, i2c=self._i2c, address=address, frequency=frequency_hz)
+        self._kit = ServoKit(channels = 16, i2c = self._i2c, address = address, frequency = frequency_hz)
         self._servo = self._kit.servo[channel]
         self._servo.set_pulse_width_range(min_pulse_us, max_pulse_us)
         self._servo.actuation_range = actuation_range_deg
@@ -181,21 +188,22 @@ class Hardware:
         self.motor_right_fwd = DummyPWM()
         self.motor_right_bwd = DummyPWM()
         self.hall_sensor = DummyDigitalInput()
+
         try:
             if USE_PCA9685_SERVO:
                 self.steering_servo = self._init_device(
                     "PCA9685 steering servo",
                     PCA9685_SERVO_CHANNEL,
                     lambda: PCA9685SteeringServo(
-                        channel=PCA9685_SERVO_CHANNEL,
-                        address=PCA9685_I2C_ADDRESS,
-                        frequency_hz=PCA9685_FREQUENCY_HZ,
-                        min_pulse_us=STEERING_SERVO_MIN_PULSE_US,
-                        max_pulse_us=STEERING_SERVO_MAX_PULSE_US,
-                        actuation_range_deg=STEERING_SERVO_ACTUATION_RANGE_DEG,
-                        center_offset=STEERING_SERVO_CENTER_OFFSET,
-                        center_preload=STEERING_SERVO_CENTER_PRELOAD,
-                        center_preload_window=STEERING_SERVO_CENTER_PRELOAD_WINDOW,
+                        channel = PCA9685_SERVO_CHANNEL,
+                        address = PCA9685_I2C_ADDRESS,
+                        frequency_hz = PCA9685_FREQUENCY_HZ,
+                        min_pulse_us = STEERING_SERVO_MIN_PULSE_US,
+                        max_pulse_us = STEERING_SERVO_MAX_PULSE_US,
+                        actuation_range_deg = STEERING_SERVO_ACTUATION_RANGE_DEG,
+                        center_offset = STEERING_SERVO_CENTER_OFFSET,
+                        center_preload = STEERING_SERVO_CENTER_PRELOAD,
+                        center_preload_window = STEERING_SERVO_CENTER_PRELOAD_WINDOW,
                     ),
                 )
                 print(
@@ -215,18 +223,21 @@ class Hardware:
                     "max_pulse_width": STEERING_SERVO_MAX_PULSE_US / 1_000_000.0,
                     "frame_width": 20 / 1000,
                 }
+
                 if self.pin_factory is not None:
                     servo_kwargs["pin_factory"] = self.pin_factory
+
                 self.steering_servo = self._init_device(
                     "steering servo",
                     STEERING_SERVO_PIN,
                     lambda: CenteredServoAdapter(
                         Servo(**servo_kwargs),
-                        center_offset=STEERING_SERVO_CENTER_OFFSET,
-                        center_preload=STEERING_SERVO_CENTER_PRELOAD,
-                        center_preload_window=STEERING_SERVO_CENTER_PRELOAD_WINDOW,
+                        center_offset = STEERING_SERVO_CENTER_OFFSET,
+                        center_preload = STEERING_SERVO_CENTER_PRELOAD,
+                        center_preload_window = STEERING_SERVO_CENTER_PRELOAD_WINDOW,
                     ),
                 )
+
             self.motor_left_fwd = self._init_pwm("left motor forward", MOTOR_LEFT_FWD_PIN)
             self.motor_left_bwd = self._init_pwm("left motor backward", MOTOR_LEFT_BWD_PIN)
             self.motor_right_fwd = self._init_pwm("right motor forward", MOTOR_RIGHT_FWD_PIN)
@@ -236,7 +247,7 @@ class Hardware:
                 self.hall_sensor = self._init_device(
                     "hall sensor",
                     HALL_SENSOR_GPIO_PIN,
-                    lambda: DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up=True),
+                    lambda: DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up = True),
                 )
                 self.hall_sensor.when_activated = pulse_callback
                 self.hall_sensor.when_deactivated = pulse_callback
@@ -257,6 +268,7 @@ class Hardware:
 
     def _init_device(self, label, pin, factory):
         last_exc = None
+
         for attempt in range(4):
             try:
                 return factory()
@@ -265,16 +277,19 @@ class Hardware:
                 is_temporarily_busy = getattr(
                     exc, "errno", None
                 ) == errno.EAGAIN or "Resource temporarily unavailable" in str(exc)
+
                 if not is_temporarily_busy or attempt == 3:
                     break
+
                 time.sleep(0.25)
+
         raise RuntimeError(f"{label} on {pin} failed: {last_exc}") from last_exc
 
     def _init_pwm(self, label, pin):
         return self._init_device(
             label,
             f"GPIO {pin}",
-            lambda: PWMOutputDevice(pin, frequency=1000, initial_value=0),
+            lambda: PWMOutputDevice(pin, frequency = 1000, initial_value = 0),
         )
 
     def cleanup(self):
@@ -289,11 +304,13 @@ class Hardware:
                 device.close()
             except Exception:
                 pass
+
         for device in [self.hall_sensor]:
             try:
                 device.close()
             except Exception:
                 pass
+
         try:
             self.steering_servo.value = STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0
             time.sleep(0.05)

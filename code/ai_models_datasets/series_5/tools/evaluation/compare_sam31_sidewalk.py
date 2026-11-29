@@ -36,17 +36,21 @@ SAM3_CHECKPOINT_SHA256 = "9999e2341ceef5e136daa386eecb55cb414446a00ac2b55eb2dfd2
 def detector_state(checkpoint):
     if "model" in checkpoint:
         checkpoint = checkpoint["model"]
+
     if not checkpoint or any(not k.startswith(("detector.", "tracker.")) for k in checkpoint):
         raise ValueError("Unexpected checkpoint root keys")
+
     detector = {
         k.removeprefix("detector."): v for k, v in checkpoint.items() if k.startswith("detector.")
     }
+
     if not detector:
         raise ValueError("Checkpoint has no detector tensors")
+
     return detector, sum(k.startswith("tracker.") for k in checkpoint)
 
 
-def load_detector(source, checkpoint, torch, native_sam3_control=False):
+def load_detector(source, checkpoint, torch, native_sam3_control = False):
     import sam3.model_builder as builder
     from sam3.model.sam3_multiplex_detector import Sam3MultiplexDetector
     from sam3.model.vl_combiner import SAM3VLBackboneTri
@@ -55,38 +59,39 @@ def load_detector(source, checkpoint, torch, native_sam3_control=False):
     # Only the tracker/session layer is omitted for independent still images.
     if native_sam3_control:
         model = builder.build_sam3_image_model(
-            device="cpu", load_from_HF=False, enable_inst_interactivity=False
+            device = "cpu", load_from_HF = False, enable_inst_interactivity = False
         )
         # Retain the checkpoint's auxiliary neck for strict loading, without
         # constructing a tracker or using its outputs for image grounding.
         model.backbone.vision_backbone = builder._create_vision_backbone(
-            enable_inst_interactivity=True
+            enable_inst_interactivity = True
         )
     else:
         visual = builder._create_multiplex_tri_backbone(
-            compile_mode=None, use_fa3=False, use_rope_real=False
+            compile_mode = None, use_fa3 = False, use_rope_real = False
         )
         text = builder._create_text_encoder(
             str(source / "sam3/assets/bpe_simple_vocab_16e6.txt.gz")
         )
         model = Sam3MultiplexDetector(
-            num_feature_levels=1,
-            backbone=SAM3VLBackboneTri(scalp=0, visual=visual, text=text),
-            transformer=builder._create_sam3_transformer(use_fa3=False),
-            segmentation_head=builder._create_segmentation_head(use_fa3=False),
-            semantic_segmentation_head=None,
-            input_geometry_encoder=builder._create_geometry_encoder(),
-            use_early_fusion=True,
-            use_dot_prod_scoring=True,
-            dot_prod_scoring=builder._create_dot_product_scoring(),
-            supervise_joint_box_scores=True,
-            is_multiplex=True,
+            num_feature_levels = 1,
+            backbone = SAM3VLBackboneTri(scalp = 0, visual = visual, text = text),
+            transformer = builder._create_sam3_transformer(use_fa3 = False),
+            segmentation_head = builder._create_segmentation_head(use_fa3 = False),
+            semantic_segmentation_head = None,
+            input_geometry_encoder = builder._create_geometry_encoder(),
+            use_early_fusion = True,
+            use_dot_prod_scoring = True,
+            dot_prod_scoring = builder._create_dot_product_scoring(),
+            supervise_joint_box_scores = True,
+            is_multiplex = True,
         )
+
     state, tracker_count = detector_state(
-        torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
+        torch.load(checkpoint, map_location = "cpu", weights_only = True, mmap = True)
     )
     # Do not silently initialize missing weights or load a SAM 3.0 fallback.
-    model.load_state_dict(state, strict=True)
+    model.load_state_dict(state, strict = True)
     report = {
         "strict": True,
         "detector_tensors": len(state),
@@ -98,20 +103,25 @@ def load_detector(source, checkpoint, torch, native_sam3_control=False):
 
 
 def hf_outputs(raw, joint_scores):
+    # The postprocessor expects scores in a particular representation. If presence is already
+    # folded into a candidate score, applying it again would change which masks pass.
     from torchvision.ops import box_convert
 
     logits = raw["pred_logits"]
+
     if logits.ndim != 3 or logits.shape[-1] != 1:
         raise ValueError("Expected native detector B x Q x 1 logits")
+
     if type(joint_scores) is not bool:
         raise ValueError("Explicit joint-score policy required")
+
     # The multiplex detector applies presence once inside its logit head.
     # HF expects independent query logits; omit presence if it is already folded in.
     return SimpleNamespace(
-        pred_logits=logits.squeeze(-1),
-        presence_logits=None if joint_scores else raw["presence_logit_dec"],
-        pred_masks=raw["pred_masks"],
-        pred_boxes=box_convert(raw["pred_boxes"], in_fmt="cxcywh", out_fmt="xyxy"),
+        pred_logits = logits.squeeze(-1),
+        presence_logits = None if joint_scores else raw["presence_logit_dec"],
+        pred_masks = raw["pred_masks"],
+        pred_boxes = box_convert(raw["pred_boxes"], in_fmt = "cxcywh", out_fmt = "xyxy"),
     )
 
 
@@ -123,7 +133,8 @@ def validate_prompt_settings(prompt, threshold):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description = __doc__)
+
     for key in (
         "source-code",
         "runtime",
@@ -133,36 +144,38 @@ def main():
         "sam3-results",
         "output",
     ):
-        parser.add_argument("--" + key, type=Path, required=True)
-    inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--audit", type=Path)
-    inputs.add_argument("--selection", type=Path, help="Frozen 200-image paired review selection")
+        parser.add_argument("--" + key, type = Path, required = True)
+
+    inputs = parser.add_mutually_exclusive_group(required = True)
+    inputs.add_argument("--audit", type = Path)
+    inputs.add_argument("--selection", type = Path, help = "Frozen 200-image paired review selection")
     inputs.add_argument(
         "--random-selection",
-        type=Path,
-        help="Frozen uniform random comparison selection (1-200 images)",
+        type = Path,
+        help = "Frozen uniform random comparison selection (1-200 images)",
     )
     inputs.add_argument(
         "--review-package",
-        type=Path,
-        help="Reuse the source images in a frozen paired development pilot (at most 30)",
+        type = Path,
+        help = "Reuse the source images in a frozen paired development pilot (at most 30)",
     )
     parser.add_argument(
         "--compact-output",
-        action="store_true",
-        help="Keep scores and masks, but omit dense raw mask logits",
+        action = "store_true",
+        help = "Keep scores and masks, but omit dense raw mask logits",
     )
-    parser.add_argument("--approval-status", choices=("confirmed", "not-confirmed"), required=True)
+    parser.add_argument("--approval-status", choices = ("confirmed", "not-confirmed"), required = True)
     parser.add_argument(
         "--native-sam3-control",
-        action="store_true",
-        help="Use the original SAM 3 checkpoint as a same-runtime control, not a SAM 3.1 result",
+        action = "store_true",
+        help = "Use the original SAM 3 checkpoint as a same-runtime control, not a SAM 3.1 result",
     )
-    parser.add_argument("--prompt", default="sidewalk")
-    parser.add_argument("--score-threshold", type=float, default=0.5)
+    parser.add_argument("--prompt", default = "sidewalk")
+    parser.add_argument("--score-threshold", type = float, default = 0.5)
     args = parser.parse_args()
     validate_prompt_settings(args.prompt, args.score_threshold)
     explicit_selection = bool(args.selection or args.random_selection or args.review_package)
+
     if args.review_package:
         from sam3_assisted_review import load_selection
 
@@ -184,6 +197,7 @@ def main():
             args.audit / "comparison/selection.json",
             Path(selection["baseline"]),
         )
+
     source = Path(selection["source"])
     out = output_path(
         args.output,
@@ -204,19 +218,23 @@ def main():
         ],
     )
     head = subprocess.check_output(
-        ["git", "-C", str(args.source_code), "rev-parse", "HEAD"], text=True
+        ["git", "-C", str(args.source_code), "rev-parse", "HEAD"], text = True
     ).strip()
     dirty = subprocess.check_output(
         ["git", "-C", str(args.source_code), "status", "--porcelain", "--untracked-files=no"],
-        text=True,
+        text = True,
     )
     expected_hash = SAM3_CHECKPOINT_SHA256 if args.native_sam3_control else CHECKPOINT_SHA256
+
     if head != COMMIT or dirty or sha256(args.checkpoint) != expected_hash:
         raise ValueError("Official source or checkpoint differs from the pinned diagnostic")
+
     old_config = json.loads((args.sam3_results / "config.json").read_text())
+
     for filename, digest in old_config["checkpoint_files"].items():
         if filename.endswith(".json") and sha256(args.hf_snapshot / filename) != digest:
             raise ValueError("SAM 3 processor configuration changed")
+
     sys.path[:0] = [
         str(args.runtime.resolve()),
         str(args.hf_runtime.resolve()),
@@ -232,17 +250,20 @@ def main():
         or not torch.cuda.is_available()
     ):
         raise RuntimeError("Expected the existing pinned SAM 3 preprocessing runtime and CUDA")
+
     torch.set_num_threads(4)
     model, load_report = load_detector(
         args.source_code, args.checkpoint, torch, args.native_sam3_control
     )
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    processor = Sam3Processor(model, device="cuda", confidence_threshold=args.score_threshold)
-    hf_processor = HfProcessor.from_pretrained(args.hf_snapshot, local_files_only=True)
-    out.mkdir(parents=True, exist_ok=False)
+    processor = Sam3Processor(model, device = "cuda", confidence_threshold = args.score_threshold)
+    hf_processor = HfProcessor.from_pretrained(args.hf_snapshot, local_files_only = True)
+    out.mkdir(parents = True, exist_ok = False)
+
     for directory in ("masks", "raw", "records", "panels"):
         (out / directory).mkdir()
+
     model_name = "facebook/sam3" if args.native_sam3_control else "facebook/sam3.1"
     config = {
         "created_utc": utc_now(),
@@ -296,17 +317,21 @@ def main():
     write_json(out / "config.json", config)
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     rows = []
-    with torch.inference_mode(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+
+    with torch.inference_mode(), torch.autocast(device_type = "cuda", dtype = torch.bfloat16):
         for number, frame in enumerate(selection["frames"], 1):
             identity = frame if explicit_selection else frame["record"]
+
             if explicit_selection:
                 if sha256(source / frame["image"]) != identity["source_sha256"]:
                     raise ValueError("Source image changed")
             else:
                 verify_record(baseline, frame["record"], source)
+
             with Image.open(source / frame["image"]) as handle:
                 image = handle.convert("RGB")
-            inputs = hf_processor(images=image, text=args.prompt, return_tensors="pt")
+
+            inputs = hf_processor(images = image, text = args.prompt, return_tensors = "pt")
             pixels = inputs.pixel_values.to("cuda")
             torch.cuda.synchronize()
             start = time.perf_counter()
@@ -314,7 +339,7 @@ def main():
                 model.backbone.forward_image(pixels)
                 if args.native_sam3_control
                 else model.backbone.forward_image(
-                    pixels, need_interactive_out=False, need_propagation_out=False
+                    pixels, need_interactive_out = False, need_propagation_out = False
                 )
             )
             state = {
@@ -322,29 +347,31 @@ def main():
                 "original_width": image.width,
                 "backbone_out": backbone,
             }
-            state["backbone_out"].update(model.backbone.forward_text([args.prompt], device="cuda"))
+            state["backbone_out"].update(model.backbone.forward_text([args.prompt], device = "cuda"))
             state["geometric_prompt"] = model._get_dummy_prompt()
             raw = model.forward_grounding(
-                backbone_out=state["backbone_out"],
-                find_input=processor.find_stage,
-                geometric_prompt=state["geometric_prompt"],
-                find_target=None,
+                backbone_out = state["backbone_out"],
+                find_input = processor.find_stage,
+                geometric_prompt = state["geometric_prompt"],
+                find_target = None,
             )
             torch.cuda.synchronize()
             seconds = time.perf_counter() - start
             keys = ("pred_masks", "pred_boxes", "pred_logits", "presence_logit_dec")
+
             if not all(torch.isfinite(raw[k]).all().item() for k in keys):
                 raise ValueError("Non-finite detector output")
+
             raw_arrays = {
                 k: raw[k].detach().float().cpu().numpy()
                 for k in keys
                 if not args.compact_output or k != "pred_masks"
             }
             result = hf_processor.post_process_instance_segmentation(
-                hf_outputs(raw, joint_scores=model.supervise_joint_box_scores),
-                threshold=args.score_threshold,
-                mask_threshold=0.5,
-                target_sizes=[(image.height, image.width)],
+                hf_outputs(raw, joint_scores = model.supervise_joint_box_scores),
+                threshold = args.score_threshold,
+                mask_threshold = 0.5,
+                target_sizes = [(image.height, image.width)],
             )[0]
             masks = result["masks"].cpu().numpy()
             union = union_instances(masks, (image.height, image.width))
@@ -370,18 +397,23 @@ def main():
                 "review_status": "unreviewed",
             }
             views = [("SOURCE", None)]
+
             if args.audit:
                 old = json.loads((args.sam3_results / "records" / f"{number:02d}.json").read_text())
                 old_path = args.sam3_results / old["instance_union"]["path"]
+
                 if (
                     old["image"] != frame["image"]
                     or sha256(old_path) != old["instance_union"]["sha256"]
                 ):
                     raise ValueError("SAM 3 comparison output changed")
+
                 with Image.open(old_path) as handle:
                     prior = np.asarray(handle) == 1
+
                 row["sam3_mask_different_pixels"] = int(np.count_nonzero(union != prior))
                 views.append(("SAM 3 / HF baseline, sidewalk / 0.5", prior))
+
             views.append((f"{model_name} / {args.prompt} / {args.score_threshold}", union))
             make_panel(
                 out / "panels" / f"{number:02d}.jpg",
@@ -400,8 +432,9 @@ def main():
                         "different_from_sam3": row.get("sam3_mask_different_pixels"),
                     }
                 ),
-                flush=True,
+                flush = True,
             )
+
     if args.review_package:
         load_selection(args.review_package)
     elif args.random_selection:
@@ -410,6 +443,7 @@ def main():
         validate_selection(args.selection)
     else:
         validate_inputs(args.audit)
+
     write_json(
         out / "summary.json",
         {

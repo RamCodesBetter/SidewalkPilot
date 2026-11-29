@@ -38,6 +38,7 @@ class Hub75DashboardSender:
     def _ensure_connected(self):
         if self.transport == "serial" and self.serial_handle is not None:
             return True
+
         if (
             self.transport == "udp"
             and self.socket_handle is not None
@@ -46,8 +47,10 @@ class Hub75DashboardSender:
             return True
 
         now = time.monotonic()
+
         if now - self.last_connect_attempt < self.connect_retry_sec:
             return False
+
         self.last_connect_attempt = now
 
         if self.transport == "udp":
@@ -60,7 +63,7 @@ class Hub75DashboardSender:
                 addrinfo = socket.getaddrinfo(
                     self.udp_host,
                     self.udp_port,
-                    type=socket.SOCK_DGRAM,
+                    type = socket.SOCK_DGRAM,
                 )
                 family, socktype, proto, _, sockaddr = addrinfo[0]
                 self.socket_handle = socket.socket(family, socktype, proto)
@@ -91,7 +94,7 @@ class Hub75DashboardSender:
 
         try:
             self.serial_handle = serial.Serial(
-                self.serial_port, self.baud_rate, timeout=0, write_timeout=0
+                self.serial_port, self.baud_rate, timeout = 0, write_timeout = 0
             )
             print(f"Hub75 dashboard telemetry connected on {self.serial_port} @ {self.baud_rate}.")
             return True
@@ -121,8 +124,10 @@ class Hub75DashboardSender:
         camera_pixels: List[str] | None = None,
     ):
         now = time.monotonic()
+
         if now - self.last_send_time < self.send_interval_sec:
             return False
+
         if not self._ensure_connected():
             return False
 
@@ -147,12 +152,16 @@ class Hub75DashboardSender:
             "timestamp": time.time(),
         }
         notification_sent = False
+
         if self.pending_notifications:
             payload["dashboard_notification"] = self.pending_notifications[0]
+
         if self._write_payload(payload, now):
             notification_sent = "dashboard_notification" in payload
+
         if notification_sent:
             self.pending_notifications.pop(0)
+
         return True
 
     def send_shutdown(self):
@@ -165,9 +174,13 @@ class Hub75DashboardSender:
             self.close()
 
     def queue_notification(self, cells: List[str], duration_sec: float = 2.0):
+        # Queue transient messages separately from the normal dashboard readings so a later
+        # telemetry update can still carry them.
         normalized_cells = [str(cell)[:2] for cell in cells[:8]]
+
         if len(normalized_cells) < 8:
             normalized_cells.extend([""] * (8 - len(normalized_cells)))
+
         self.pending_notifications.append(
             {
                 "cells": normalized_cells,
@@ -178,6 +191,7 @@ class Hub75DashboardSender:
     def _write_payload(self, payload, send_time_monotonic: float) -> bool:
         try:
             encoded = (json.dumps(payload) + "\n").encode("utf-8")
+
             if self.transport == "udp":
                 if self.socket_handle is None or self.udp_target is None:
                     return False
@@ -186,6 +200,7 @@ class Hub75DashboardSender:
                 if self.serial_handle is None:
                     return False
                 self.serial_handle.write(encoded)
+
             self.last_send_time = send_time_monotonic
             return True
         except Exception as exc:
@@ -205,5 +220,6 @@ class Hub75DashboardSender:
                 self.socket_handle.close()
             except Exception:
                 pass
+
             self.socket_handle = None
             self.udp_target = None

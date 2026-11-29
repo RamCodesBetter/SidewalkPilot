@@ -21,6 +21,8 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(allocate(groups, {3, 6}, 7), parts)
 
     def test_epoch_visits_each_image_once(self):
+        # Changing the epoch order should shuffle existing training members, not duplicate some
+        # and skip others.
         sampler = CampaignSampler(list(range(17)), 8, 42)
         first = list(sampler)
         self.assertEqual(sorted(i for b in first for i, _ in b), list(range(17)))

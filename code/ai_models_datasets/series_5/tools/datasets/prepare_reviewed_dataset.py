@@ -44,27 +44,34 @@ def read_json(path):
 
 
 def pixel_hash(pixels):
+    # Identify decoded pixels separately from the PNG file bytes. Different encoders can store
+    # the same label grid.
     return hashlib.sha256(pixels.tobytes()).hexdigest()
 
 
 def pixel_counts(pixels):
-    values, counts = np.unique(pixels, return_counts=True)
+    values, counts = np.unique(pixels, return_counts = True)
     return {str(int(value)): int(count) for value, count in zip(values, counts)}
 
 
 def timestamp(value):
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+
     if parsed.tzinfo is None:
         raise ValueError("Review timestamps must include a timezone")
+
     return parsed
 
 
 def selection_key(candidate):
     if candidate["decision"] != "correct":
         raise ValueError("Inventory contains a candidate that is not accepted")
+
     binary = candidate["scope"] == "binary-class1-reference"
+
     if not binary and candidate["scope"] != "class-1-only":
         raise ValueError("Unknown review scope")
+
     counts = candidate["pixel_counts"]
     usable = counts.get("1", 0) > 0 or (binary and counts.get("0", 0) > 0)
     return (usable, binary, timestamp(candidate["timestamp"]), candidate["mask_identity"])
@@ -72,24 +79,32 @@ def selection_key(candidate):
 
 def select_candidate(row):
     candidates = row["candidates"]
+
     if not candidates or len(candidates) != row["accepted_mask_versions"]:
         raise ValueError("Missing or inconsistent accepted candidates")
+
     for candidate in candidates:
         if any(candidate[key] != row[key] for key in ("source_sha256", "source_name")):
             raise ValueError("Candidate belongs to another source")
         selection_key(candidate)
-    return max(candidates, key=selection_key)
+
+    return max(candidates, key = selection_key)
 
 
 def binary_labels(pixels, scope):
+    # Whether a zero means known background depends on the supervision scope. A positive-only
+    # review cannot certify every unmarked pixel as background.
     if pixels.dtype != np.uint8 or pixels.ndim != 2:
         raise ValueError("Expected a 2D uint8 label mask")
+
     if scope == "binary-class1-reference":
         if not np.isin(pixels, (0, 1, 255)).all():
             raise ValueError("Binary reference has non-binary IDs")
         return pixels.copy(), "binary-reference"
+
     if scope != "class-1-only" or not np.isin(pixels, (*range(12), 255)).all():
         raise ValueError("Invalid class-1 proposal")
+
     return np.where(pixels == 1, 1, 255).astype(np.uint8), "sidewalk-positive-only"
 
 
@@ -98,15 +113,20 @@ class Inputs:
         self.output = output
         self.hashes = {}
 
-    def verify(self, path, expected=None):
-        path = Path(path).resolve(strict=True)
+    def verify(self, path, expected = None):
+        path = Path(path).resolve(strict = True)
+
         if path.is_relative_to(self.output):
             raise ValueError("Output overlaps an input")
+
         digest = sha256(path)
+
         if expected is not None and digest != expected:
             raise ValueError(f"Input SHA-256 mismatch: {path}")
+
         if path in self.hashes and digest != self.hashes[path]:
             raise ValueError(f"Input changed while exporting: {path}")
+
         self.hashes[path] = digest
         return path
 
@@ -117,18 +137,24 @@ class Inputs:
 
 def candidate_pixels(candidate, inputs):
     source = inputs.verify(candidate["source_path"], candidate["source_sha256"])
+
     with Image.open(source) as image:
         if list(image.size) != candidate["size"]:
             raise ValueError("Source dimensions changed")
+
     evidence = inputs.verify(candidate["evidence_path"], candidate["evidence_sha256"])
+
     if candidate["mask_path"] is not None:
         path = inputs.verify(candidate["mask_path"], candidate["mask_sha256"])
+
         if candidate["mask_identity"] != "file:" + candidate["mask_sha256"]:
             raise ValueError("Mask file identity mismatch")
+
         with Image.open(path) as image:
             pixels = np.array(image)
     else:
         export = read_json(evidence)
+
         if (
             export.get("schema") != "sidewalkpilot-class1-corrections-v1"
             or export.get("dataset_key") != candidate["package_id"]
@@ -140,15 +166,19 @@ def candidate_pixels(candidate, inputs):
             }
         ):
             raise ValueError("Wrong correction export identity/scope")
+
         matches = [
             entry
             for entry in export["entries"]
             if entry.get("source_sha256") == candidate["source_sha256"]
             and entry.get("image") == candidate["source_name"]
         ]
+
         if len(matches) != 1:
             raise ValueError("Expected exactly one matching correction")
+
         entry = matches[0]
+
         if (
             entry["status"] != "reviewed"
             or entry["size"] != candidate["size"]
@@ -158,7 +188,9 @@ def candidate_pixels(candidate, inputs):
             or candidate["mask_identity"] != "pixels:" + candidate["pixels_sha256"]
         ):
             raise ValueError("Correction is not the accepted reviewed version")
+
         pixels = decode_runs(entry["pixels_rle"], tuple(reversed(candidate["size"])))
+
     if (
         pixels.dtype != np.uint8
         or pixels.shape != tuple(reversed(candidate["size"]))
@@ -166,6 +198,7 @@ def candidate_pixels(candidate, inputs):
         or pixel_counts(pixels) != candidate["pixel_counts"]
     ):
         raise ValueError("Accepted mask pixels/dimensions/counts changed")
+
     return pixels
 
 
@@ -185,30 +218,41 @@ def summarize(records):
 
 
 def verify_dataset(root):
-    root = Path(root).resolve(strict=True)
+    root = Path(root).resolve(strict = True)
     expected = read_json(root / "checksums.json")
     actual_files = {str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()}
+
     if actual_files != set(expected) | {"checksums.json"}:
         raise ValueError("Dataset file set differs from receipt")
+
     for relative, digest in expected.items():
         if sha256(safe_file(root, relative)) != digest:
             raise ValueError(f"Dataset checksum mismatch: {relative}")
+
     manifest = read_json(root / "manifest.json")
+
     if manifest["policy"] != POLICY:
         raise ValueError("Unknown dataset policy")
+
     records = manifest["records"]
+
     if len({row["source_sha256"] for row in records}) != len(records):
         raise ValueError("Duplicate source image")
+
     for row in records:
         source = safe_file(root, row["image"])
         mask = safe_file(root, row["mask"])
+
         if sha256(source) != row["source_sha256"] or sha256(mask) != row["mask_sha256"]:
             raise ValueError("Asset identity mismatch")
+
         with Image.open(source) as image:
             if list(image.size) != row["size"]:
                 raise ValueError("Image dimensions changed")
+
         with Image.open(mask) as image:
             pixels = np.array(image)
+
         if (
             pixels.dtype != np.uint8
             or pixels.shape != tuple(reversed(row["size"]))
@@ -218,25 +262,32 @@ def verify_dataset(root):
             or bool(np.any(pixels != 255)) != row["included"]
         ):
             raise ValueError("Exported supervision mismatch")
+
         if row["supervision"] == "sidewalk-positive-only" and np.any(pixels == 0):
             raise ValueError("Partial mask contains invented negatives")
+
     expected_ids = {
         "usable": [row["id"] for row in records if row["included"]],
         "excluded": [row["id"] for row in records if not row["included"]],
     }
+
     if read_json(root / "index.json") != expected_ids or summarize(records) != manifest["summary"]:
         raise ValueError("Dataset index or summary mismatch")
+
     return manifest["summary"]
 
 
 def prepare(inventory_path, output):
-    inventory_path, output = Path(inventory_path).resolve(strict=True), Path(output).resolve()
+    inventory_path, output = Path(inventory_path).resolve(strict = True), Path(output).resolve()
+
     if output.exists():
         raise FileExistsError(f"Refusing to overwrite existing dataset: {output}")
+
     inputs = Inputs(output)
     inputs.verify(inventory_path)
     inventory = read_json(inventory_path)
-    images = sorted(inventory["images"], key=lambda row: row["source_name"])
+    images = sorted(inventory["images"], key = lambda row: row["source_name"])
+
     if (
         not images
         or len({row["source_sha256"] for row in images}) != len(images)
@@ -244,7 +295,9 @@ def prepare(inventory_path, output):
         or inventory["summary"]["unique_accepted_images"] != len(images)
     ):
         raise ValueError("Empty, duplicate, or inconsistent inventory")
+
     selected, evidence_files = [], {}
+
     for row in images:
         selected.append((row, select_candidate(row)))
         for candidate in row["candidates"]:
@@ -255,11 +308,14 @@ def prepare(inventory_path, output):
             for evidence in history:
                 path = inputs.verify(evidence["path"], evidence["sha256"])
                 evidence_files[evidence["sha256"]] = path
-    output.parent.mkdir(parents=True, exist_ok=True)
+
+    output.parent.mkdir(parents = True, exist_ok = True)
+
     with tempfile.TemporaryDirectory(
-        prefix=output.name + ".building-", dir=output.parent
+        prefix = output.name + ".building-", dir = output.parent
     ) as temporary:
         staging = Path(temporary) / "dataset"
+
         for folder in (
             "images",
             "masks",
@@ -267,19 +323,25 @@ def prepare(inventory_path, output):
             "excluded/masks",
             "provenance/evidence",
         ):
-            (staging / folder).mkdir(parents=True, exist_ok=True)
+            (staging / folder).mkdir(parents = True, exist_ok = True)
+
         shutil.copyfile(inventory_path, staging / "provenance/inventory.json")
+
         for digest, path in evidence_files.items():
             shutil.copyfile(path, staging / "provenance/evidence" / (digest + ".json"))
+
         records = []
+
         for row, candidate in selected:
             match = re.fullmatch(
                 r"(\d{4}_\d{2}_\d{2}_run_\d+)__photo_(\d{8}_\d{6}_\d{6})\.(?:jpg|jpeg|png)",
                 row["source_name"],
                 re.IGNORECASE,
             )
+
             if match is None:
                 raise ValueError(f"Cannot identify recording run: {row['source_name']}")
+
             pixels = candidate_pixels(candidate, inputs)
             labels, supervision = binary_labels(pixels, candidate["scope"])
             included = bool(np.any(labels != 255))
@@ -314,6 +376,7 @@ def prepare(inventory_path, output):
                     + ".json",
                 }
             )
+
         inputs.recheck()
         manifest = {
             "schema": "sidewalkpilot-reviewed-class1-pool-v1",
@@ -342,7 +405,7 @@ def prepare(inventory_path, output):
         )
         (staging / "READ-ME.txt").write_text(
             "SidewalkPilot reviewed class-1 development pool\n\n"
-            + json.dumps(manifest["summary"], indent=2)
+            + json.dumps(manifest["summary"], indent = 2)
             + "\n\n"
             + "\n".join(f"{key}: {value}" for key, value in POLICY.items())
             + "\n\nUse manifest.json and index.json, not a recursive glob. Excluded all-ignore examples are archived separately.\n"
@@ -358,27 +421,30 @@ def prepare(inventory_path, output):
             },
         )
         verify_dataset(staging)
+
         if output.exists():
             raise FileExistsError(f"Output appeared during export: {output}")
+
         staging.rename(output)
+
     return manifest["summary"]
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(description = __doc__)
+    commands = parser.add_subparsers(dest = "command", required = True)
     build = commands.add_parser("build")
-    build.add_argument("--inventory", type=Path, required=True)
-    build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--inventory", type = Path, required = True)
+    build.add_argument("--output", type = Path, required = True)
     verify = commands.add_parser("verify")
-    verify.add_argument("dataset", type=Path)
+    verify.add_argument("dataset", type = Path)
     args = parser.parse_args()
     result = (
         prepare(args.inventory, args.output)
         if args.command == "build"
         else verify_dataset(args.dataset)
     )
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent = 2))
 
 
 if __name__ == "__main__":

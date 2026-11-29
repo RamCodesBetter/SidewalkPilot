@@ -18,6 +18,8 @@ const { chromium } = require("playwright");
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("file://" + path.join(root, "index.html"));
+    // Check the displayed index after navigation so keyboard tests exercise the intended photo,
+    // not the previous page state.
     const ready = (n) =>
       page.waitForFunction(
         (n) =>

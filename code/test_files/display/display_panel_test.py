@@ -56,10 +56,12 @@ GLYPH_LABELS: Dict[str, List[str]] = {
 
 
 def load_glyphs_from_header(path: Path) -> List[Glyph]:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding = "utf-8")
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
+
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
+
     return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
@@ -76,6 +78,7 @@ class Hub75MatrixTest:
             print("Missing dependency: gpiozero")
             print("Install on the Pi with: sudo apt install python3-gpiozero")
             raise SystemExit(1)
+
         self.pin_r1 = 5
         self.pin_g1 = 6
         self.pin_b1 = 12
@@ -107,7 +110,7 @@ class Hub75MatrixTest:
         if self.use_rpi_gpio:
             RPI_GPIO.setmode(RPI_GPIO.BCM)
             RPI_GPIO.setwarnings(False)
-            RPI_GPIO.setup(self.all_pins, RPI_GPIO.OUT, initial=RPI_GPIO.LOW)
+            RPI_GPIO.setup(self.all_pins, RPI_GPIO.OUT, initial = RPI_GPIO.LOW)
             RPI_GPIO.output(self.pin_oe, RPI_GPIO.HIGH)
             self.outputs = {}
             print("HUB75: using RPi.GPIO backend for faster refresh.")
@@ -124,13 +127,17 @@ class Hub75MatrixTest:
         self.outputs[self.pin_oe].on()
 
     def cleanup(self) -> None:
+        # Release the test's display resources on exit so the regular dashboard can acquire them
+        # again.
         self.blank()
+
         if self.use_rpi_gpio:
             try:
                 RPI_GPIO.cleanup(self.all_pins)
             except Exception:
                 pass
             return
+
         for device in self.outputs.values():
             try:
                 device.close()
@@ -144,8 +151,10 @@ class Hub75MatrixTest:
 
     def _create_output(self, pin: int) -> DigitalOutputDevice:
         kwargs = {"pin": pin, "initial_value": False}
+
         if self.pin_factory is not None:
             kwargs["pin_factory"] = self.pin_factory
+
         return DigitalOutputDevice(**kwargs)
 
     def _write(self, pin: int, value: bool) -> None:
@@ -209,37 +218,47 @@ class Hub75MatrixTest:
         ]
         bar_width = self.WIDTH // len(colors)
         frame = self.solid_frame((0, 0, 0))
+
         for y in range(self.HEIGHT):
             for x in range(self.WIDTH):
                 frame[y][x] = colors[min(x // bar_width, len(colors) - 1)]
+
         return frame
 
     def checker_frame(self, block_size: int = 4) -> Frame:
         frame = self.solid_frame((0, 0, 0))
+
         for y in range(self.HEIGHT):
             for x in range(self.WIDTH):
                 if ((x // block_size) + (y // block_size)) % 2 == 0:
                     frame[y][x] = (1, 1, 1)
+
         return frame
 
     def crosshair_frame(self) -> Frame:
         frame = self.solid_frame((0, 0, 0))
         mid_x = self.WIDTH // 2
         mid_y = self.HEIGHT // 2
+
         for x in range(self.WIDTH):
             frame[mid_y][x] = (1, 1, 1)
+
         for y in range(self.HEIGHT):
             frame[y][mid_x] = (1, 1, 1)
+
         for x in range(self.WIDTH):
             frame[0][x] = (1, 0, 0)
             frame[self.HEIGHT - 1][x] = (0, 0, 1)
+
         for y in range(self.HEIGHT):
             frame[y][0] = (0, 1, 0)
             frame[y][self.WIDTH - 1] = (1, 1, 0)
+
         return frame
 
     def repeated_glyph_frame(self, glyph: Sequence[int], color: Color) -> Frame:
         frame = self.solid_frame((0, 0, 0))
+
         for slot_index in range(self.GRID_SLOTS):
             cell_x = (slot_index % self.GRID_WIDTH) * self.CELL_SIZE
             cell_y = (slot_index // self.GRID_WIDTH) * self.CELL_SIZE
@@ -249,6 +268,7 @@ class Hub75MatrixTest:
                 for bit in range(8):
                     if row_bits & (1 << (7 - bit)):
                         frame[cell_y + row][cell_x + bit] = color
+
         return frame
 
     def display_glyph_set(self, set_name: str, seconds_per_page: float = 1.6) -> None:
@@ -263,6 +283,7 @@ class Hub75MatrixTest:
         color = colors.get(set_name, (1, 1, 1))
 
         print(f"HUB75: {set_name} from {path}")
+
         for index, glyph in enumerate(glyphs):
             label = labels[index] if index < len(labels) else f"{set_name}_{index}"
             print(f"  {index:02d}: {label}")
@@ -272,7 +293,9 @@ class Hub75MatrixTest:
     def run_glyph_demo(self, glyph_set: str) -> None:
         if glyph_set not in ("digits", "letters", "signs", "all"):
             return
+
         sets = ["digits", "letters", "signs"] if glyph_set == "all" else [glyph_set]
+
         for set_name in sets:
             self.display_glyph_set(set_name)
 
@@ -314,13 +337,13 @@ def install_signal_handlers(cleanups: Iterable) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="LED matrix panel tester for Raspberry Pi Zero 2 W"
+        description = "LED matrix panel tester for Raspberry Pi Zero 2 W"
     )
     parser.add_argument(
         "--glyph-set",
-        choices=["digits", "letters", "signs", "all", "none"],
-        default="all",
-        help="Glyph set to load from code/controller/current for the glyph test",
+        choices = ["digits", "letters", "signs", "all", "none"],
+        default = "all",
+        help = "Glyph set to load from code/controller/current for the glyph test",
     )
     return parser.parse_args()
 

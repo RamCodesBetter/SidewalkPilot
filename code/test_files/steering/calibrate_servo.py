@@ -54,14 +54,17 @@ class DummyServo:
         pass
 
 
+# Calibrate the actuator independently of model inference so an off-center wheel can be
+# diagnosed without changing learned steering outputs.
 class PCA9685CalServo:
     def __init__(
         self, address, channel, frequency_hz, min_pulse_us, max_pulse_us, actuation_range_deg
     ):
         if ServoKit is None or busio is None or board is None:
             raise RuntimeError("PCA9685 servo dependencies are unavailable")
+
         self._i2c = busio.I2C(board.SCL, board.SDA)
-        self._kit = ServoKit(channels=16, i2c=self._i2c, address=address, frequency=frequency_hz)
+        self._kit = ServoKit(channels = 16, i2c = self._i2c, address = address, frequency = frequency_hz)
         self._servo = self._kit.servo[channel]
         self._servo.set_pulse_width_range(min_pulse_us, max_pulse_us)
         self._servo.actuation_range = actuation_range_deg
@@ -87,12 +90,12 @@ servo = None
 try:
     if USE_PCA9685_SERVO:
         servo = PCA9685CalServo(
-            address=PCA9685_I2C_ADDRESS,
-            channel=PCA9685_SERVO_CHANNEL,
-            frequency_hz=PCA9685_FREQUENCY_HZ,
-            min_pulse_us=SERVO_MIN_PULSE_US,
-            max_pulse_us=SERVO_MAX_PULSE_US,
-            actuation_range_deg=SERVO_ACTUATION_RANGE_DEG,
+            address = PCA9685_I2C_ADDRESS,
+            channel = PCA9685_SERVO_CHANNEL,
+            frequency_hz = PCA9685_FREQUENCY_HZ,
+            min_pulse_us = SERVO_MIN_PULSE_US,
+            max_pulse_us = SERVO_MAX_PULSE_US,
+            actuation_range_deg = SERVO_ACTUATION_RANGE_DEG,
         )
         print(
             f"Servo initialized on PCA9685 0x{PCA9685_I2C_ADDRESS:02x} channel {PCA9685_SERVO_CHANNEL}."
@@ -100,11 +103,12 @@ try:
     else:
         if Servo is None:
             raise RuntimeError("gpiozero Servo is unavailable")
+
         servo = Servo(
             STEERING_SERVO_PIN,
-            min_pulse_width=SERVO_MIN_PULSE_US / 1_000_000.0,
-            max_pulse_width=SERVO_MAX_PULSE_US / 1_000_000.0,
-            frame_width=20 / 1000,
+            min_pulse_width = SERVO_MIN_PULSE_US / 1_000_000.0,
+            max_pulse_width = SERVO_MAX_PULSE_US / 1_000_000.0,
+            frame_width = 20 / 1000,
         )
         print(f"Servo initialized on pin {STEERING_SERVO_PIN}.")
     # Set the servo to the initial offset
@@ -124,15 +128,19 @@ while running:
                 servo_center_offset += ADJUSTMENT_STEP
                 # Clamp the value between -1 and 1, which are the valid servo ranges
                 servo_center_offset = max(-1.0, min(1.0, servo_center_offset))
+
                 if servo:
                     servo.value = servo_center_offset
+
                 print(f"Servo Offset: {servo_center_offset:.4f}")
             elif event.key == pygame.K_d:
                 servo_center_offset -= ADJUSTMENT_STEP
                 # Clamp the value between -1 and 1
                 servo_center_offset = max(-1.0, min(1.0, servo_center_offset))
+
                 if servo:
                     servo.value = servo_center_offset
+
                 print(f"Servo Offset: {servo_center_offset:.4f}")
             elif event.key == pygame.K_q:
                 running = False

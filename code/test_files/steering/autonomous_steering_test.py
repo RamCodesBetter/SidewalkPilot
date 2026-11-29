@@ -11,6 +11,8 @@ def wall_following_control(right_distance, front_distance):
         front_distance: Distance to front obstacle in cm
     """
 
+    # Use front clearance as well as side distance: maintaining the desired wall gap is not
+    # enough when the wall turns across the path.
     steer = 0.0
 
     if right_distance is not None and front_distance is not None:
@@ -76,11 +78,11 @@ def main():
             steer = wall_following_control(right, front)
             steer_matrix[i, j] = steer
 
-    plt.figure(figsize=(10, 8))
+    plt.figure(figsize = (10, 8))
     im = plt.imshow(
-        steer_matrix, cmap="coolwarm", origin="lower", extent=[1, 50, 1, 50], aspect="auto"
+        steer_matrix, cmap = "coolwarm", origin = "lower", extent = [1, 50, 1, 50], aspect = "auto"
     )
-    plt.colorbar(im, label="Steering Command")
+    plt.colorbar(im, label = "Steering Command")
     plt.xlabel("Right Distance (cm)")
     plt.ylabel("Front Distance (cm)")
     plt.title("2D Heatmap of Steering Command")

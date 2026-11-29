@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// Read one group of eight bytes as one digit, top row to bottom row. The entries are bit
+// patterns, not brightness values.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00011000, 0b00011000, 0b00111000, 0b00011000,
                               0b00011000, 0b00011000, 0b01111110},
                              {0b00000000, 0b00111100, 0b01100110, 0b00000110, 0b00001100,

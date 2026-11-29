@@ -26,8 +26,8 @@ print("=" * 40)
 
 try:
     # Initialize GPIO devices
-    ultrasonic_trig = DigitalOutputDevice(ultrasonic_trig_PIN, initial_value=False)
-    ultrasonic_echo = DigitalInputDevice(ultrasonic_echo_PIN, pull_up=False)
+    ultrasonic_trig = DigitalOutputDevice(ultrasonic_trig_PIN, initial_value = False)
+    ultrasonic_echo = DigitalInputDevice(ultrasonic_echo_PIN, pull_up = False)
     print("✓ GPIO devices initialized successfully")
 
     def read_distance():
@@ -35,6 +35,8 @@ try:
         Read distance from HC-SR04 sensor.
         Returns distance in centimeters or None if reading failed.
         """
+        # An echo duration represents an outward trip and a return trip; one-way range is half
+        # the distance traveled by the pulse.
         try:
             # Ensure ultrasonic_trig is low
             ultrasonic_trig.value = False
@@ -82,20 +84,22 @@ try:
         """Test a single distance reading"""
         print("\n--- Single Reading Test ---")
         distance, status = read_distance()
+
         if distance is not None:
             print(f"Distance: {distance:.2f} cm - Status: {status}")
         else:
             print(f"Reading failed - Error: {status}")
+
         return distance, status
 
-    def test_multiple_readings(num_readings=10):
+    def test_multiple_readings(num_readings = 10):
         """Test multiple readings and show statistics"""
         print(f"\n--- Multiple Readings Test ({num_readings} readings) ---")
         distances = []
         failed_count = 0
 
         for i in range(num_readings):
-            print(f"Reading {i + 1:2d}/{num_readings}: ", end="", flush=True)
+            print(f"Reading {i + 1:2d}/{num_readings}: ", end = "", flush = True)
             distance, status = read_distance()
 
             if distance is not None and status == "OK":
@@ -113,8 +117,10 @@ try:
             print(f"Average:    {statistics.mean(distances):6.2f} cm")
             print(f"Minimum:    {min(distances):6.2f} cm")
             print(f"Maximum:    {max(distances):6.2f} cm")
+
             if len(distances) > 1:
                 print(f"Std Dev:    {statistics.stdev(distances):6.2f} cm")
+
             print(f"Failed:     {failed_count}/{num_readings} readings")
         else:
             print("No valid readings obtained!")

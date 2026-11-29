@@ -15,6 +15,8 @@ from label_grounded_sam2 import DEFAULT_SOURCE
 
 class WorkspaceTests(unittest.TestCase):
     def test_entry_points_work_from_an_unrelated_directory(self):
+        # Import paths should be relative to the tool location. A successful run from inside its
+        # own folder would not detect a working-directory dependency.
         paths = [ROOT.parent / f"series_5_{name}_sidewalkpilot_trainer.py" for name in "ABCE"]
         paths += [
             source_path(f"{name}.py")
@@ -29,16 +31,17 @@ class WorkspaceTests(unittest.TestCase):
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+
         with tempfile.TemporaryDirectory() as directory:
             for path in paths:
-                with self.subTest(script=path.name):
+                with self.subTest(script = path.name):
                     result = subprocess.run(
                         [sys.executable, str(path), "--help"],
-                        cwd=directory,
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        timeout=60,
+                        cwd = directory,
+                        env = env,
+                        capture_output = True,
+                        text = True,
+                        timeout = 60,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("usage:", result.stdout.lower())
@@ -48,7 +51,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_source_lookup_rejects_paths_and_missing_files(self):
         for name in ("../workspace.py", "review/index.html", "a\\b.py"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
+            with self.subTest(name = name), self.assertRaises(ValueError):
                 source_path(name)
         with self.assertRaises(FileNotFoundError):
             source_path("missing-source-file.py")
@@ -56,7 +59,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_every_source_has_an_unambiguous_lookup(self):
         for path in ROOT.rglob("*"):
             if path.suffix in (".py", ".json") and "__pycache__" not in path.parts:
-                with self.subTest(path=path):
+                with self.subTest(path = path):
                     self.assertEqual(source_path(path.name), path)
 
 

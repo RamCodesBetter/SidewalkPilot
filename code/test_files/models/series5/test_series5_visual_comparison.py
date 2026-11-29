@@ -36,10 +36,12 @@ class VisualComparisonTests(unittest.TestCase):
                 random_names(names, count, 1)
 
     def test_rle_round_trip_retains_uncertainty(self):
+        # Round-trip the integer IDs, not the display colors. A loss of 255 would silently turn
+        # unknown pixels into ordinary labels.
         for mask in (
-            np.array([[0, 0, 1], [255, 255, 0]], dtype=np.uint8),
-            np.ones((8, 8), dtype=np.uint8),
-            np.zeros((2, 3), dtype=np.uint8),
+            np.array([[0, 0, 1], [255, 255, 0]], dtype = np.uint8),
+            np.ones((8, 8), dtype = np.uint8),
+            np.zeros((2, 3), dtype = np.uint8),
         ):
             rle = encode_labels(mask)
             decoded = np.repeat(rle[::2], rle[1::2]).reshape(mask.shape)

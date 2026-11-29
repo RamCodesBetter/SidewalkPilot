@@ -22,10 +22,14 @@ POLICY = {
 
 
 def prepare_target(labels):
+    # A tiny enclosed background region can be a segmentation artifact. Ignoring it removes its
+    # gradient without inventing positive sidewalk pixels.
     labels = np.asarray(labels)
+
     if labels.ndim != 2 or not labels.size or not np.isin(labels, (0, 1, 255)).all():
         raise ValueError("Expected a nonempty 0/1/255 pseudo-label")
-    components, _ = ndimage.label(labels == 0, structure=np.ones((3, 3), dtype=np.uint8))
+
+    components, _ = ndimage.label(labels == 0, structure = np.ones((3, 3), dtype = np.uint8))
     sizes = np.bincount(components.ravel())
     maximum = max(
         1, round(POLICY["maximum_negative_component_pixels_at_720p"] * labels.size / (1280 * 720))
@@ -33,7 +37,7 @@ def prepare_target(labels):
     uncertain = sizes <= maximum
     uncertain[0] = False
     changed = uncertain[components]
-    result = labels.astype(np.uint8, copy=True)
+    result = labels.astype(np.uint8, copy = True)
     result[changed] = 255
     return result, {
         "additional_ignored_negative_pixels": int(changed.sum()),

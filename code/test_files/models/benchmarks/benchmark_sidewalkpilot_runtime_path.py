@@ -42,21 +42,26 @@ from jetson_client import JetsonSteeringClient  # noqa: E402
 
 def _version_key(version: str) -> tuple[int, int, str]:
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
+
     if match is None:
         raise ValueError(version)
+
     return int(match.group(1)), int(match.group(2)), match.group(3)
 
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
+
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
+
     return digest.hexdigest()
 
 
 def _discover_models(model_dirs: list[Path]) -> dict[str, Path]:
     models: dict[str, Path] = {}
+
     for directory in model_dirs:
         if not directory.is_dir():
             continue
@@ -64,47 +69,64 @@ def _discover_models(model_dirs: list[Path]) -> dict[str, Path]:
             match = MODEL_RE.fullmatch(path.name)
             if match:
                 models[match.group("version")] = path.resolve()
+
     return models
 
 
 def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
+    # Bind a benchmark to its input set. A change in workload could otherwise look like a change
+    # in runtime speed.
     digest = hashlib.sha256()
+
     for record in records:
         digest.update(str(record["file"]).encode("utf-8"))
         with (image_dir / str(record["file"])).open("rb") as handle:
             digest.update(handle.read())
+
     return digest.hexdigest()
 
 
 def _load_frames(image_dir: Path) -> tuple[list[np.ndarray], str]:
-    manifest = json.loads((image_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((image_dir / "manifest.json").read_text(encoding = "utf-8"))
     records = manifest.get("records", [])
+
     if not records:
         raise SystemExit(f"No mini test dataset records in {image_dir / 'manifest.json'}")
+
     frames = []
+
     for record in records:
         frame = cv2.imread(str(image_dir / str(record["file"])), cv2.IMREAD_COLOR)
+
         if frame is None:
             raise SystemExit(f"Could not decode mini test dataset image {record['file']}")
-        frames.append(cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_CUBIC))
+
+        frames.append(cv2.resize(frame, (1280, 720), interpolation = cv2.INTER_CUBIC))
+
     return frames, _mini_dataset_hash(records, image_dir)
 
 
 def _wait_for_server(port: int, process: subprocess.Popen[Any], timeout: float) -> None:
+    # Separate server readiness from inference timing. A startup delay is not a representative
+    # per-frame latency.
     deadline = time.monotonic() + timeout
+
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Inference server exited with code {process.returncode}")
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+            with socket.create_connection(("127.0.0.1", port), timeout = 0.1):
                 return
         except OSError:
             time.sleep(0.05)
+
     raise TimeoutError(f"Inference server did not listen on 127.0.0.1:{port}")
 
 
 def _percentile(values: list[float], percentile: float) -> float:
-    return float(np.percentile(np.asarray(values, dtype=np.float64), percentile))
+    # A percentile summarizes a position in the sorted latency samples; it is not the fraction
+    # of time the GPU was busy.
+    return float(np.percentile(np.asarray(values, dtype = np.float64), percentile))
 
 
 def _stats(values: list[float]) -> dict[str, float]:
@@ -123,22 +145,27 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     models = _discover_models(model_dirs)
     released_models_dir = (REPO_ROOT / "code" / "ai_models").resolve()
     extra_model_dirs = [directory for directory in model_dirs if directory != released_models_dir]
+
     if len(extra_model_dirs) > 1:
         raise SystemExit(
             "The production inference server accepts one extra model directory; "
             f"received {extra_model_dirs}"
         )
+
     if args.versions.strip().lower() == "all":
-        versions = sorted(models, key=_version_key)
+        versions = sorted(models, key = _version_key)
     else:
         versions = [value.strip() for value in args.versions.split(",") if value.strip()]
+
     missing = [version for version in versions if version not in models]
+
     if missing:
         raise SystemExit(f"Missing ONNX models: {missing}")
+
     frames, fixture_hash = _load_frames(args.images.expanduser().resolve())
 
     with tempfile.NamedTemporaryFile(
-        prefix="sidewalkpilot-runtime-server-", suffix=".log", mode="w+"
+        prefix = "sidewalkpilot-runtime-server-", suffix = ".log", mode = "w+"
     ) as server_log:
         command = [
             sys.executable,
@@ -150,53 +177,64 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "--port",
             str(args.port),
         ]
+
         if extra_model_dirs:
             command.extend(["--models-dir", str(extra_model_dirs[0])])
+
         process = subprocess.Popen(
             command,
-            stdout=server_log,
-            stderr=subprocess.STDOUT,
-            text=True,
+            stdout = server_log,
+            stderr = subprocess.STDOUT,
+            text = True,
         )
         client = JetsonSteeringClient(
             "127.0.0.1",
-            port=args.port,
-            jpeg_quality=80,
-            timeout=args.timeout,
+            port = args.port,
+            jpeg_quality = 80,
+            timeout = args.timeout,
         )
+
         try:
             _wait_for_server(args.port, process, args.timeout)
             reports = []
-            for model_index, version in enumerate(versions, start=1):
+
+            for model_index, version in enumerate(versions, start = 1):
                 print(f"[{model_index:02d}/{len(versions):02d}] runtime path v{version}")
                 history = [90.0, 90.0, 90.0]
+
                 for index in range(args.warmup):
                     result = client.infer(
                         frames[index % len(frames)],
-                        model_version=version,
-                        target_history=history,
+                        model_version = version,
+                        target_history = history,
                     )
+
                     if result is None:
                         raise RuntimeError(f"Warm-up request failed for v{version}")
+
                     history = (history + [float(result[0])])[-3:]
 
                 encode_ms: list[float] = []
                 socket_ms: list[float] = []
                 server_ms: list[float] = []
                 total_ms: list[float] = []
+
                 for index in range(args.runs):
                     result = client.infer(
                         frames[index % len(frames)],
-                        model_version=version,
-                        target_history=history,
+                        model_version = version,
+                        target_history = history,
                     )
+
                     if result is None:
                         raise RuntimeError(f"Measured request failed for v{version}")
+
                     history = (history + [float(result[0])])[-3:]
                     encode_ms.append(client.jpeg_encode_ms)
                     socket_ms.append(client.socket_round_trip_ms)
                     server_ms.append(client.infer_ms)
                     total_ms.append(client.inference_request_ms)
+
                 reports.append(
                     {
                         "version": version,
@@ -218,16 +256,17 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         except Exception:
             server_log.flush()
             server_log.seek(0)
-            print(server_log.read(), file=sys.stderr)
+            print(server_log.read(), file = sys.stderr)
             raise
         finally:
             client.close()
             process.terminate()
+
             try:
-                process.wait(timeout=5.0)
+                process.wait(timeout = 5.0)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait(timeout=2.0)
+                process.wait(timeout = 2.0)
 
     report = {
         "schema_version": 1,
@@ -245,8 +284,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "models": reports,
     }
     output = args.output.expanduser().resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output.parent.mkdir(parents = True, exist_ok = True)
+    output.write_text(json.dumps(report, indent = 2, sort_keys = True) + "\n", encoding = "utf-8")
     print(f"Saved runtime-path report: {output}")
     return report
 
@@ -254,27 +293,32 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
 def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if args.runs <= 0 or args.warmup < 0:
         raise SystemExit("--runs must be positive and --warmup cannot be negative")
+
     if args.status_runs <= 0 or args.status_warmup < 0:
         raise SystemExit("--status-runs must be positive and --status-warmup cannot be negative")
+
     if args.target_hz <= 0.0:
         raise SystemExit("--target-hz must be positive")
+
     versions = [value.strip() for value in args.versions.split(",") if value.strip()]
     invalid_versions = [
         version
         for version in versions
         if MODEL_RE.fullmatch(f"SidewalkPilot-v{version}.onnx") is None
     ]
+
     if not versions or invalid_versions:
         raise SystemExit("--versions must be a comma-separated list such as 3.4,4.1a")
 
     frames, fixture_hash = _load_frames(args.images.expanduser().resolve())
     client = JetsonSteeringClient(
         args.host,
-        port=args.port,
-        jpeg_quality=80,
-        timeout=args.timeout,
+        port = args.port,
+        jpeg_quality = 80,
+        timeout = args.timeout,
     )
     status_ms: list[float] = []
+
     try:
         for index in range(args.status_warmup + args.status_runs):
             if not client.poll_status():
@@ -290,25 +334,29 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     reports = []
     client = JetsonSteeringClient(
         args.host,
-        port=args.port,
-        jpeg_quality=80,
-        timeout=args.timeout,
+        port = args.port,
+        jpeg_quality = 80,
+        timeout = args.timeout,
     )
+
     try:
-        for model_index, version in enumerate(versions, start=1):
+        for model_index, version in enumerate(versions, start = 1):
             print(
                 f"[{model_index:02d}/{len(versions):02d}] remote runtime path "
                 f"v{version} -> {args.host}:{args.port}"
             )
             history = [90.0, 90.0, 90.0]
+
             for index in range(args.warmup):
                 result = client.infer(
                     frames[index % len(frames)],
-                    model_version=version,
-                    target_history=history,
+                    model_version = version,
+                    target_history = history,
                 )
+
                 if result is None:
                     raise RuntimeError(f"Warm-up request failed for v{version}")
+
                 history = (history + [float(result[0])])[-3:]
 
             encode_ms: list[float] = []
@@ -317,14 +365,17 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             transport_decode_reply_ms: list[float] = []
             total_ms: list[float] = []
             jpeg_bytes: list[float] = []
+
             for index in range(args.runs):
                 result = client.infer(
                     frames[index % len(frames)],
-                    model_version=version,
-                    target_history=history,
+                    model_version = version,
+                    target_history = history,
                 )
+
                 if result is None:
                     raise RuntimeError(f"Measured request failed for v{version}")
+
                 history = (history + [float(result[0])])[-3:]
                 encode_ms.append(client.jpeg_encode_ms)
                 socket_ms.append(client.socket_round_trip_ms)
@@ -395,8 +446,8 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "models": reports,
     }
     output = args.output.expanduser().resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output.parent.mkdir(parents = True, exist_ok = True)
+    output.write_text(json.dumps(report, indent = 2, sort_keys = True) + "\n", encoding = "utf-8")
     status = report["status_round_trip_ms"]
     print(
         f"Status RTT p50/p95/p99: {status['median']:.2f}/{status['p95']:.2f}/{status['p99']:.2f} ms"
@@ -406,29 +457,36 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _load_report(path: Path) -> dict[str, Any]:
-    return json.loads(path.expanduser().resolve().read_text(encoding="utf-8"))
+    return json.loads(path.expanduser().resolve().read_text(encoding = "utf-8"))
 
 
 def compare_reports(args: argparse.Namespace) -> None:
     first = _load_report(args.baseline)
     second = _load_report(args.comparison)
+
     if first.get("benchmark") != second.get("benchmark"):
         raise SystemExit("Runtime reports use different benchmark definitions")
+
     first_models = {row["version"]: row for row in first["models"]}
     second_models = {row["version"]: row for row in second["models"]}
+
     if set(first_models) != set(second_models):
         raise SystemExit("Runtime reports do not contain the same models")
+
     print(f"\nRuntime inference path: {first['label']} -> {second['label']}")
     print(
         f"{'Model':>7} {'Pi total':>10} {'Jet total':>10} {'Total -%':>9} "
         f"{'Pi server':>10} {'Jet server':>10} {'Server -%':>10}"
     )
     family: dict[str, list[tuple[float, float]]] = {"Series 1/2": [], "Series 3/4": []}
-    for version in sorted(first_models, key=_version_key):
+
+    for version in sorted(first_models, key = _version_key):
         left = first_models[version]
         right = second_models[version]
+
         if left["model_sha256"] != right["model_sha256"]:
             raise SystemExit(f"v{version} model hashes differ")
+
         pi_total = left["total_inference_request_ms"]["mean"]
         jet_total = right["total_inference_request_ms"]["mean"]
         pi_server = left["server_preprocess_and_model_ms"]["mean"]
@@ -442,7 +500,9 @@ def compare_reports(args: argparse.Namespace) -> None:
         )
         group = "Series 1/2" if int(version.split(".", 1)[0]) <= 2 else "Series 3/4"
         family[group].append((total_reduction, server_reduction))
+
     print("\nFamily means (each model weighted equally)")
+
     for name, values in family.items():
         if not values:
             continue
@@ -455,34 +515,34 @@ def compare_reports(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(description = __doc__)
+    commands = parser.add_subparsers(dest = "command", required = True)
     run = commands.add_parser("run")
-    run.add_argument("--models-dir", action="append", type=Path, default=None)
-    run.add_argument("--images", type=Path, default=DEFAULT_IMAGES)
-    run.add_argument("--versions", default="4.1a", help="comma list or 'all'")
-    run.add_argument("--warmup", type=int, default=10)
-    run.add_argument("--runs", type=int, default=100)
-    run.add_argument("--port", type=int, default=18770)
-    run.add_argument("--timeout", type=float, default=30.0)
-    run.add_argument("--label", required=True)
-    run.add_argument("--output", type=Path, required=True)
+    run.add_argument("--models-dir", action = "append", type = Path, default = None)
+    run.add_argument("--images", type = Path, default = DEFAULT_IMAGES)
+    run.add_argument("--versions", default = "4.1a", help = "comma list or 'all'")
+    run.add_argument("--warmup", type = int, default = 10)
+    run.add_argument("--runs", type = int, default = 100)
+    run.add_argument("--port", type = int, default = 18770)
+    run.add_argument("--timeout", type = float, default = 30.0)
+    run.add_argument("--label", required = True)
+    run.add_argument("--output", type = Path, required = True)
     remote = commands.add_parser("remote")
-    remote.add_argument("--host", required=True)
-    remote.add_argument("--port", type=int, default=8770)
-    remote.add_argument("--images", type=Path, default=DEFAULT_IMAGES)
-    remote.add_argument("--versions", default="4.1a", help="comma-separated versions")
-    remote.add_argument("--warmup", type=int, default=10)
-    remote.add_argument("--runs", type=int, default=200)
-    remote.add_argument("--status-warmup", type=int, default=5)
-    remote.add_argument("--status-runs", type=int, default=50)
-    remote.add_argument("--target-hz", type=float, default=50.0)
-    remote.add_argument("--timeout", type=float, default=30.0)
-    remote.add_argument("--label", required=True)
-    remote.add_argument("--output", type=Path, required=True)
+    remote.add_argument("--host", required = True)
+    remote.add_argument("--port", type = int, default = 8770)
+    remote.add_argument("--images", type = Path, default = DEFAULT_IMAGES)
+    remote.add_argument("--versions", default = "4.1a", help = "comma-separated versions")
+    remote.add_argument("--warmup", type = int, default = 10)
+    remote.add_argument("--runs", type = int, default = 200)
+    remote.add_argument("--status-warmup", type = int, default = 5)
+    remote.add_argument("--status-runs", type = int, default = 50)
+    remote.add_argument("--target-hz", type = float, default = 50.0)
+    remote.add_argument("--timeout", type = float, default = 30.0)
+    remote.add_argument("--label", required = True)
+    remote.add_argument("--output", type = Path, required = True)
     compare = commands.add_parser("compare")
-    compare.add_argument("baseline", type=Path)
-    compare.add_argument("comparison", type=Path)
+    compare.add_argument("baseline", type = Path)
+    compare.add_argument("comparison", type = Path)
     return parser
 
 

@@ -35,7 +35,9 @@ POLICY = {
 
 
 def remove_specks(mask, maximum):
-    labels, count = ndimage.label(mask, structure=np.ones((3, 3), dtype=np.uint8))
+    # Size limits describe detached components, not every small feature. Removed pixels are
+    # uncertain evidence, not confirmed background.
+    labels, count = ndimage.label(mask, structure = np.ones((3, 3), dtype = np.uint8))
     sizes = np.bincount(labels.ravel())
     keep = sizes > maximum
     keep[0] = False
@@ -43,14 +45,22 @@ def remove_specks(mask, maximum):
     return output, mask & ~output, int(count), int(np.count_nonzero(sizes[1:] > maximum))
 
 
-def filter_masks(main, alternative, scores, policy=POLICY):
+def filter_masks(main, alternative, scores, policy = POLICY):
+    # Prompt agreement is a screening rule, not a human reference. A mask can pass geometry
+    # tests and still include a strip of curb.
     main, alternative = np.asarray(main), np.asarray(alternative)
+
     if main.ndim != 2 or main.shape != alternative.shape or not main.size:
         raise ValueError("Expected matching nonempty 2D masks")
+
     if not np.isin(main, (0, 1)).all() or not np.isin(alternative, (0, 1)).all():
         raise ValueError("Expected binary proposals")
+
     if len(scores) != 2 or any(not np.isfinite(s) or not 0 <= s <= 1 for s in scores):
         raise ValueError("Expected two finite top scores")
+
+    # Scale an island's pixel-area threshold with image area. A border radius is a length, so it
+    # uses the square root of that scale instead.
     area_scale = main.size / (1280 * 720)
     maximum = max(1, round(policy["maximum_speck_pixels_at_720p"] * area_scale))
     radius = max(1, round(policy["boundary_ignore_pixels_at_720p"] * np.sqrt(area_scale)))
@@ -59,23 +69,32 @@ def filter_masks(main, alternative, scores, policy=POLICY):
     union, intersection = a | b, a & b
     iou = float(intersection.sum() / union.sum()) if union.any() else 0.0
     # Image borders are not object boundaries: do not erase the bottom sidewalk edge.
-    positive = ndimage.binary_erosion(intersection, iterations=radius, border_value=1)
-    negative = ndimage.binary_erosion(~union, iterations=radius, border_value=1)
+    positive = ndimage.binary_erosion(intersection, iterations = radius, border_value = 1)
+    negative = ndimage.binary_erosion(~union, iterations = radius, border_value = 1)
+    # Even if a removed speck is outside both cleaned masks, it was originally disputed. Do not
+    # turn cleanup into false negative supervision.
     negative &= ~(removed_a | removed_b)
-    result = np.full(main.shape, 255, dtype=np.uint8)
+    result = np.full(main.shape, 255, dtype = np.uint8)
     result[negative], result[positive] = 0, 1
     reasons = []
+
     if any(s < minimum for s, minimum in zip(scores, policy["minimum_top_scores"])):
         reasons.append("weak_detection")
+
     if iou < policy["minimum_prompt_iou"]:
         reasons.append("prompt_disagreement")
+
     fraction = float(positive.mean())
+
     if not policy["minimum_positive_fraction"] <= fraction <= policy["maximum_positive_fraction"]:
         reasons.append("implausible_coverage")
+
     if float(negative.mean()) < policy["minimum_negative_fraction"]:
         reasons.append("insufficient_background")
+
     if large_a > 1 or large_b > 1:
         reasons.append("multiple_substantial_components")
+
     return result, {
         "accepted_for_pseudo_training": not reasons,
         "reasons": reasons,

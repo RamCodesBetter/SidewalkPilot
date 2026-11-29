@@ -60,11 +60,13 @@ class CorrectionTests(unittest.TestCase):
             [1, True],
             [1, float("nan")],
         ):
-            with self.subTest(value=value), self.assertRaises(ValueError):
+            with self.subTest(value = value), self.assertRaises(ValueError):
                 decode_runs(value, (2, 3))
 
     def test_reference_uncertainty_excluded_not_prediction_abstention(self):
-        ref = np.array([[1, 1, 0, 0, 255]], dtype=np.uint8)
+        # The reviewer decides which reference pixels are unknown. Letting predictions abstain
+        # would let a model improve its score by hiding mistakes.
+        ref = np.array([[1, 1, 0, 0, 255]], dtype = np.uint8)
         pred = np.array([[True, False, True, False, True]])
         scores = metrics(pred, ref)
         self.assertEqual(
@@ -81,9 +83,11 @@ class CorrectionTests(unittest.TestCase):
 
     def test_nonbinary_predictions_and_shape_mismatch_rejected(self):
         ref = np.zeros((2, 2), np.uint8)
+
         for pred in (np.zeros((2, 2), np.uint8), np.zeros((2, 1), bool)):
             with self.assertRaises(ValueError):
                 metric_counts(pred, ref)
+
         with self.assertRaises(ValueError):
             metric_counts(np.zeros((2, 2), bool), np.full((2, 2), 2))
 
@@ -92,6 +96,7 @@ class CorrectionTests(unittest.TestCase):
             root = Path(directory)
             (root / "inside").mkdir()
             (root / "outside").write_text("x")
+
             for path in ("../outside", str(root / "outside")):
                 with self.assertRaises(ValueError):
                     safe_file(root / "inside", path)
@@ -135,6 +140,7 @@ class CorrectionTests(unittest.TestCase):
             }
             path = root / "export.json"
             path.write_text(json.dumps(export))
+
             with self.assertRaisesRegex(ValueError, "drafts"):
                 load_references(path, selection, False)
 

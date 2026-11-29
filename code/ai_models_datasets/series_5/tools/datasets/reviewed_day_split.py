@@ -10,19 +10,26 @@ PARTITIONS = ("train", "validation", "test")
 
 
 def recording_day(row):
+    # Grouping by date puts separate drives from that day on the same side of the split, unlike
+    # grouping only by run ID.
     return row["recording_run"].rsplit("_run_", 1)[0]
 
 
 def validate_split(manifest, split, manifest_hash):
+    # Check memberships when loading as well as when creating them. Edited or stale manifests
+    # must not introduce leakage silently.
     if (
         split.get("schema") != "sidewalkpilot-binary-day-split-v1"
         or split["manifest_sha256"] != manifest_hash
     ):
         raise ValueError("Split does not belong to this dataset manifest")
+
     usable = {row["id"]: row for row in manifest["records"] if row["included"]}
     partitions, seen_ids, seen_days = {}, set(), set()
+
     for name in PARTITIONS:
         ids = split["partitions"][name]
+
         if (
             not ids
             or len(set(ids)) != len(ids)
@@ -30,11 +37,15 @@ def validate_split(manifest, split, manifest_hash):
             or not set(ids) <= usable.keys()
         ):
             raise ValueError("Empty, duplicate, overlapping, or unknown split images")
+
         rows = [usable[identifier] for identifier in ids]
         days = {recording_day(row) for row in rows}
+
         if seen_days & days or days != set(split["days"][name]):
             raise ValueError("Recording day leaks across partitions or differs from declared days")
+
         references = [row for row in rows if row["supervision"] == "binary-reference"]
+
         if not references or any(
             sum(row["pixel_counts"].get(label, 0) for row in references) == 0
             for label in ("0", "1")
@@ -42,18 +53,23 @@ def validate_split(manifest, split, manifest_hash):
             raise ValueError(
                 "Every partition needs reviewed positive AND negative reference pixels"
             )
+
         partitions[name] = rows
         seen_ids.update(ids)
         seen_days.update(days)
+
     if seen_ids != usable.keys():
         raise ValueError("Split does not cover all usable images")
+
     return partitions
 
 
 def create_split(dataset, output, days):
     dataset, output = Path(dataset).resolve(), Path(output).resolve()
+
     if output.exists() or output.is_relative_to(dataset):
         raise ValueError("Use a new split file outside the verified dataset")
+
     verify_dataset(dataset)
     manifest = read_json(dataset / "manifest.json")
     split = {
@@ -82,7 +98,7 @@ def create_split(dataset, output, days):
         }
         for name, rows in partitions.items()
     }
-    output.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents = True, exist_ok = True)
     write_json(output, split)
     return split["summary"]
 

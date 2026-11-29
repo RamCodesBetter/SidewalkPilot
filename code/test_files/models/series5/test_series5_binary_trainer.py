@@ -66,9 +66,9 @@ class BinaryTrainerTests(unittest.TestCase):
         }
         return {"records": rows}, split
 
-    def image_row(self, name, labels, kind="binary-reference"):
-        labels = np.asarray(labels, dtype=np.uint8)
-        Image.fromarray(np.repeat(labels[:, :, None], 3, axis=2)).save(self.root / (name + ".jpg"))
+    def image_row(self, name, labels, kind = "binary-reference"):
+        labels = np.asarray(labels, dtype = np.uint8)
+        Image.fromarray(np.repeat(labels[:, :, None], 3, axis = 2)).save(self.root / (name + ".jpg"))
         Image.fromarray(labels).save(self.root / (name + ".png"))
         return {"id": name, "image": name + ".jpg", "mask": name + ".png", "supervision": kind}
 
@@ -79,9 +79,12 @@ class BinaryTrainerTests(unittest.TestCase):
         )
 
     def test_day_leak_rejected_even_for_different_runs(self):
+        # Different run IDs are not enough separation for this particular split: two drives can
+        # still share a recording day.
         manifest, split = self.split_fixture()
         manifest["records"][1]["recording_run"] = "2026_07_01_run_2"
         split["days"]["validation"] = ["2026_07_01"]
+
         with self.assertRaisesRegex(ValueError, "day leaks"):
             validate_split(manifest, split, "fixed")
 
@@ -89,34 +92,44 @@ class BinaryTrainerTests(unittest.TestCase):
         for ids in (["0"], ["1", "1"], ["missing"], []):
             manifest, split = self.split_fixture()
             split["partitions"]["validation"] = ids
-            with self.subTest(ids=ids), self.assertRaises(ValueError):
+
+            with self.subTest(ids = ids), self.assertRaises(ValueError):
                 validate_split(manifest, split, "fixed")
+
         manifest, split = self.split_fixture()
         manifest["records"][1]["included"] = False
+
         with self.assertRaises(ValueError):
             validate_split(manifest, split, "fixed")
+
         manifest, split = self.split_fixture()
         manifest["records"].append({**manifest["records"][0], "id": "unassigned"})
+
         with self.assertRaisesRegex(ValueError, "cover"):
             validate_split(manifest, split, "fixed")
 
     def test_split_hash_and_negative_supervision_required(self):
+        # A known-negative training signal and a trustworthy split identity are separate
+        # requirements; having the image files is not sufficient.
         manifest, split = self.split_fixture()
+
         with self.assertRaisesRegex(ValueError, "manifest"):
             validate_split(manifest, split, "changed")
+
         manifest["records"][0]["pixel_counts"] = {"1": 10, "255": 20}
+
         with self.assertRaisesRegex(ValueError, "negative"):
             validate_split(manifest, split, "fixed")
 
     def test_loader_nearest_masks_and_deterministic_augmentation(self):
         row = self.image_row("a", [[0, 1, 255], [1, 255, 0]])
-        data = SidewalkDataset(self.root, [row], (6, 4), augment=True)
+        data = SidewalkDataset(self.root, [row], (6, 4), augment = True)
         first, second = data[(0, 72)], data[(0, 72)]
         torch.testing.assert_close(first[0], second[0])
         torch.testing.assert_close(first[1], second[1])
         self.assertEqual(set(first[1].flatten().tolist()), {0, 1, 255})
         self.assertEqual(tuple(first[0].shape), (3, 4, 6))
-        native = SidewalkDataset(self.root, [row], (6, 4), original_targets=True)[0]
+        native = SidewalkDataset(self.root, [row], (6, 4), original_targets = True)[0]
         self.assertEqual(tuple(native[1].shape), (2, 3))
 
     def test_sampler_has_negatives_in_every_batch_and_covers_partial_pool(self):
@@ -130,35 +143,39 @@ class BinaryTrainerTests(unittest.TestCase):
         self.assertEqual(
             {index for batch in batches for index, _ in batch if index >= 3}, set(range(3, 14))
         )
+
         for batch in batches:
             self.assertEqual(len(batch), 8)
             self.assertEqual(sum(index < 3 for index, _ in batch), 4)
+
         sampler.epoch = 1
         self.assertNotEqual(batches, list(sampler))
 
     def test_reference_only_sampler_and_invalid_settings(self):
         rows = [{"supervision": "binary-reference"}] * 5
         self.assertEqual(len(list(MixedBatchSampler(rows, 4, 1))), 2)
+
         for batch_size in (0, 1, 3):
             with self.assertRaises(ValueError):
                 MixedBatchSampler(rows, batch_size, 1)
+
         with self.assertRaises(ValueError):
             MixedBatchSampler([{"supervision": "sidewalk-positive-only"}], 4, 1)
 
     def test_ignore_pixels_have_zero_loss_gradient(self):
-        logits = torch.zeros(2, 2, 1, 3, requires_grad=True)
+        logits = torch.zeros(2, 2, 1, 3, requires_grad = True)
         targets = torch.tensor([[[0, 1, 255]], [[1, 255, 255]]])
         loss, binary, partial = segmentation_loss(
             logits, targets, torch.tensor([True, False]), 0.25
         )
-        self.assertAlmostEqual(loss.item(), 1.25 * np.log(2), places=6)
+        self.assertAlmostEqual(loss.item(), 1.25 * np.log(2), places = 6)
         loss.backward()
         self.assertEqual(float(logits.grad[0, :, 0, 2].abs().sum()), 0)
         self.assertEqual(float(logits.grad[1, :, 0, 1:].abs().sum()), 0)
         self.assertGreater(float(logits.grad[0, :, 0, :2].abs().sum()), 0)
 
     def test_all_ignored_is_zero_not_nan(self):
-        logits = torch.randn(2, 2, 2, 3, requires_grad=True)
+        logits = torch.randn(2, 2, 2, 3, requires_grad = True)
         loss, _, _ = segmentation_loss(
             logits, torch.full((2, 2, 3), 255), torch.tensor([True, False])
         )
@@ -181,11 +198,11 @@ class BinaryTrainerTests(unittest.TestCase):
         target = torch.tensor([[0, 0, 1, 1, 255]])
         prediction = torch.tensor([[0, 1, 0, 1, 1]])
         counts = confusion_counts(prediction, target)
-        torch.testing.assert_close(counts, torch.ones((2, 2), dtype=torch.int64))
+        torch.testing.assert_close(counts, torch.ones((2, 2), dtype = torch.int64))
         metrics = confusion_metrics(counts)
         self.assertAlmostEqual(metrics["sidewalk_iou"], 1 / 3)
         self.assertEqual(metrics["f1"], 0.5)
-        self.assertIsNone(confusion_metrics(torch.zeros((2, 2), dtype=torch.int64))["sidewalk_iou"])
+        self.assertIsNone(confusion_metrics(torch.zeros((2, 2), dtype = torch.int64))["sidewalk_iou"])
 
     def test_evaluation_keeps_partial_metrics_separate(self):
         rows = [
@@ -239,16 +256,21 @@ class BinaryTrainerTests(unittest.TestCase):
         restored, state = load_checkpoint(path)
         restored.eval()
         image = torch.randn(1, 3, 64, 96)
+
         with torch.inference_mode():
             torch.testing.assert_close(model(image)["out"], restored(image)["out"])
+
         self.assertFalse(path.with_suffix(".tmp").exists())
 
     def test_precision_and_configuration_checks(self):
         self.assertEqual(select_precision("auto", torch.device("cpu")), "fp32")
+
         for precision in ("fp16", "bf16", "wrong"):
             with self.assertRaises(ValueError):
                 select_precision(precision, torch.device("cpu"))
+
         args = SimpleNamespace(**{**DEFAULTS, "smoke": False, "workers": 0})
+
         for key, value in (
             ("batch_size", 3),
             ("partial_weight", float("nan")),
@@ -258,11 +280,12 @@ class BinaryTrainerTests(unittest.TestCase):
         ):
             invalid = copy.copy(args)
             setattr(invalid, key, value)
-            with self.subTest(key=key), self.assertRaises(ValueError):
+
+            with self.subTest(key = key), self.assertRaises(ValueError):
                 training_config(invalid, "fp32")
 
     def test_interrupted_epoch_resume_matches_uninterrupted_training(self):
-        labels = np.zeros((64, 96), dtype=np.uint8)
+        labels = np.zeros((64, 96), dtype = np.uint8)
         labels[:, 48:] = 1
         strong = self.image_row("strong", labels)
         partial = self.image_row("partial", np.where(labels == 1, 1, 255), "sidewalk-positive-only")
@@ -295,18 +318,21 @@ class BinaryTrainerTests(unittest.TestCase):
         def interrupted_evaluate(*positional, **keywords):
             nonlocal calls
             calls += 1
+
             if calls == 2:
                 # Reproduce an interruption after preview directory creation.
                 keywords["preview_dir"].mkdir()
                 raise KeyboardInterrupt()
+
             return evaluate(*positional, **keywords)
 
-        with mock.patch("series_5_sidewalkpilot_trainer.load_partition", return_value=partitions):
+        with mock.patch("series_5_sidewalkpilot_trainer.load_partition", return_value = partitions):
             with mock.patch(
-                "series_5_sidewalkpilot_trainer.evaluate", side_effect=interrupted_evaluate
+                "series_5_sidewalkpilot_trainer.evaluate", side_effect = interrupted_evaluate
             ):
                 with self.assertRaises(KeyboardInterrupt):
                     train(args)
+
             args.resume = True
             train(args)
             resumed, state = load_checkpoint(args.output / "last.pt")
@@ -315,8 +341,10 @@ class BinaryTrainerTests(unittest.TestCase):
             args.resume, args.output = False, Path(external.name) / "continuous"
             train(args)
             continuous, other_state = load_checkpoint(args.output / "last.pt")
+
         for key, tensor in resumed.state_dict().items():
-            torch.testing.assert_close(tensor, continuous.state_dict()[key], rtol=0, atol=0)
+            torch.testing.assert_close(tensor, continuous.state_dict()[key], rtol = 0, atol = 0)
+
         self.assertEqual(state["best_iou"], other_state["best_iou"])
 
 

@@ -28,11 +28,16 @@ def random_names(names, count, seed):
 
 
 def validate_random_selection(path):
+    # Verify the saved draw rather than silently substituting photos; comparisons only mean the
+    # same thing if each method sees the same frames.
     value = json.loads(path.read_text())
+
     if value.get("kind") != "random-class1-comparison-v1":
         raise ValueError("Not a random comparison selection")
+
     source = Path(value["source"])
     names = sorted(p.name for p in source.glob("*.jpg"))
+
     if (
         value["images"] != random_names(names, value["count"], value["seed"])
         or len(names) != value["source_count"]
@@ -41,35 +46,43 @@ def validate_random_selection(path):
         or [f["image"] for f in value["frames"]] != value["images"]
     ):
         raise ValueError("Random selection or source inventory changed")
+
     for frame in value["frames"]:
         if sha256(source / frame["image"]) != frame["source_sha256"]:
             raise ValueError("Source image changed")
         with Image.open(source / frame["image"]) as image:
             if list(image.size) != frame["size"]:
                 raise ValueError("Source dimensions changed")
+
     return value
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--count", type=int, default=30)
-    parser.add_argument("--seed", type=int, default=20261029)
+    parser = argparse.ArgumentParser(description = __doc__)
+    parser.add_argument("--source", type = Path, default = DEFAULT_SOURCE)
+    parser.add_argument("--output", type = Path, required = True)
+    parser.add_argument("--count", type = int, default = 30)
+    parser.add_argument("--seed", type = int, default = 20261029)
     args = parser.parse_args()
     source, out = args.source.resolve(), args.output.resolve()
+
     if out.exists() or source == out or source in out.parents or out in source.parents:
         raise ValueError("Use a new output directory outside the dataset")
+
     names = sorted(p.name for p in source.glob("*.jpg"))
+
     if set(names) != set(json.loads((source / "labels.json").read_text())):
         raise ValueError("Source inventory differs from steering-label keys")
+
     selected = random_names(names, args.count, args.seed)
-    out.mkdir(parents=True)
+    out.mkdir(parents = True)
     (out / "images").mkdir()
     frames = []
+
     for number, name in enumerate(selected, 1):
         with Image.open(source / name) as image:
             size = list(image.size)
+
         relative = f"images/{number:02d}.jpg"
         shutil.copy2(source / name, out / relative)
         frames.append(
@@ -80,6 +93,7 @@ def main():
                 "preview": relative,
             }
         )
+
     value = {
         "kind": "random-class1-comparison-v1",
         "created_utc": utc_now(),
@@ -104,7 +118,7 @@ def main():
                 "count": len(selected),
                 "sample_runs": value["sample_runs"],
             },
-            indent=2,
+            indent = 2,
         )
     )
 

@@ -5,7 +5,7 @@ import time
 import os
 
 PHOTO_DIR = "/home/Ram/Desktop/rc_car_media/test_photos"
-os.makedirs(PHOTO_DIR, exist_ok=True)
+os.makedirs(PHOTO_DIR, exist_ok = True)
 
 print("--- Starting Camera Flip Test Script ---")
 
@@ -14,13 +14,15 @@ try:
     # Initialize Picamera2
     picam2 = Picamera2()
     camera_config = picam2.create_still_configuration(
-        main={"size": (1280, 720)}
+        main = {"size": (1280, 720)}
     )  # Use a common resolution
     picam2.configure(camera_config)
     picam2.start()
     print("Picamera2 initialized and started.")
     time.sleep(2)  # Allow camera to warm up
 
+    # Give the original and flipped versions a shared capture ID so the comparison does not
+    # accidentally use two different scenes.
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     original_filename = os.path.join(PHOTO_DIR, f"test_original_{timestamp}.jpg")
     flipped_filename = os.path.join(PHOTO_DIR, f"test_flipped_{timestamp}.jpg")

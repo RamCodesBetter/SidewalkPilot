@@ -121,7 +121,11 @@
     const el = (id) => document.getElementById(id);
     let pos = 0;
     const pct = (x) => (100 * x).toFixed(2) + "%";
+    // Convert a logit to a probability for display. That component percentage is not the
+    // percentage of the photograph covered by the mask.
     const component = (x) => pct(1 / (1 + Math.exp(-x))) + " (raw logit " + x.toFixed(4) + ")";
+    // A stage is a prompt invocation. Its proposal selector switches among the masks returned
+    // by that one invocation.
     function showStage() {
       const f = frames[pos],
         key = el("stage").value,

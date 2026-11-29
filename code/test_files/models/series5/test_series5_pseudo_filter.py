@@ -12,7 +12,7 @@ from pseudo_mask_filter import filter_masks, POLICY
 
 class PseudoFilterTests(unittest.TestCase):
     def test_agreement_labels_negative_and_preserves_unknown_edge(self):
-        mask = np.zeros((100, 100), dtype=np.uint8)
+        mask = np.zeros((100, 100), dtype = np.uint8)
         mask[:, 20:80] = 1
         labels, report = filter_masks(mask, mask, [0.9, 0.8])
         self.assertTrue(report["accepted_for_pseudo_training"])
@@ -22,7 +22,9 @@ class PseudoFilterTests(unittest.TestCase):
         self.assertEqual(labels[-1, 50], 1)
 
     def test_disagreement_not_forced_into_background(self):
-        a = np.zeros((100, 100), dtype=np.uint8)
+        # If prompts disagree at the boundary, the filter has no basis for teaching a definite
+        # negative pixel there.
+        a = np.zeros((100, 100), dtype = np.uint8)
         a[:, 20:80] = 1
         b = a.copy()
         b[:, 75:80] = 0
@@ -34,11 +36,14 @@ class PseudoFilterTests(unittest.TestCase):
             self.assertFalse(
                 filter_masks(mask, mask, [0.9, 0.9])[1]["accepted_for_pseudo_training"]
             )
+
         mask = np.zeros((100, 100))
         mask[:, 20:80] = 1
         self.assertIn("weak_detection", filter_masks(mask, mask, [0.3, 0.9])[1]["reasons"])
 
     def test_substantial_disconnected_sidewalk_is_not_deleted(self):
+        # A large second region is ambiguous. Silently throwing it away would make a
+        # questionable mask look like a valid single corridor.
         mask = np.zeros((100, 100))
         mask[:, 20:80] = 1
         mask[20:30, 3:13] = 1
@@ -64,8 +69,10 @@ class PseudoFilterTests(unittest.TestCase):
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
             filter_masks(np.zeros((2, 2)), np.zeros((3, 2)), [0.9, 0.9])
+
         with self.assertRaises(ValueError):
             filter_masks(np.full((2, 2), 255), np.zeros((2, 2)), [0.9, 0.9])
+
         with self.assertRaises(ValueError):
             filter_masks(np.zeros((2, 2)), np.zeros((2, 2)), [float("nan"), 0.9])
 

@@ -18,10 +18,14 @@ from prepare_paired_review import dhash, image_names, near_time, quotas, timesta
 
 class SamplingTests(unittest.TestCase):
     def test_guard_inclusive_and_both_neighbors(self):
+        # An excluded timestamp can fall just before or after a candidate. Test both directions
+        # at the edge of the exclusion window.
         for value in (5, 10, 15, 25, 30, 35):
             self.assertTrue(near_time(value, [10, 30]))
+
         for value in (4.9, 15.1, 24.9, 35.1):
             self.assertFalse(near_time(value, [10, 30]))
+
         self.assertFalse(near_time(1, []))
 
     def test_timestamp_and_exact_filename_extraction(self):
@@ -36,7 +40,7 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(q, {"a": 2, "b": 8, "c": 1})
 
     def test_hash_identical_image(self):
-        image = Image.fromarray(np.arange(81, dtype=np.uint8).reshape(9, 9))
+        image = Image.fromarray(np.arange(81, dtype = np.uint8).reshape(9, 9))
         self.assertEqual(dhash(image), dhash(image.copy()))
 
 

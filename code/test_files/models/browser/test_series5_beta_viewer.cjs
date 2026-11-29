@@ -5,6 +5,8 @@ const os = require("node:os");
 const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
 
+// Compute the expected numbers from the fixture, rather than treating the text already
+// displayed by the page as the answer key.
 function expected(frame, side) {
   const decode = (rle) => {
     const out = [];

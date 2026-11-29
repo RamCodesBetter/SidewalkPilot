@@ -18,9 +18,10 @@ class InterruptionRecorderShippingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             clip = Path(temp_dir) / "clip_20260718_120000.mp4"
             clip.write_bytes(b"existing clip")
-            recorder = InterruptionClipRecorder(out_dir=temp_dir, enabled=False)
+            recorder = InterruptionClipRecorder(out_dir = temp_dir, enabled = False)
 
             self.assertFalse(recorder.enabled)
+
             with mock.patch("rc_car_app.interruption_recorder.subprocess.run") as run:
                 recorder.ship_to_jon("10.42.0.2")
 
@@ -31,10 +32,11 @@ class InterruptionRecorderShippingTests(unittest.TestCase):
             self.assertIn("--remove-source-files", command)
 
     def test_missing_host_keeps_existing_clips_local(self):
+        # A transfer failure must not discard the only copy of a recorded interruption.
         with tempfile.TemporaryDirectory() as temp_dir:
             clip = Path(temp_dir) / "clip_20260718_120000.mp4"
             clip.write_bytes(b"existing clip")
-            recorder = InterruptionClipRecorder(out_dir=temp_dir, enabled=False)
+            recorder = InterruptionClipRecorder(out_dir = temp_dir, enabled = False)
 
             with mock.patch("rc_car_app.interruption_recorder.subprocess.run") as run:
                 recorder.ship_to_jon("")

@@ -26,11 +26,16 @@ SCAN_STALE_SEC = 1.0
 
 
 def resolve_lidar_serial_port(port):
+    # Identify the sensor port before parsing packets. A device path existing does not establish
+    # that it belongs to the LiDAR.
     configured = str(port or "").strip()
+
     if not configured or configured.lower() == "auto":
         configured = DEFAULT_LIDAR_SERIAL_PORT
+
     if os.path.exists(configured) and os.access(configured, os.R_OK | os.W_OK):
         return configured
+
     return None
 
 
@@ -68,7 +73,7 @@ class LidarParser:
         self.running = False
         self.thread = None
 
-    def log_connect_status(self, message, force=False):
+    def log_connect_status(self, message, force = False):
         now = time.monotonic()
         if (
             force
@@ -81,6 +86,7 @@ class LidarParser:
 
     def connect(self):
         port = resolve_lidar_serial_port(self.port)
+
         if not port:
             self.connected = False
             self.ser = None
@@ -89,9 +95,10 @@ class LidarParser:
                 f"LiDAR USB serial port not ready; waiting for {DEFAULT_LIDAR_SERIAL_PORT}."
             )
             return False
+
         try:
             self.disconnect()
-            self.ser = serial.Serial(port, self.baudrate, timeout=0)
+            self.ser = serial.Serial(port, self.baudrate, timeout = 0)
             self.buffer = b""
             self.connected = True
             self.reconnect_interval = RECONNECT_INTERVAL_SEC
@@ -113,21 +120,25 @@ class LidarParser:
                     print("Disconnected from LiDAR.")
             except (OSError, serial.SerialException) as e:
                 print(f"LiDAR disconnect error ignored: {e}")
+
         self.ser = None
         self.connected = False
 
     def start(self):
         if self.running:
             return
+
         self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = threading.Thread(target = self._run, daemon = True)
         self.thread.start()
 
     def stop(self):
         self.running = False
+
         if self.thread:
-            self.thread.join(timeout=1.0)
+            self.thread.join(timeout = 1.0)
             self.thread = None
+
         self.disconnect()
 
     def _run(self):
@@ -145,17 +156,21 @@ class LidarParser:
         )
         self.disconnect()
         self.buffer = b""
+
         with self.lock:
             self.current_scan_points = []
             self.last_full_scan_points = []
             self.last_scan_time = 0.0
+
         self.last_reconnect_attempt = time.monotonic()
         self.reconnect_interval = max(self.reconnect_interval, RECONNECT_INTERVAL_SEC)
 
     def maybe_reconnect(self) -> None:
         now = time.monotonic()
+
         if now - self.last_reconnect_attempt < self.reconnect_interval:
             return
+
         self.last_reconnect_attempt = now
         self.connect()
 
@@ -167,6 +182,7 @@ class LidarParser:
         if not self.ser or not self.ser.is_open:
             self.maybe_reconnect()
             return
+
         try:
             bytes_to_read = self.ser.in_waiting
             if bytes_to_read:
@@ -174,30 +190,39 @@ class LidarParser:
         except (OSError, serial.SerialException) as e:
             self.mark_fault(e)
             return
+
         while len(self.buffer) >= PACKET_LENGTH:
             header_index = self.buffer.find(0x54)
+
             if header_index == -1:
                 self.buffer = b""
                 break
+
             if header_index > 0:
                 self.buffer = self.buffer[header_index:]
                 continue
+
             if len(self.buffer) < PACKET_LENGTH:
                 break
+
             packet = self.buffer[:PACKET_LENGTH]
+
             if packet[1] != 0x2C:
                 self.buffer = self.buffer[1:]
                 continue
+
             try:
                 _, start_angle_raw = struct.unpack("<H H", packet[2:6])
                 start_angle = start_angle_raw / 100.0
                 data_bytes = packet[6:42]
                 end_angle_raw, _, _ = struct.unpack("<H H B", packet[42:47])
                 end_angle = end_angle_raw / 100.0
+
                 if end_angle < start_angle:
                     end_angle += 360.0
 
                 points_in_packet = []
+
                 for i in range(MEASUREMENT_POINTS_PER_PACKET):
                     offset = i * 3
                     distance_raw = struct.unpack("<H", data_bytes[offset : offset + 2])[0]
@@ -218,9 +243,12 @@ class LidarParser:
                 print(f"Struct unpacking error: {e}. Packet: {packet.hex()}")
             except Exception as e:
                 print(f"Error parsing packet: {e}. Packet: {packet.hex()}")
+
             self.buffer = self.buffer[PACKET_LENGTH:]
 
     def get_latest_scan(self):
+        # Read the scan as a snapshot so a consumer does not observe a scan that is still being
+        # assembled.
         scan, _fresh = self.get_latest_scan_state()
         return scan
 
@@ -243,12 +271,12 @@ class LidarParser:
 
 def determine_turn_direction(
     lidar_scan,
-    front_clear_threshold_m=1.5,
-    side_clear_threshold_m=1.0,
-    reverse_clear_threshold_m=0.5,
-    critical_front_stop_threshold_m=0.4,
-    obstacle_stop_threshold_m=OBSTACLE_STOP_THRESHOLD_M,
-    obstacle_warn_threshold_m=OBSTACLE_WARN_THRESHOLD_M,
+    front_clear_threshold_m = 1.5,
+    side_clear_threshold_m = 1.0,
+    reverse_clear_threshold_m = 0.5,
+    critical_front_stop_threshold_m = 0.4,
+    obstacle_stop_threshold_m = OBSTACLE_STOP_THRESHOLD_M,
+    obstacle_warn_threshold_m = OBSTACLE_WARN_THRESHOLD_M,
 ):
     if not lidar_scan:
         return " ", MAX_LIDAR_RANGE_M, MAX_LIDAR_RANGE_M, MAX_LIDAR_RANGE_M, MAX_LIDAR_RANGE_M
@@ -261,10 +289,13 @@ def determine_turn_direction(
     for point in lidar_scan:
         if not point.is_valid or point.distance_mm == 0 or point.confidence < 150:
             continue
+
         distance_m = point.distance_mm / 1000.0
         angle = point.angle_deg
+
         if angle > 180:
             angle -= 360
+
         if -30 <= angle <= 30:
             front_points.append(distance_m)
         elif 30 < angle <= 90:
@@ -281,12 +312,15 @@ def determine_turn_direction(
 
     if min_front_dist < obstacle_stop_threshold_m:
         return "STOP_WARNING", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     if min_front_dist < obstacle_warn_threshold_m:
         return "WARN_WARNING", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     if min_front_dist < critical_front_stop_threshold_m:
         if min_back_dist > reverse_clear_threshold_m:
             return "v", min_front_dist, min_left_dist, min_right_dist, min_back_dist
         return "BLOCKED", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     if min_front_dist > front_clear_threshold_m:
         return "^", min_front_dist, min_left_dist, min_right_dist, min_back_dist
 
@@ -301,44 +335,55 @@ def determine_turn_direction(
             min_right_dist,
             min_back_dist,
         )
+
     if left_is_clear:
         return "<", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     if right_is_clear:
         return ">", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     if min_back_dist > reverse_clear_threshold_m:
         return "v", min_front_dist, min_left_dist, min_right_dist, min_back_dist
+
     return "BLOCKED", min_front_dist, min_left_dist, min_right_dist, min_back_dist
 
 
 def score_heading_windows(
     lidar_scan,
-    angle_min_deg=-75,
-    angle_max_deg=75,
-    step_deg=5,
-    window_deg=12,
+    angle_min_deg = -75,
+    angle_max_deg = 75,
+    step_deg = 5,
+    window_deg = 12,
 ):
     """Evaluate openness for many headings across the forward field of view."""
     candidates = []
+
     if not lidar_scan:
         return candidates
 
     filtered = []
+
     for point in lidar_scan:
         if not point.is_valid or point.distance_mm == 0 or point.confidence < 150:
             continue
+
         angle = point.angle_deg
+
         if angle > 180:
             angle -= 360
+
         filtered.append((angle, point.distance_mm / 1000.0))
 
     for heading_deg in range(int(angle_min_deg), int(angle_max_deg) + 1, int(step_deg)):
         sector = [dist for angle, dist in filtered if abs(angle - heading_deg) <= window_deg]
+
         if not sector:
             min_dist = MAX_LIDAR_RANGE_M
             avg_dist = MAX_LIDAR_RANGE_M
         else:
             min_dist = min(sector)
             avg_dist = sum(sector) / len(sector)
+
         score = (min_dist * 0.75) + (avg_dist * 0.25)
         candidates.append(
             {
@@ -348,4 +393,5 @@ def score_heading_windows(
                 "score": float(score),
             }
         )
+
     return candidates

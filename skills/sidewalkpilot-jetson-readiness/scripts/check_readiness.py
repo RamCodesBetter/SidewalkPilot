@@ -15,13 +15,14 @@ def run(command: list[str], timeout: float = 5.0) -> dict[str, object]:
     try:
         completed = subprocess.run(
             command,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+            check = False,
+            capture_output = True,
+            text = True,
+            timeout = timeout,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "output": "", "error": str(exc)}
+
     output = completed.stdout.strip()
     error = completed.stderr.strip()
     return {
@@ -34,52 +35,64 @@ def run(command: list[str], timeout: float = 5.0) -> dict[str, object]:
 
 def read_text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace").strip("\x00\n ")
+        return path.read_text(encoding = "utf-8", errors = "replace").strip("\x00\n ")
     except OSError:
         return ""
 
 
 def python_candidates(explicit: str | None) -> list[Path]:
     candidates: list[Path] = []
+
     if explicit:
         candidates.append(Path(explicit).expanduser())
+
     virtual_env = os.environ.get("VIRTUAL_ENV")
+
     if virtual_env:
         candidates.append(Path(virtual_env) / "bin" / "python")
+
     candidates.extend((Path.home() / ".venv/bin/python", Path(sys.executable)))
 
     unique: list[Path] = []
     seen: set[str] = set()
+
     for candidate in candidates:
         key = str(candidate)
         if key not in seen and candidate.exists():
             seen.add(key)
             unique.append(candidate)
+
     return unique
 
 
 def inspect_onnxruntime(candidates: list[Path]) -> dict[str, object]:
+    # Probe the selected Python environment's execution providers. Having CUDA installed on the
+    # host does not guarantee that its ONNX Runtime can use CUDA.
     probe = (
         "import json,onnxruntime as ort;"
         "print(json.dumps({'version':ort.__version__,"
         "'providers':ort.get_available_providers()}))"
     )
     attempts: list[dict[str, object]] = []
+
     for candidate in candidates:
-        result = run([str(candidate), "-c", probe], timeout=10.0)
+        result = run([str(candidate), "-c", probe], timeout = 10.0)
         attempt = {
             "python": str(candidate),
             "ok": result["ok"],
             "error": result.get("error", ""),
         }
         attempts.append(attempt)
+
         if not result["ok"]:
             continue
+
         try:
             payload = json.loads(str(result["output"]).splitlines()[-1])
         except (json.JSONDecodeError, IndexError):
             attempt["error"] = "ONNX Runtime probe returned invalid JSON"
             continue
+
         providers = list(payload.get("providers") or [])
         return {
             "ok": True,
@@ -89,6 +102,7 @@ def inspect_onnxruntime(candidates: list[Path]) -> dict[str, object]:
             "cuda_available": "CUDAExecutionProvider" in providers,
             "attempts": attempts,
         }
+
     return {
         "ok": False,
         "python": None,
@@ -110,19 +124,19 @@ def installed_nvidia_skill_roots() -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description = __doc__)
     parser.add_argument(
         "--repo",
-        default=os.environ.get("SIDEWALKPILOT_ROOT", "/nvme/rc_car_code"),
+        default = os.environ.get("SIDEWALKPILOT_ROOT", "/nvme/rc_car_code"),
     )
     parser.add_argument(
         "--model",
-        default=os.environ.get("RC_CAR_STEERING_MODEL", "3.4"),
+        default = os.environ.get("RC_CAR_STEERING_MODEL", "3.4"),
     )
-    parser.add_argument("--python", default=os.environ.get("SIDEWALKPILOT_PYTHON"))
-    parser.add_argument("--expected-ip", default="10.42.0.2")
-    parser.add_argument("--port", type=int, default=8770)
-    parser.add_argument("--human", action="store_true", help="pretty-print JSON")
+    parser.add_argument("--python", default = os.environ.get("SIDEWALKPILOT_PYTHON"))
+    parser.add_argument("--expected-ip", default = "10.42.0.2")
+    parser.add_argument("--port", type = int, default = 8770)
+    parser.add_argument("--human", action = "store_true", help = "pretty-print JSON")
     args = parser.parse_args()
 
     repo = Path(args.repo).expanduser().resolve()
@@ -198,7 +212,7 @@ def main() -> int:
         "deployment_ready": deployment_ready,
         "runtime_healthy": runtime_healthy,
     }
-    print(json.dumps(payload, indent=2 if args.human else None, sort_keys=args.human))
+    print(json.dumps(payload, indent = 2 if args.human else None, sort_keys = args.human))
     return 0
 
 

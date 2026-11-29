@@ -47,10 +47,12 @@ COLOR_MAP: Dict[str, Color] = {
 
 
 def load_glyphs_from_header(path: Path) -> List[Glyph]:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding = "utf-8")
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
+
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
+
     return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
@@ -89,7 +91,7 @@ class Hub75GlyphTester:
         options.led_rgb_sequence = rgb_sequence
         options.disable_hardware_pulsing = no_hardware_pulse
         options.drop_privileges = False
-        self.matrix = RGBMatrix(options=options)
+        self.matrix = RGBMatrix(options = options)
         self.canvas = self.matrix.CreateFrameCanvas()
 
     def clear(self) -> None:
@@ -97,16 +99,21 @@ class Hub75GlyphTester:
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
     def repeated_glyph(self, glyph: Sequence[int], color: Color) -> None:
+        # Repeating the same pattern makes a panel wiring or alignment defect easier to
+        # distinguish from an error in one character.
         self.canvas.Clear()
+
         for cell_y in range(self.GRID_H):
             for cell_x in range(self.GRID_W):
                 offset_x = cell_x * self.CELL
                 offset_y = cell_y * self.CELL
+
                 for row in range(8):
                     row_bits = glyph[row]
                     for bit in range(8):
                         if row_bits & (1 << (7 - bit)):
                             self.canvas.SetPixel(offset_x + bit, offset_y + row, *color)
+
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
     def show_set(self, set_name: str, hold_seconds: float, color_name: str) -> None:
@@ -114,6 +121,7 @@ class Hub75GlyphTester:
         labels = GLYPH_LABELS.get(set_name, [])
         color = COLOR_MAP[color_name]
         print(f"HUB75 rgbmatrix: {set_name} color={color_name}")
+
         for index, glyph in enumerate(glyphs):
             label = labels[index] if index < len(labels) else f"{set_name}_{index}"
             print(f"  {index:02d}: {label}")
@@ -123,22 +131,22 @@ class Hub75GlyphTester:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Stable HUB75 glyph tester using rpi-rgb-led-matrix"
+        description = "Stable HUB75 glyph tester using rpi-rgb-led-matrix"
     )
     parser.add_argument(
-        "--glyph-set", choices=["digits", "letters", "signs", "all"], default="letters"
+        "--glyph-set", choices = ["digits", "letters", "signs", "all"], default = "letters"
     )
-    parser.add_argument("--hold-seconds", type=float, default=1.2)
-    parser.add_argument("--color", choices=sorted(COLOR_MAP.keys()), default="white")
-    parser.add_argument("--led-slowdown-gpio", type=int, default=2)
-    parser.add_argument("--led-row-addr-type", type=int, default=0)
-    parser.add_argument("--led-multiplexing", type=int, default=0)
-    parser.add_argument("--led-panel-type", type=str, default="")
-    parser.add_argument("--led-brightness", type=int, default=70)
-    parser.add_argument("--led-pwm-bits", type=int, default=7)
-    parser.add_argument("--led-limit-refresh", type=int, default=120)
-    parser.add_argument("--led-rgb-sequence", type=str, default="RGB")
-    parser.add_argument("--led-no-hardware-pulse", action="store_true")
+    parser.add_argument("--hold-seconds", type = float, default = 1.2)
+    parser.add_argument("--color", choices = sorted(COLOR_MAP.keys()), default = "white")
+    parser.add_argument("--led-slowdown-gpio", type = int, default = 2)
+    parser.add_argument("--led-row-addr-type", type = int, default = 0)
+    parser.add_argument("--led-multiplexing", type = int, default = 0)
+    parser.add_argument("--led-panel-type", type = str, default = "")
+    parser.add_argument("--led-brightness", type = int, default = 70)
+    parser.add_argument("--led-pwm-bits", type = int, default = 7)
+    parser.add_argument("--led-limit-refresh", type = int, default = 120)
+    parser.add_argument("--led-rgb-sequence", type = str, default = "RGB")
+    parser.add_argument("--led-no-hardware-pulse", action = "store_true")
     return parser.parse_args()
 
 
@@ -149,9 +157,11 @@ def main() -> int:
     )
     print("HUB75 rgbmatrix startup")
     print(f"  bitmaps: {BITMAPS_DIR}")
+
     for set_name in sets:
         path = GLYPH_FILES[set_name]
         print(f"  {set_name}: {path} exists={path.exists()}")
+
     print(
         "  options: "
         f"mapping=z2w-custom rows=32 cols=64 slowdown={args.led_slowdown_gpio} "
@@ -161,15 +171,15 @@ def main() -> int:
         f"rgb={args.led_rgb_sequence} no_hw_pulse={args.led_no_hardware_pulse}"
     )
     tester = Hub75GlyphTester(
-        slowdown_gpio=args.led_slowdown_gpio,
-        row_addr_type=args.led_row_addr_type,
-        multiplexing=args.led_multiplexing,
-        panel_type=args.led_panel_type,
-        brightness=args.led_brightness,
-        pwm_bits=args.led_pwm_bits,
-        limit_refresh_rate_hz=args.led_limit_refresh,
-        rgb_sequence=args.led_rgb_sequence,
-        no_hardware_pulse=args.led_no_hardware_pulse,
+        slowdown_gpio = args.led_slowdown_gpio,
+        row_addr_type = args.led_row_addr_type,
+        multiplexing = args.led_multiplexing,
+        panel_type = args.led_panel_type,
+        brightness = args.led_brightness,
+        pwm_bits = args.led_pwm_bits,
+        limit_refresh_rate_hz = args.led_limit_refresh,
+        rgb_sequence = args.led_rgb_sequence,
+        no_hardware_pulse = args.led_no_hardware_pulse,
     )
     print("  matrix initialized")
 

@@ -100,9 +100,9 @@ KD = 0.005
 # --- LOGGING ---
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 LOG_DIR = os.environ.get("RC_CAR_LOG_DIR", os.path.join(PROJECT_ROOT, "logs"))
-os.makedirs(LOG_DIR, exist_ok=True)
+os.makedirs(LOG_DIR, exist_ok = True)
 PHOTO_DIR = os.environ.get("RC_CAR_PHOTO_DIR", os.path.join(PROJECT_ROOT, "media/photos"))
-os.makedirs(PHOTO_DIR, exist_ok=True)
+os.makedirs(PHOTO_DIR, exist_ok = True)
 CSV_FILENAME = os.path.join(LOG_DIR, f"log_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
 LOG_INTERVAL_SEC = 1.0
 
@@ -172,6 +172,8 @@ QUIT_BUTTON = 15
 
 
 def create_state():
+    # Build fresh mutable state for each controller session so a previous run's steering or mode
+    # does not carry over.
     return {
         "steer": 0.0,
         "steering_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,

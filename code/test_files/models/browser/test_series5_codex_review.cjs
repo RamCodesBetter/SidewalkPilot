@@ -24,6 +24,8 @@ const { chromium } = require("playwright");
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto("file://" + path.join(root, "index.html"));
+    // Wait for the requested frame before sending keys. Otherwise a fast test might
+    // accidentally review the preceding frame.
     const ready = (n) =>
       page.waitForFunction(
         (n) =>

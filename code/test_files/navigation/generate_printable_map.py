@@ -36,6 +36,8 @@ def haversine(a, b):
 
 
 def project(lon, lat, bounds):
+    # Translate geographic coordinates to positions on the printable map. These page coordinates
+    # are for drawing, not for measuring walking distance.
     min_lon, min_lat, max_lon, max_lat = bounds
     graph_w = max_lon - min_lon
     graph_h = max_lat - min_lat
@@ -52,55 +54,70 @@ def project(lon, lat, bounds):
 def node_color(node_type):
     if node_type == "house":
         return "#c77700"
+
     if node_type == "footway":
         return "#2374d1"
+
     if node_type in {"path", "track", "cycleway", "steps"}:
         return "#168a46"
+
     if node_type in {"residential", "service", "tertiary", "unclassified", "primary"}:
         return "#475569"
+
     return "#64748b"
 
 
 def edge_style(a, b):
     types = {a["type"], b["type"]}
+
     if "house" in types:
         return "#f59e0b", 2.0, "2 7", 0.72
+
     if "footway" in types:
         return "#2b7bd8", 3.0, "", 0.86
+
     if types & {"path", "track", "cycleway", "steps"}:
         return "#1c9b50", 3.0, "10 7", 0.84
+
     return "#475569", 5.0, "", 0.9
 
 
 def road_label_points(nodes):
     groups = defaultdict(list)
+
     for nid, node in nodes.items():
         road = node["road"]
         if road and road != "unnamed":
             groups[road].append((nid, node))
 
     labels = []
+
     for road, values in groups.items():
         if len(values) < 5:
             continue
+
         lon = sum(node["lon"] for _, node in values) / len(values)
         lat = sum(node["lat"] for _, node in values) / len(values)
         labels.append((road, lon, lat, len(values)))
 
-    labels.sort(key=lambda item: item[3], reverse=True)
+    labels.sort(key = lambda item: item[3], reverse = True)
     return labels[:90]
 
 
 def house_labels(nodes):
     interesting = {"2019", "2028"}
     labels = []
+
     for nid, node in nodes.items():
         if node["type"] == "house" and node.get("house") in interesting:
             labels.append((nid, node))
+
     return labels
 
 
 def scale_bar(bounds):
+    # Base the printed scale on map distance. A line's length in page coordinates is not
+    # intrinsically a distance in meters.
     min_lon, min_lat, max_lon, max_lat = bounds
     mid_lat = (min_lat + max_lat) / 2
     graph_width_m = haversine((min_lon, mid_lat), (max_lon, mid_lat))
@@ -143,6 +160,7 @@ def make_svg(data):
         parts.append(
             f'<text class="grid-label" x="{x + 6:.1f}" y="{PADDING - 16}">{chr(65 + i)}</text>'
         )
+
     for i in range(7):
         y = PADDING + i * (HEIGHT - PADDING * 2) / 6
         parts.append(
@@ -154,6 +172,7 @@ def make_svg(data):
     for a_id, b_id, _ in data["edges"]:
         if a_id not in nodes or b_id not in nodes:
             continue
+
         a = nodes[a_id]
         b = nodes[b_id]
         x1, y1 = project(a["lon"], a["lat"], bounds)
@@ -234,6 +253,7 @@ def make_svg(data):
     parts.append(
         f'<rect x="{lx - 48}" y="{ly - 70}" width="900" height="230" fill="#ffffff" stroke="#cbd5e1" rx="12" opacity="0.96"/>'
     )
+
     for idx, (color, text) in enumerate(legend):
         x = lx + (idx % 2) * 430
         y = ly + (idx // 2) * 64
@@ -247,8 +267,10 @@ def make_svg(data):
 def main():
     data = load_graph()
     svg = make_svg(data)
+
     with open(OUTPUT_FILE, "w") as f:
         f.write(svg)
+
     print(f"Wrote {OUTPUT_FILE}")
     print(f"Nodes: {len(data['nodes'])}")
     print(f"Edges: {len(data['edges'])}")

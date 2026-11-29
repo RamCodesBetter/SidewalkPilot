@@ -14,6 +14,8 @@ last_state = 0  # To detect rising/falling edge, depending on sensor behavior
 
 def sensor_changed_state():
     """Callback function for when the sensor state changes."""
+    # Count transitions here; the callback does not know wheel circumference or how many pulses
+    # correspond to one revolution.
     global pulse_count
     pulse_count += 1
     # print(f"Pulse detected! Total pulses: {pulse_count}") # Uncomment for verbose debugging
@@ -22,8 +24,10 @@ def sensor_changed_state():
 def cleanup_gpio(signum, frame):
     """Graceful shutdown for GPIO."""
     print("\nCleaning up GPIO...")
+
     if "hall_sensor" in globals() and hasattr(hall_sensor, "close"):
         hall_sensor.close()
+
     print("GPIO cleaned up. Exiting.")
     sys.exit(0)
 
@@ -35,7 +39,7 @@ print(f"Initializing Hall sensor on GPIO {HALL_SENSOR_GPIO_PIN}...")
 try:
     # Use pull_up=True if the sensor pulls the line low when active (common)
     # If your sensor is active-high, you might need pull_up=False or no pull_up
-    hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up=True)
+    hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up = True)
     print(f"Hall sensor initialized. Current state: {hall_sensor.value}")
 
     # Attach the callback function to both rising and falling edges
@@ -82,7 +86,7 @@ try:
 
     # Keep the script running until interrupted
     while True:
-        print(f"\rCurrent pulses: {pulse_count} ", end="", flush=True)
+        print(f"\rCurrent pulses: {pulse_count} ", end = "", flush = True)
         time.sleep(0.1)  # Small delay to prevent high CPU usage
 
 except Exception as e:

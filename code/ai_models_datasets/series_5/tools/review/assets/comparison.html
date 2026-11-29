@@ -23,6 +23,8 @@
       </div>
     </header>
     <input type="file" id="import-file" accept="application/json" hidden />
+    <!-- Each comparison panel refers to the same source frame so visible differences come -->
+    <!-- from the candidate masks, not photo selection. -->
     <main>
       <div class="toolbar">
         <div class="actions">
@@ -168,6 +170,8 @@
         </button>
       </div>
     </dialog>
+    <!-- The packager supplies local frame IDs and masks here. The comparison script -->
+    <!-- consumes them without contacting a model server. -->
     <script src="data.js"></script>
     <script src="lucide.min.js"></script>
     <script src="comparison.js"></script>

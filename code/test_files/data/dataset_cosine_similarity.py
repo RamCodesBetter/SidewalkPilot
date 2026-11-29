@@ -51,29 +51,36 @@ def build_backbone(model_version, device):
     """SidewalkPilotV3 backbone with weights from SidewalkPilot-v<version>.pth."""
     net = _load_trainer().SidewalkPilotV3()
     path = MODELS_DIR / f"SidewalkPilot-v{model_version}.pth"
+
     if not path.is_file():
         raise SystemExit(
             f"[cos] no {path.name} (S3 .pth). 3.2/3.2b are onnx-only; pass --model 3.1b or 3.1."
         )
+
     try:
-        ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        ckpt = torch.load(path, map_location = "cpu", weights_only = True)
     except Exception:
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        ckpt = torch.load(path, map_location = "cpu", weights_only = False)
+
     state = ckpt
+
     if isinstance(ckpt, dict):
         for k in ("model_state_dict", "state_dict", "model"):
             if k in ckpt and isinstance(ckpt[k], dict):
                 state = ckpt[k]
                 break
+
     state = {k.removeprefix("module."): v for k, v in state.items()}
-    missing, unexpected = net.load_state_dict(state, strict=False)
+    missing, unexpected = net.load_state_dict(state, strict = False)
     bb_missing = [k for k in missing if k.startswith("backbone.")]
+
     if bb_missing:
         raise SystemExit(
             f"[cos] backbone weights didn't load from {path.name}: missing {bb_missing[:4]}..."
         )
+
     print(
-        f"[cos] backbone loaded from {path.name} (unused head keys: {len(unexpected)})", flush=True
+        f"[cos] backbone loaded from {path.name} (unused head keys: {len(unexpected)})", flush = True
     )
     backbone = net.backbone.to(device).eval()
     return backbone
@@ -83,93 +90,114 @@ def load_index(dataset_dir, limit):
     labels = json.loads((dataset_dir / "labels.json").read_text())
     names = []
     steers = []
+
     for name, label in labels.items():
         steer = label.get("steering") if isinstance(label, dict) else label
+
         if steer is None:
             continue
+
         names.append(name)
         steers.append(float(steer))
+
     if limit:
         names, steers = names[:limit], steers[:limit]
-    return names, np.array(steers, dtype=np.float32)
+
+    return names, np.array(steers, dtype = np.float32)
 
 
 @torch.no_grad()
 def embed_all(backbone, dataset_dir, names, device, batch_size):
-    embs = np.zeros((len(names), 160), dtype=np.float32)
-    keep = np.ones(len(names), dtype=bool)
+    embs = np.zeros((len(names), 160), dtype = np.float32)
+    keep = np.ones(len(names), dtype = bool)
     buf, idx = [], []
     t0 = time.time()
 
     def flush():
         if not buf:
             return
-        x = torch.from_numpy(np.stack(buf)).to(device, non_blocking=True)
-        v = backbone(x).mean(dim=(2, 3))  # GAP -> [B,160]
-        v = torch.nn.functional.normalize(v, dim=1)
+
+        x = torch.from_numpy(np.stack(buf)).to(device, non_blocking = True)
+        v = backbone(x).mean(dim = (2, 3))  # GAP -> [B,160]
+        v = torch.nn.functional.normalize(v, dim = 1)
         embs[idx] = v.cpu().numpy()
         buf.clear()
         idx.clear()
 
     for i, name in enumerate(names):
         img = cv2.imread(str(dataset_dir / name), cv2.IMREAD_COLOR)
+
         if img is None:
             keep[i] = False
             continue
-        img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+
+        img = cv2.resize(img, (W, H), interpolation = cv2.INTER_AREA).astype(np.float32) / 255.0
         img = (img - 0.5) / 0.5
         buf.append(np.transpose(img, (2, 0, 1)))
         idx.append(i)
+
         if len(buf) >= batch_size:
             flush()
+
         if (i + 1) % 5000 == 0:
             r = (i + 1) / max(1e-6, time.time() - t0)
-            print(f"[cos] embedded {i + 1}/{len(names)}  ({r:.0f} img/s)", flush=True)
+            print(f"[cos] embedded {i + 1}/{len(names)}  ({r:.0f} img/s)", flush = True)
+
     flush()
     print(
         f"[cos] embedded {int(keep.sum())} images in {time.time() - t0:.0f}s "
         f"({int((~keep).sum())} unreadable)",
-        flush=True,
+        flush = True,
     )
     return embs, keep
 
 
 @torch.no_grad()
-def knn(embs, device, topk, chunk=4096):
+def knn(embs, device, topk, chunk = 4096):
     """Top-K cosine neighbours (self excluded). embs already L2-normalized."""
+    # Search for nearby feature vectors rather than matching filenames. Similarity indicates a
+    # candidate neighbor, not a verified duplicate.
     E = torch.from_numpy(embs).to(device)  # [N,160]
     n = E.shape[0]
-    nn_idx = np.zeros((n, topk), dtype=np.int64)
-    nn_sim = np.zeros((n, topk), dtype=np.float32)
+    nn_idx = np.zeros((n, topk), dtype = np.int64)
+    nn_sim = np.zeros((n, topk), dtype = np.float32)
+
     for s in range(0, n, chunk):
         e = min(s + chunk, n)
         sims = E[s:e] @ E.T  # [c,N]
+
         for r in range(e - s):
             sims[r, s + r] = -2.0  # mask self
-        vals, ids = torch.topk(sims, topk, dim=1)
+
+        vals, ids = torch.topk(sims, topk, dim = 1)
         nn_idx[s:e] = ids.cpu().numpy()
         nn_sim[s:e] = vals.cpu().numpy()
-        print(f"[cos] knn {e}/{n}", flush=True)
+        print(f"[cos] knn {e}/{n}", flush = True)
+
     return nn_idx, nn_sim
 
 
 def thumb_b64(dataset_dir, name, width):
     img = cv2.imread(str(dataset_dir / name), cv2.IMREAD_COLOR)
+
     if img is None:
         return ""
+
     h, w = img.shape[:2]
-    img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation=cv2.INTER_AREA)
+    img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation = cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
     return base64.b64encode(jpg.tobytes()).decode("ascii") if ok else ""
 
 
-def pick_anchors(top1, n_dup, n_rand, n_uniq, seed=0):
+def pick_anchors(top1, n_dup, n_rand, n_uniq, seed = 0):
+    # The anchor is a query image for comparison. Its neighbors are selected relative to that
+    # image's embedding.
     order = np.argsort(-top1)  # most similar first
     dup = order[:n_dup].tolist()
     uniq = order[::-1][:n_uniq].tolist()
     rng = np.random.default_rng(seed)
     mid = order[n_dup : len(order) - n_uniq]
-    rand = rng.choice(mid, size=min(n_rand, len(mid)), replace=False).tolist() if len(mid) else []
+    rand = rng.choice(mid, size = min(n_rand, len(mid)), replace = False).tolist() if len(mid) else []
     return dup, rand, uniq
 
 
@@ -180,18 +208,20 @@ def build_html(
     dup_frac = float((top1 >= dup_thr).mean())
     # histogram of top-1 similarity
     edges = np.linspace(0.5, 1.0, 11)
-    hist, _ = np.histogram(np.clip(top1, 0.5, 1.0), bins=edges)
+    hist, _ = np.histogram(np.clip(top1, 0.5, 1.0), bins = edges)
     hmax = max(1, hist.max())
 
     need = set()
+
     for group in anchors.values():
         for a in group:
             need.add(a)
             need.update(int(j) for j in nn_idx[a])
-    print(f"[cos] rendering {len(need)} thumbnails...", flush=True)
+
+    print(f"[cos] rendering {len(need)} thumbnails...", flush = True)
     tb = {a: thumb_b64(dataset_dir, names[a], thumb_w) for a in need}
 
-    def cell(i, sim=None, is_anchor=False):
+    def cell(i, sim = None, is_anchor = False):
         cls = "cell anchor" if is_anchor else "cell"
         cap = f"{sim * 100:.1f}%" if sim is not None else "ANCHOR"
         steer = steers[i]
@@ -202,11 +232,13 @@ def build_html(
 
     def gallery(title, subtitle, ids):
         rows = []
+
         for a in ids:
-            row = cell(a, is_anchor=True) + "".join(
+            row = cell(a, is_anchor = True) + "".join(
                 cell(int(j), float(s)) for j, s in zip(nn_idx[a], nn_sim[a])
             )
             rows.append(f'<div class="row">{row}</div>')
+
         return f'<h2>{title}</h2><p class="sub">{subtitle}</p>{"".join(rows)}'
 
     bars = "".join(
@@ -250,39 +282,39 @@ def build_html(
 {gallery("Most unique", "Lowest top-1 similarity — the rarest scenes (what the model sees least).", anchors["uniq"])}
 </body></html>"""
     out.write_text(html)
-    print(f"[cos] wrote {out}  ({out.stat().st_size / 1e6:.1f} MB)", flush=True)
+    print(f"[cos] wrote {out}  ({out.stat().st_size / 1e6:.1f} MB)", flush = True)
     return dup_frac
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
+    ap.add_argument("--dataset", type = Path, default = DEFAULT_DATASET)
     ap.add_argument(
-        "--model", default="3.1b", help="SidewalkPilotV3 .pth version for the backbone (3.1b/3.1)"
+        "--model", default = "3.1b", help = "SidewalkPilotV3 .pth version for the backbone (3.1b/3.1)"
     )
-    ap.add_argument("--topk", type=int, default=6)
-    ap.add_argument("--dup-threshold", type=float, default=0.97)
-    ap.add_argument("--dup-anchors", type=int, default=60)
-    ap.add_argument("--rand-anchors", type=int, default=60)
-    ap.add_argument("--uniq-anchors", type=int, default=30)
-    ap.add_argument("--thumb-width", type=int, default=150)
-    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--topk", type = int, default = 6)
+    ap.add_argument("--dup-threshold", type = float, default = 0.97)
+    ap.add_argument("--dup-anchors", type = int, default = 60)
+    ap.add_argument("--rand-anchors", type = int, default = 60)
+    ap.add_argument("--uniq-anchors", type = int, default = 30)
+    ap.add_argument("--thumb-width", type = int, default = 150)
+    ap.add_argument("--batch-size", type = int, default = 256)
     ap.add_argument(
-        "--limit", type=int, default=0, help="embed only the first N images (smoke test)"
+        "--limit", type = int, default = 0, help = "embed only the first N images (smoke test)"
     )
     ap.add_argument(
         "--out",
-        type=Path,
-        default=Path(__file__).resolve().parent / "dataset_cosine_similarity.html",
+        type = Path,
+        default = Path(__file__).resolve().parent / "dataset_cosine_similarity.html",
     )
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default = "cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
 
     device = torch.device(args.device)
-    print(f"[cos] device={device}  dataset={args.dataset}", flush=True)
+    print(f"[cos] device={device}  dataset={args.dataset}", flush = True)
     backbone = build_backbone(args.model, device)
     names, steers = load_index(args.dataset, args.limit)
-    print(f"[cos] {len(names)} labelled images", flush=True)
+    print(f"[cos] {len(names)} labelled images", flush = True)
 
     embs, keep = embed_all(backbone, args.dataset, names, device, args.batch_size)
     names = [names[i] for i in range(len(names)) if keep[i]]

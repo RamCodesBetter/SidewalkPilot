@@ -146,6 +146,8 @@ header p {
   width: 30px;
   height: 30px;
 }
+/* Reflow the comparison panels on narrow screens without rescaling the underlying masks used */
+/* for scoring. */
 @media (max-width: 1000px) {
   #panes,
   #panes.with-reference {

@@ -12,25 +12,34 @@ except Exception:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Direct SidewalkPilot GPIO UART LiDAR test")
-    parser.add_argument("--port", default="/dev/ttyAMA2")
-    parser.add_argument("--baud", type=int, default=230400)
-    parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--enable-gpio", type=int, default=18)
-    parser.add_argument("--no-enable", action="store_true")
+    # Match the serial settings to the sensor before interpreting a zero packet count as
+    # hardware failure.
+    parser = argparse.ArgumentParser(description = "Direct SidewalkPilot GPIO UART LiDAR test")
+    parser.add_argument("--port", default = "/dev/ttyAMA2")
+    parser.add_argument("--baud", type = int, default = 230400)
+    parser.add_argument("--seconds", type = float, default = 10.0)
+    parser.add_argument("--enable-gpio", type = int, default = 18)
+    parser.add_argument("--no-enable", action = "store_true")
     return parser.parse_args()
 
 
 def count_lidar_packets(buffer: bytes) -> int:
+    # Count recognizable sensor packets, not just received bytes. Noise or the wrong baud rate
+    # can still produce serial traffic.
     packets = 0
     index = 0
+
     while index + 47 <= len(buffer):
         header_index = buffer.find(b"\x54\x2c", index)
+
         if header_index < 0:
             break
+
         if header_index + 47 <= len(buffer):
             packets += 1
+
         index = header_index + 47
+
     return packets
 
 
@@ -39,6 +48,7 @@ def main() -> int:
     enable = None
 
     print(f"LiDAR UART test: port={args.port} baud={args.baud} seconds={args.seconds:g}")
+
     if os.path.exists(args.port):
         print(f"{args.port} exists.")
     else:
@@ -49,11 +59,11 @@ def main() -> int:
         if PWMOutputDevice is None:
             print("gpiozero is unavailable; cannot drive LiDAR enable GPIO.")
         else:
-            enable = PWMOutputDevice(args.enable_gpio, frequency=1000, initial_value=1.0)
+            enable = PWMOutputDevice(args.enable_gpio, frequency = 1000, initial_value = 1.0)
             print(f"GPIO{args.enable_gpio} LiDAR enable held at 100%.")
 
     try:
-        with serial.Serial(args.port, args.baud, timeout=0.1) as ser:
+        with serial.Serial(args.port, args.baud, timeout = 0.1) as ser:
             start = time.monotonic()
             next_report = start + 1.0
             total_bytes = 0
@@ -63,12 +73,17 @@ def main() -> int:
 
             while time.monotonic() - start < args.seconds:
                 chunk = ser.read(4096)
+
                 if chunk:
                     total_bytes += len(chunk)
+
                     if not sample:
                         sample = chunk[:64]
+
                     window = (window + chunk)[-4096:]
+
                 now = time.monotonic()
+
                 if now >= next_report:
                     packets = count_lidar_packets(window)
                     total_packets += packets
@@ -80,6 +95,7 @@ def main() -> int:
                 total_packets += count_lidar_packets(window)
 
             print(f"TOTAL bytes={total_bytes} packets={total_packets}")
+
             if sample:
                 print(f"FIRST_BYTES {sample.hex(' ')}")
             else:

@@ -56,12 +56,18 @@ LIDAR_GOV_MIN_REFERENCE = 0.60  # closest non-EMR governor target on the useful 
 
 def absolute_throttle_to_reference(absolute_pwm: float) -> float:
     """Map physical motor PWM to the useful 0..1 range without changing saved labels."""
+    # Use a shared reference scale when comparing throttle settings; a raw hardware duty value
+    # is not itself a normalized speed.
     absolute = float(absolute_pwm)
+
     if not math.isfinite(absolute):
         return 0.0
+
     absolute = max(0.0, min(1.0, abs(absolute)))
+
     if absolute <= LIDAR_MIN_MOVE_PWM:
         return 0.0
+
     usable_span = 1.0 - LIDAR_MIN_MOVE_PWM
     return (absolute - LIDAR_MIN_MOVE_PWM) / usable_span
 
@@ -69,11 +75,15 @@ def absolute_throttle_to_reference(absolute_pwm: float) -> float:
 def reference_throttle_to_absolute(reference_throttle: float) -> float:
     """Map useful-range throttle to physical PWM without changing saved labels."""
     reference = float(reference_throttle)
+
     if not math.isfinite(reference):
         return 0.0
+
     reference = max(0.0, min(1.0, reference))
+
     if reference <= 0.0:
         return 0.0
+
     return LIDAR_MIN_MOVE_PWM + reference * (1.0 - LIDAR_MIN_MOVE_PWM)
 
 
@@ -248,9 +258,9 @@ KD = 0.005
 # --- LOGGING ---
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 LOG_DIR = os.environ.get("RC_CAR_LOG_DIR", os.path.expanduser("~/logs"))
-os.makedirs(LOG_DIR, exist_ok=True)
+os.makedirs(LOG_DIR, exist_ok = True)
 PHOTO_DIR = os.environ.get("RC_CAR_PHOTO_DIR", os.path.join(PROJECT_ROOT, "media/photos"))
-os.makedirs(PHOTO_DIR, exist_ok=True)
+os.makedirs(PHOTO_DIR, exist_ok = True)
 CSV_FILENAME = os.path.join(LOG_DIR, f"log_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
 LOG_INTERVAL_SEC = 0.1  # log a CSV row every 100 ms
 
@@ -445,9 +455,9 @@ def create_state():
 @dataclass
 class Metrics:
     pulse_count: int = 0
-    last_pulse_time: float = field(default_factory=time.time)
+    last_pulse_time: float = field(default_factory = time.time)
     previous_pulse_count: int = 0
-    previous_speed_calculation_time: float = field(default_factory=time.time)
+    previous_speed_calculation_time: float = field(default_factory = time.time)
     current_raw_mph: float = 0.0
     smoothed_speed_mph: float = 0.0
     max_speed_recall: float = 0.0
@@ -462,7 +472,7 @@ class Metrics:
     auto_segment_s: float = 0.0  # duration of the CURRENT autonomous segment (in progress)
     auto_prev_engaged: bool = False  # edge-detect autonomous_mode
     auto_last_cause_code: str = ""  # ICSE: last disengagement cause code (ALL segments)
-    start_time: float = field(default_factory=time.time)
+    start_time: float = field(default_factory = time.time)
     pid_integral_error: float = 0.0
     pid_previous_error: float = 0.0
     pid_output: float = 0.0
@@ -472,7 +482,7 @@ class Metrics:
     last_confident_heading_deg: float = 0.0
     driveway_cut_candidate_since: float = 0.0
     cruise_ignore_throttle_until_release: bool = False
-    turn_signal_last_toggle_time: float = field(default_factory=time.time)
+    turn_signal_last_toggle_time: float = field(default_factory = time.time)
     turn_signal_blink_on: bool = False
     dashboard_page_axis_direction: int = 0
     dashboard_page_axis_hold_since: float = 0.0

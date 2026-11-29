@@ -22,20 +22,22 @@ try:  # Runtime imports the real GPIO classes on the Pi; CI/desktop tests use in
     import gpiozero  # noqa: F401
 except ImportError:
     gpiozero = types.ModuleType("gpiozero")
+
     for class_name in ("PWMOutputDevice", "DigitalInputDevice", "DigitalOutputDevice", "Servo"):
         setattr(gpiozero, class_name, type(class_name, (), {}))
+
     sys.modules["gpiozero"] = gpiozero
 
 from rc_car_app import runtime  # noqa: E402
 
 
-def point(lateral_m, forward_m, confidence=200):
+def point(lateral_m, forward_m, confidence = 200):
     distance_m = math.hypot(lateral_m, forward_m)
     return SimpleNamespace(
-        is_valid=True,
-        confidence=confidence,
-        distance_mm=int(round(distance_m * 1000.0)),
-        angle_deg=math.degrees(math.atan2(lateral_m, forward_m)),
+        is_valid = True,
+        confidence = confidence,
+        distance_mm = int(round(distance_m * 1000.0)),
+        angle_deg = math.degrees(math.atan2(lateral_m, forward_m)),
     )
 
 
@@ -56,12 +58,12 @@ class LidarCenterAebTest(unittest.TestCase):
         self.assertEqual(scan, [])
 
     def test_enabled_aeb_holds_on_stale_lidar_but_disabled_aeb_does_not(self):
-        stale = lidar_avoidance.evaluate([], enabled=True, scan_fresh=False)
+        stale = lidar_avoidance.evaluate([], enabled = True, scan_fresh = False)
         self.assertTrue(stale["stop"])
         self.assertEqual(stale["reason"], "lidar_unavailable")
         self.assertEqual(stale["throttle"], 0.0)
 
-        disabled = lidar_avoidance.evaluate([], enabled=False, scan_fresh=False)
+        disabled = lidar_avoidance.evaluate([], enabled = False, scan_fresh = False)
         self.assertFalse(disabled["stop"])
         self.assertEqual(disabled["throttle"], C.AUTONOMOUS_CRUISE_PWM)
 
@@ -74,6 +76,8 @@ class LidarCenterAebTest(unittest.TestCase):
         self.assertEqual(result["lane_occupancy"], "")
 
     def test_side_obstacles_are_telemetry_only(self):
+        # A return beside the center corridor should remain visible to telemetry without
+        # triggering a center-path braking decision.
         forward_m = C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20
         for lateral_m in (
             -(C.LIDAR_CENTER_HALF_WIDTH_M + 0.05),
@@ -81,7 +85,7 @@ class LidarCenterAebTest(unittest.TestCase):
             -0.70,
             0.70,
         ):
-            with self.subTest(lateral_m=lateral_m):
+            with self.subTest(lateral_m = lateral_m):
                 result = lidar_avoidance.evaluate([point(lateral_m, forward_m)])
                 self.assertFalse(result["stop"])
                 self.assertEqual(result["throttle"], C.AUTONOMOUS_CRUISE_PWM)
@@ -115,7 +119,7 @@ class LidarCenterAebTest(unittest.TestCase):
     def test_aeb_disabled_disables_slowdown_and_stop(self):
         result = lidar_avoidance.evaluate(
             [point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20)],
-            enabled=False,
+            enabled = False,
         )
         self.assertFalse(result["stop"])
         self.assertEqual(result["code"], "")
@@ -130,7 +134,7 @@ class LidarCenterAebTest(unittest.TestCase):
                 raise AssertionError("vision ran before the emergency brake")
 
         scan = [point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20)]
-        policy = lidar_avoidance.evaluate(scan, enabled=True)
+        policy = lidar_avoidance.evaluate(scan, enabled = True)
         state = C.create_state()
         state["autonomous_mode"] = True
         metrics = C.Metrics()
@@ -139,11 +143,11 @@ class LidarCenterAebTest(unittest.TestCase):
         throttle, brake = runtime.apply_autonomous_controls(
             state,
             metrics,
-            hardware=None,
-            webcam_vision=VisionMustNotRun(),
-            lidar_scan=scan,
-            active_model_choice="3.4",
-            lidar_policy=policy,
+            hardware = None,
+            webcam_vision = VisionMustNotRun(),
+            lidar_scan = scan,
+            active_model_choice = "3.4",
+            lidar_policy = policy,
         )
 
         self.assertEqual(throttle, 0.0)
@@ -164,10 +168,10 @@ class LidarCenterAebTest(unittest.TestCase):
             infer_fps = 50.0
             infer_ms = 6.0
 
-            def submit(self, frame, model_version=None, **metadata):
+            def submit(self, frame, model_version = None, **metadata):
                 return 1
 
-            def get_latest_sample(self, model_version=None, max_age_sec=None):
+            def get_latest_sample(self, model_version = None, max_age_sec = None):
                 return {
                     "sequence": 1,
                     "model_version": model_version,
@@ -176,7 +180,7 @@ class LidarCenterAebTest(unittest.TestCase):
                 }
 
         scan = [point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20)]
-        policy = lidar_avoidance.evaluate(scan, enabled=False)
+        policy = lidar_avoidance.evaluate(scan, enabled = False)
         state = C.create_state()
         state["autonomous_mode"] = True
         state["_perf_next"] = time.time() + 60.0
@@ -187,12 +191,12 @@ class LidarCenterAebTest(unittest.TestCase):
         throttle, brake = runtime.apply_autonomous_controls(
             state,
             metrics,
-            hardware=None,
-            webcam_vision=FreshCamera(),
-            lidar_scan=scan,
-            jetson_client=FreshJetson(),
-            active_model_choice="3.4",
-            lidar_policy=policy,
+            hardware = None,
+            webcam_vision = FreshCamera(),
+            lidar_scan = scan,
+            jetson_client = FreshJetson(),
+            active_model_choice = "3.4",
+            lidar_policy = policy,
         )
 
         self.assertEqual(throttle, C.AUTONOMOUS_CRUISE_PWM)
@@ -216,11 +220,11 @@ class LidarCenterAebTest(unittest.TestCase):
             def __init__(self):
                 self.submissions = []
 
-            def submit(self, frame, model_version=None, **metadata):
+            def submit(self, frame, model_version = None, **metadata):
                 self.submissions.append((frame, model_version))
                 return 8
 
-            def get_latest_sample(self, model_version=None, max_age_sec=None):
+            def get_latest_sample(self, model_version = None, max_age_sec = None):
                 return {
                     "sequence": 7,
                     "model_version": model_version,
@@ -234,18 +238,18 @@ class LidarCenterAebTest(unittest.TestCase):
         state["_autodbg_next"] = time.time() + 60.0
         metrics = C.Metrics()
         jetson = LatestJetson()
-        policy = lidar_avoidance.evaluate([], enabled=True)
+        policy = lidar_avoidance.evaluate([], enabled = True)
 
         started = time.perf_counter()
         throttle, brake = runtime.apply_autonomous_controls(
             state,
             metrics,
-            hardware=None,
-            webcam_vision=FreshCamera(),
-            lidar_scan=[],
-            jetson_client=jetson,
-            active_model_choice="3.4",
-            lidar_policy=policy,
+            hardware = None,
+            webcam_vision = FreshCamera(),
+            lidar_scan = [],
+            jetson_client = jetson,
+            active_model_choice = "3.4",
+            lidar_policy = policy,
         )
 
         self.assertLess(time.perf_counter() - started, 0.05)
@@ -263,8 +267,8 @@ class LidarCenterAebTest(unittest.TestCase):
         )
         for enabled in (False, True):
             for distance_m in distances:
-                with self.subTest(enabled=enabled, distance_m=distance_m):
-                    result = lidar_avoidance.evaluate([point(0.0, distance_m)], enabled=enabled)
+                with self.subTest(enabled = enabled, distance_m = distance_m):
+                    result = lidar_avoidance.evaluate([point(0.0, distance_m)], enabled = enabled)
                     self.assertIsNone(result["steer"])
                     self.assertNotIn(result["code"], ("SWR", "CRP"))
 
@@ -274,7 +278,7 @@ class LidarCenterAebTest(unittest.TestCase):
                 point(
                     0.0,
                     C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20,
-                    confidence=C.LIDAR_MIN_CONFIDENCE - 1,
+                    confidence = C.LIDAR_MIN_CONFIDENCE - 1,
                 )
             ]
         )

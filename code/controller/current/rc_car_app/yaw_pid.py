@@ -38,14 +38,14 @@ class ImuReader:
     """Background reader for the MG24 gyro stream `gx,gy,gz` (deg/s, bias-corrected
     by the firmware). Mirrors the LidarParser/GpsReader thread pattern."""
 
-    def __init__(self, port="/dev/ttyAMA3", baud=115200, axis=2, sign=1.0, median=5, ema=0.3):
+    def __init__(self, port = "/dev/ttyAMA3", baud = 115200, axis = 2, sign = 1.0, median = 5, ema = 0.3):
         self.port = port
         self.baud = baud
         self.axis = axis
         self.sign = float(sign)  # flips raw gyro so the controller sees + = LEFT
         self._median_n = max(1, int(median))
         self._ema_a = float(ema)
-        self._med = collections.deque(maxlen=self._median_n)
+        self._med = collections.deque(maxlen = self._median_n)
         self._ema = 0.0
         self._yaw = 0.0
         self._bias = 0.0  # residual gyro zero-offset, learned while stopped
@@ -59,53 +59,65 @@ class ImuReader:
         if serial is None:
             print("IMU disabled: pyserial unavailable.")
             return False
+
         if self.running:
             return True
+
         self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = threading.Thread(target = self._run, daemon = True)
         self.thread.start()
         return True
 
     def stop(self):
         self.running = False
         if self.thread:
-            self.thread.join(timeout=1.0)
+            self.thread.join(timeout = 1.0)
 
     def _run(self):
         try:
-            ser = serial.Serial(self.port, self.baud, timeout=0.2)
+            ser = serial.Serial(self.port, self.baud, timeout = 0.2)
         except Exception as exc:
             print(f"IMU disabled: failed to open {self.port}: {exc}")
             self.running = False
             return
+
         try:
             ser.reset_input_buffer()
         except Exception:
             pass
+
         while self.running:
             try:
                 line = ser.readline().decode("utf-8", "ignore").strip()
+
                 if not line or line == "READY" or line.startswith("ERR"):
                     continue
+
                 parts = line.split(",")
+
                 if len(parts) != 3:
                     continue
+
                 try:
                     raw = float(parts[self.axis]) * self.sign
                 except (ValueError, IndexError):
                     continue
+
                 if not math.isfinite(raw):
                     continue
+
                 self._med.append(raw)
                 s = sorted(self._med)
                 m = s[len(s) // 2]
                 self._ema = self._ema_a * m + (1.0 - self._ema_a) * self._ema
+
                 with self.lock:
                     self._yaw = self._ema
                     self._ok = True
                     self._last_rx = time.time()
             except Exception:
                 time.sleep(0.02)
+
         try:
             ser.close()
         except Exception:
@@ -121,10 +133,12 @@ class ImuReader:
         so slowly pull the bias toward the current reading. Cancels the residual
         gyro zero-offset (e.g. the -2.2 dps the firmware bias-cal left behind) WITHOUT
         a deadband, so small real turn rates still come through while driving."""
+        # A stationary interval provides a reference for sensor drift; do not interpret resting
+        # gyro bias as actual turning.
         with self.lock:
             self._bias = 0.98 * self._bias + 0.02 * self._yaw
 
-    def is_fresh(self, max_age_sec=0.5):
+    def is_fresh(self, max_age_sec = 0.5):
         with self.lock:
             return self._ok and (time.time() - self._last_rx) < max_age_sec
 
@@ -134,20 +148,20 @@ class YawController:
 
     def __init__(
         self,
-        mode="off",
-        kp=0.0,
-        ki=0.0,
-        kd=0.0,
-        curvature_coeffs=(0.0,),
-        lff_deg=None,
-        rff_deg=None,
-        straight_band_deg=5.0,
-        min_speed_mps=0.2,
-        center_deg=90.0,
-        actuation_range_deg=180.0,
-        side_dwell_sec=0.12,
-        ref_speed_mps=1.0,
-        max_correction_deg=30.0,
+        mode = "off",
+        kp = 0.0,
+        ki = 0.0,
+        kd = 0.0,
+        curvature_coeffs = (0.0,),
+        lff_deg = None,
+        rff_deg = None,
+        straight_band_deg = 5.0,
+        min_speed_mps = 0.2,
+        center_deg = 90.0,
+        actuation_range_deg = 180.0,
+        side_dwell_sec = 0.12,
+        ref_speed_mps = 1.0,
+        max_correction_deg = 30.0,
     ):
         self.mode = mode
         self.kp = kp
@@ -180,16 +194,20 @@ class YawController:
         self.last_correction = 0.0
         # F = the open-loop straight angle = where curvature(x) crosses 0 (~109).
         self.ff_center = self._solve_center()
+
         if self.lff is None:  # unmeasured -> fall back to the curvature root
             self.lff = self.ff_center
+
         if self.rff is None:
             self.rff = self.ff_center
 
     def _curvature(self, x):
         """Predicted curvature (deg/m) at servo angle x, from the calib quartic."""
         y = 0.0
+
         for i, c in enumerate(self.curv_coeffs):
             y += c * (x**i)
+
         return y
 
     def _solve_center(self):
@@ -198,14 +216,18 @@ class YawController:
         prev_x = 0.0
         prev_y = self._curvature(prev_x)
         x = step
+
         while x <= self.range:
             y = self._curvature(x)
+
             if (prev_y <= 0.0 <= y) or (y <= 0.0 <= prev_y):
                 return (
                     prev_x if y == prev_y else prev_x + (0.0 - prev_y) * (x - prev_x) / (y - prev_y)
                 )
+
             prev_x, prev_y = x, y
             x += step
+
         return self.center  # no root in range -> fall back to geometric center
 
     def reset(self):
@@ -214,11 +236,12 @@ class YawController:
         self.engaged = False
         self.last_correction = 0.0
 
-    def compute(self, commanded_deg, measured_yaw_dps, speed_mps, dt, allow=True):
+    def compute(self, commanded_deg, measured_yaw_dps, speed_mps, dt, allow = True):
         """commanded_deg: model/joystick logical target (0..180).
         measured_yaw_dps: filtered yaw rate (+ = right). speed_mps: forward speed.
         allow: external gate (autonomous-or-active-steering, no AEB/override/fault).
         Returns the logical angle to send to the servo."""
+
         # Off / reverse / lidar-override -> exact passthrough (no F at all).
         if self.mode == "off" or not allow:
             self.reset()
@@ -235,6 +258,7 @@ class YawController:
             side = -1  # left
         else:
             side = 0  # near center: keep whatever we last committed
+
         if side == 0:
             self._cand_side = 0
             self._cand_dwell = 0.0
@@ -253,6 +277,7 @@ class YawController:
             if abs(commanded_deg - self.center) > self.straight_band:
                 self.reset()
                 return commanded_deg
+
             target_yaw = 0.0
             # right keeps the curvature root (~109); left bumps up to the higher
             # left-approach center (~119) to cancel the hysteresis.
@@ -276,6 +301,7 @@ class YawController:
         # (B) anti-windup: cap the integral so ki*integral alone can't exceed the
         # correction clamp -- no unbounded windup, behaviour stays repeatable.
         self._integral = self._integral + error * dt
+
         if self.ki > 0.0:
             i_limit = self.max_correction / self.ki
             self._integral = _clamp(self._integral, -i_limit, i_limit)
@@ -284,6 +310,7 @@ class YawController:
             deriv = 0.0
         else:
             deriv = (error - self._prev_error) / dt
+
         self._prev_error = error
 
         # (A) speed-normalize: servo->yaw gain grows with speed, so scale the

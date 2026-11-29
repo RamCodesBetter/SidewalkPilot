@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// These are display patterns, not sensor flags. Each row byte describes which columns of an
+// eight-pixel symbol should light.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00000000, 0b00001000, 0b00001000, 0b00111110,
                               0b00001000, 0b00001000, 0b00000000},
                              {0b00000000, 0b00000000, 0b00000000, 0b00000000, 0b00111100,

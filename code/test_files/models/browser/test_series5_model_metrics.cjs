@@ -6,6 +6,8 @@ const {
 
 const p = [1, 1, 0, 0, 1, 0],
   r = [1, 0, 1, 0, 255, 255];
+// The first four known pixels cover all four confusion outcomes; the last two must not affect
+// any of the reported metrics.
 const binary = score(p, r, "binary-reference");
 assert.equal(binary.precision, 0.5);
 assert.equal(binary.recall, 0.5);

@@ -8,6 +8,8 @@ import math
 import sys
 
 # --- CONFIGURATION ---
+# This GUI sends commands to the Pi. Changing the display host does not change which
+# vehicle-side GPIO pins are used.
 RPI_HOST = "raspberrypi5.local"
 CMD_PORT = 9999
 WINDOW_TITLE = "RC Car Control"
@@ -31,6 +33,7 @@ try:
 except pygame.error as e:
     print(f"Pygame display error: {e}. Using fallback dimensions 800x480.")
     W, H = 800, 480  # Fallback dimensions
+
     try:
         screen = pygame.display.set_mode((W, H))
         print("Pygame screen created (fallback 800x480).")
@@ -102,6 +105,7 @@ while not connected_to_server and retry_count < MAX_RETRIES:
         retry_count += 1
         msg = f"Cmd server conn failed: {e}. Retry {retry_count}/{MAX_RETRIES}..."
         print(msg)
+
         if "screen" in locals() and screen:
             screen.fill(BLACK)
             err_text = font.render(msg, True, RED)
@@ -112,6 +116,7 @@ while not connected_to_server and retry_count < MAX_RETRIES:
 
         if retry_count >= MAX_RETRIES:
             print("Max retries reached for command server. Proceeding without connection.")
+
             if "screen" in locals() and screen:
                 screen.fill(BLACK)
                 final_err_msg = "Max retries. Running without server."
@@ -122,7 +127,9 @@ while not connected_to_server and retry_count < MAX_RETRIES:
                 )
                 pygame.display.flip()
                 pygame.time.wait(2000)
+
             break
+
         time.sleep(3)
 
 print("No local camera initialization as requested.")
@@ -353,10 +360,12 @@ while running:
                     popup_timer_start = time.time()
                 elif btn_video.collidepoint(mouse_pos):
                     _toggle_video_pressed_this_frame = True  # Set flag for this frame
+
                     if video_recording_active:
                         popup_message = "Video recording stopping..."
                     else:
                         popup_message = "Video recording starting..."
+
                     popup_timer_start = time.time()
 
                 # Handle PRND buttons
@@ -493,6 +502,7 @@ while running:
         send_throttle = 0.0
         send_brake = True  # Force brake in Park
         cc_active = False  # Deactivate CC if in Park
+
         if manual_gas_pressed_gui:
             popup_message = "Gas disabled in Park!"
             popup_timer_start = time.time()
@@ -500,9 +510,11 @@ while running:
         send_throttle = 0.0
         send_brake = False  # No brake in Neutral (unless manually pressed)
         cc_active = False  # Deactivate CC if in Neutral
+
         if manual_gas_pressed_gui:
             popup_message = "Gas disabled in Neutral!"
             popup_timer_start = time.time()
+
         if manual_brake_pressed_gui:
             popup_message = "Brake disabled in Neutral (car can still roll)!"
             popup_timer_start = time.time()
@@ -512,6 +524,7 @@ while running:
             send_throttle = -1.0  # Negative throttle for reverse
         else:
             send_throttle = 0.0
+
         send_brake = manual_brake_pressed_gui
         cc_active = False  # Deactivate CC if in Reverse
     elif current_gear == "D":  # Drive
@@ -527,6 +540,7 @@ while running:
     if manual_brake_pressed_gui and current_gear not in ["P", "N"]:
         send_brake = True
         send_throttle = 0.0  # Brake overrides gas
+
         # If manual brake is pressed, client-side CC should also be deactivated immediately for consistency
         if cc_active:
             cc_active = False
@@ -561,7 +575,7 @@ while running:
         quit_button_width,
         quit_button_height,
     )
-    pygame.draw.rect(screen, RED, btn_quit, border_radius=5)
+    pygame.draw.rect(screen, RED, btn_quit, border_radius = 5)
     quit_text_surf = font.render("QUIT", True, WHITE)
     screen.blit(
         quit_text_surf,
@@ -573,9 +587,10 @@ while running:
 
     # PRND Sidebar Drawing
     prnd_buttons = [("P", btn_p), ("R", btn_r), ("N", btn_n), ("D", btn_d)]
+
     for gear_char, rect in prnd_buttons:
         color = HIGHLIGHT_COLOR if current_gear == gear_char else LIGHT_GRAY
-        pygame.draw.rect(screen, color, rect, border_radius=5)
+        pygame.draw.rect(screen, color, rect, border_radius = 5)
         gear_text_surf = font.render(gear_char, True, BLACK)
         screen.blit(
             gear_text_surf,
@@ -586,14 +601,14 @@ while running:
         )
 
     # Top-Right Buttons
-    pygame.draw.rect(screen, RED if hazard else LIGHT_GRAY, btn_hazard, border_radius=5)
+    pygame.draw.rect(screen, RED if hazard else LIGHT_GRAY, btn_hazard, border_radius = 5)
     screen.blit(
         font.render("H", True, BLACK),
         (btn_hazard.centerx - font.size("H")[0] // 2, btn_hazard.centery - font.size("H")[1] // 2),
     )
 
     pygame.draw.rect(
-        screen, YELLOW if indicators == "left" else LIGHT_GRAY, btn_indi_l, border_radius=5
+        screen, YELLOW if indicators == "left" else LIGHT_GRAY, btn_indi_l, border_radius = 5
     )
     screen.blit(
         font.render("L", True, BLACK),
@@ -601,28 +616,28 @@ while running:
     )
 
     pygame.draw.rect(
-        screen, YELLOW if indicators == "right" else LIGHT_GRAY, btn_indi_r, border_radius=5
+        screen, YELLOW if indicators == "right" else LIGHT_GRAY, btn_indi_r, border_radius = 5
     )
     screen.blit(
         font.render("R", True, BLACK),
         (btn_indi_r.centerx - font.size("R")[0] // 2, btn_indi_r.centery - font.size("R")[1] // 2),
     )
 
-    pygame.draw.rect(screen, BLUE if night_mode else LIGHT_GRAY, btn_night, border_radius=5)
+    pygame.draw.rect(screen, BLUE if night_mode else LIGHT_GRAY, btn_night, border_radius = 5)
     screen.blit(
         font.render("N", True, WHITE if night_mode else BLACK),
         (btn_night.centerx - font.size("N")[0] // 2, btn_night.centery - font.size("N")[1] // 2),
     )
 
     # CC Button
-    pygame.draw.rect(screen, CC_COLOR_ACTIVE if cc_active else LIGHT_GRAY, btn_cc, border_radius=5)
+    pygame.draw.rect(screen, CC_COLOR_ACTIVE if cc_active else LIGHT_GRAY, btn_cc, border_radius = 5)
     cc_label_surf = font.render("CC", True, BLACK)
     label_x = btn_cc.centerx - cc_label_surf.get_width() // 2
     label_y = btn_cc.centery - cc_label_surf.get_height() // 2
     screen.blit(cc_label_surf, (label_x, label_y))
 
     # Photo Button
-    pygame.draw.rect(screen, LIGHT_GRAY, btn_photo, border_radius=5)
+    pygame.draw.rect(screen, LIGHT_GRAY, btn_photo, border_radius = 5)
     # Using an emoji for the camera icon
     photo_text_surf = font.render("📸", True, BLACK)
     screen.blit(
@@ -635,7 +650,7 @@ while running:
 
     # Video Button
     video_button_color = RED if video_recording_active else LIGHT_GRAY
-    pygame.draw.rect(screen, video_button_color, btn_video, border_radius=5)
+    pygame.draw.rect(screen, video_button_color, btn_video, border_radius = 5)
     video_text = "End Video" if video_recording_active else "Start Video"
     video_text_surf = small_font.render(video_text, True, BLACK)
     screen.blit(
@@ -651,8 +666,9 @@ while running:
         screen,
         BLACK,
         (stopwatch_x, stopwatch_y, stopwatch_width, stopwatch_height),
-        border_radius=5,
+        border_radius = 5,
     )
+
     if video_recording_active and video_start_timestamp > 0:
         elapsed_time = time.time() - video_start_timestamp
         minutes = int(elapsed_time // 60)
@@ -710,7 +726,7 @@ while running:
     )
 
     # Pedals
-    pygame.draw.rect(screen, RED if brake_pressed_ui else GRAY, btn_brake, border_radius=8)
+    pygame.draw.rect(screen, RED if brake_pressed_ui else GRAY, btn_brake, border_radius = 8)
     brake_text_surf = font.render("Brake", True, WHITE)
     screen.blit(
         brake_text_surf,
@@ -720,7 +736,7 @@ while running:
         ),
     )
 
-    pygame.draw.rect(screen, GREEN if manual_gas_pressed_gui else GRAY, btn_gas, border_radius=8)
+    pygame.draw.rect(screen, GREEN if manual_gas_pressed_gui else GRAY, btn_gas, border_radius = 8)
     gas_text_surf = font.render("Gas", True, WHITE)
     screen.blit(
         gas_text_surf,
@@ -736,7 +752,7 @@ while running:
     screen.blit(aeb_text_surf, (aeb_text_x, aeb_text_y))
 
     # Speedometer
-    pygame.draw.rect(screen, BLACK, btn_speedo_box, border_radius=5)
+    pygame.draw.rect(screen, BLACK, btn_speedo_box, border_radius = 5)
     speed_text_surf = font.render(f"{speed:.1f} mph", True, WHITE)  # Display with 1 decimal place
     speed_text_x = btn_speedo_box.centerx - speed_text_surf.get_width() // 2
     speed_text_y = btn_speedo_box.centery - speed_text_surf.get_height() // 2

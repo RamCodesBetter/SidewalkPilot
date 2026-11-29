@@ -34,24 +34,28 @@ FLICK_REFERENCE = 5.0  # runtime's release threshold (axis/s), for reference
 
 def parse_args():
     p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description = __doc__, formatter_class = argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
         "--axis",
-        type=int,
-        default=STEERING_AXIS,
-        help=f"joystick axis index (default {STEERING_AXIS})",
+        type = int,
+        default = STEERING_AXIS,
+        help = f"joystick axis index (default {STEERING_AXIS})",
     )
     return p.parse_args()
 
 
 def main():
+    # Inspect stick motion as a time series. The same pair of positions can imply different
+    # velocities depending on the sampling interval.
     args = parse_args()
     pygame.init()
     pygame.joystick.init()
+
     if pygame.joystick.get_count() == 0:
         print("No joystick detected. Connect the Xbox controller and retry.")
         raise SystemExit(1)
+
     joy = pygame.joystick.Joystick(0)
     joy.init()
     print(f"Controller: {joy.get_name()}   axis {args.axis}")
@@ -72,18 +76,22 @@ def main():
             t = time.time()
             dt = t - prev_t
             speed = abs(v - prev_v) / dt if dt > 1e-4 else 0.0
+
             if speed > peak:
                 peak = speed
+
             tag = "FLICK" if speed >= FLICK_REFERENCE else "slow "
             # carriage return keeps it on one updating line
             print(
                 f"\raxis={v:+.3f}   speed={speed:6.1f}/s  [{tag}]   peak={peak:6.1f}/s   ",
-                end="",
-                flush=True,
+                end = "",
+                flush = True,
             )
             prev_v, prev_t = v, t
+
             if joy.get_numbuttons() > QUIT_BUTTON and joy.get_button(QUIT_BUTTON):
                 break
+
             time.sleep(0.01)
     except KeyboardInterrupt:
         pass

@@ -52,9 +52,12 @@ messages = []
 MAX_MESSAGES = 15
 
 
-def add_message(msg, color=WHITE):
+def add_message(msg, color = WHITE):
     """Adds a message to the display list."""
+    # Keep event history visible: a momentary button transition may already be over by the time
+    # someone looks at the current controller state.
     messages.append({"text": msg, "color": color, "timestamp": time.time()})
+
     if len(messages) > MAX_MESSAGES:
         messages.pop(0)  # Remove oldest message if list is full
 
@@ -100,6 +103,7 @@ while running:
                 print("Joystick connected! Re-initializing...")
                 # Re-initialize joysticks in case a new one was added or re-connected
                 pygame.joystick.init()
+
                 if pygame.joystick.get_count() > 0:
                     joystick = pygame.joystick.Joystick(0)
                     joystick.init()
@@ -113,6 +117,7 @@ while running:
     screen.fill(BLACK)  # Clear screen
 
     y_offset = 50
+
     for msg_data in messages:
         text_surface = font.render(msg_data["text"], True, msg_data["color"])
         screen.blit(text_surface, (50, y_offset))

@@ -370,6 +370,8 @@
       };
       draw();
       // In newest-first order, extra rows appear above the reader between snapshots.
+      // Measure an actual rendered row. Font settings can change its height even when the
+      // number of completed loops is unchanged.
       const rowHeight = () => $("rows").firstElementChild?.getBoundingClientRect().height || 0;
       if (saved) {
         const added =
@@ -378,6 +380,8 @@
             : 0;
         scroll.scrollTo(saved.left, saved.top + added * rowHeight());
       }
+      // Refresh the published status snapshot; this page observes the campaign and never starts
+      // another labeling loop.
       function reload() {
         history.replaceState(
           {

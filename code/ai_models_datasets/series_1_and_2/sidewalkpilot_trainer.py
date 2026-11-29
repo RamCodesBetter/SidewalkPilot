@@ -20,31 +20,42 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 
-def clamp(x, lo=-1.0, hi=1.0):
+def clamp(x, lo = -1.0, hi = 1.0):
     return float(max(lo, min(hi, float(x))))
 
 
 def clamp_servo(x):
+    # Limit the converted value in servo coordinates, not in the network's normalized
+    # coordinates.
     return float(max(0.0, min(180.0, float(x))))
 
 
-def label_to_servo(raw_steer, label_mode="auto"):
+def label_to_servo(raw_steer, label_mode = "auto"):
     raw_steer = float(raw_steer)
+
     if label_mode == "normalized":
         return clamp_servo((clamp(raw_steer) + 1.0) * 90.0)
+
     if label_mode == "servo":
         return clamp_servo(raw_steer)
+
     if 0.0 <= raw_steer <= 180.0:
         return clamp_servo(raw_steer)
+
     return clamp_servo((clamp(raw_steer) + 1.0) * 90.0)
 
 
-def get_raw_steering(item, default=None):
+def get_raw_steering(item, default = None):
+    # Extract the recorded target before converting its scale. Scaling an already converted
+    # number again would teach the wrong steering angle.
     return item.get("steering", item.get("steer", item.get("control_steer", default)))
 
 
 def infer_label_mode(items):
+    # A small steering number is ambiguous by itself: it could be degrees or a normalized
+    # target. Use the label file's convention before converting the examples.
     values = []
+
     for item in items:
         raw = get_raw_steering(item, None)
         try:
@@ -55,14 +66,16 @@ def infer_label_mode(items):
     if not values:
         return "normalized"
 
-    values = np.array(values, dtype=np.float32)
+    values = np.array(values, dtype = np.float32)
+
     if float(values.min()) < 0.0 or float(np.max(np.abs(values))) <= 1.0:
         return "normalized"
+
     return "servo"
 
 
 def convert_label_file_to_servo(label_path):
-    with open(label_path, "r", encoding="utf-8") as f:
+    with open(label_path, "r", encoding = "utf-8") as f:
         data = json.load(f)
 
     items = get_label_container(data)
@@ -79,6 +92,7 @@ def convert_label_file_to_servo(label_path):
                 continue
 
             key = None
+
             for candidate in ("steering", "steer", "control_steer"):
                 if candidate in item:
                     key = candidate
@@ -99,7 +113,7 @@ def convert_label_file_to_servo(label_path):
     print(
         f"[convert] file={label_path} mode_before={label_mode} "
         f"converted={converted} skipped_bad={skipped_bad} already_servo={already_servo}",
-        flush=True,
+        flush = True,
     )
     return converted, skipped_bad, already_servo
 
@@ -109,7 +123,8 @@ def convert_roots_to_servo(roots):
     total_bad = 0
     already_servo_files = 0
 
-    print("[convert] converting labels to servo degrees: 0=left 90=straight 180=right", flush=True)
+    print("[convert] converting labels to servo degrees: 0=left 90=straight 180=right", flush = True)
+
     for root in roots:
         label_path = Path(root) / "labels.json"
         converted, skipped_bad, already_servo = convert_label_file_to_servo(label_path)
@@ -120,7 +135,7 @@ def convert_roots_to_servo(roots):
     print(
         f"[convert] done files={len(roots)} converted={total_converted} "
         f"skipped_bad={total_bad} already_servo_files={already_servo_files}",
-        flush=True,
+        flush = True,
     )
 
 
@@ -129,10 +144,13 @@ def fmt_time(seconds):
     h = seconds // 3600
     m = (seconds % 3600) // 60
     s = seconds % 60
+
     if h > 0:
         return f"{h}h {m}m {s}s"
+
     if m > 0:
         return f"{m}m {s}s"
+
     return f"{s}s"
 
 
@@ -146,16 +164,19 @@ def gpu_status():
     return f"gpu={name} mem_alloc={allocated:.2f}GB mem_reserved={reserved:.2f}GB"
 
 
-def discover_roots(explicit_roots=None):
+def discover_roots(explicit_roots = None):
     if explicit_roots:
         roots = []
+
         for raw_root in explicit_roots:
             candidate = Path(raw_root).expanduser()
             candidate_options = [candidate]
+
             if not candidate.is_absolute():
                 candidate_options.append(SCRIPT_DIR / candidate)
 
             matched = None
+
             for option in candidate_options:
                 if option.is_dir():
                     matched = option.resolve()
@@ -163,7 +184,9 @@ def discover_roots(explicit_roots=None):
 
             if matched is not None:
                 roots.append(matched)
+
         roots = [r for r in roots if r.is_dir()]
+
         if roots:
             return roots
 
@@ -180,15 +203,18 @@ def discover_roots(explicit_roots=None):
     ]
 
     roots = []
+
     for name in preferred:
         for candidate in (Path(name), SCRIPT_DIR / name):
             if candidate.is_dir() and (candidate / "labels.json").is_file():
                 roots.append(candidate.resolve())
                 break
+
     if roots:
         return roots
 
     candidates = []
+
     for p in glob(str(SCRIPT_DIR / "dataset*")):
         root = Path(p)
         if root.is_dir() and (root / "labels.json").is_file():
@@ -198,6 +224,7 @@ def discover_roots(explicit_roots=None):
         return sorted(candidates)
 
     recursive = []
+
     for label_path in SCRIPT_DIR.rglob("labels.json"):
         root = label_path.parent
         if root.is_dir():
@@ -213,7 +240,7 @@ def load_label_items(label_path):
     if not label_path.is_file():
         return []
 
-    with open(label_path, "r", encoding="utf-8") as f:
+    with open(label_path, "r", encoding = "utf-8") as f:
         data = json.load(f)
 
     try:
@@ -235,21 +262,24 @@ def get_label_container(data):
 
 
 def write_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    with open(path, "w", encoding = "utf-8") as f:
+        json.dump(data, f, indent = 2)
         f.write("\n")
 
 
 def load_correction_items(correction_paths):
     items = []
+
     for raw_path in correction_paths or []:
         path = Path(raw_path).expanduser()
+
         if not path.is_absolute():
             path = Path.cwd() / path
+
         if not path.is_file():
             raise FileNotFoundError(f"Correction file not found: {path}")
 
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding = "utf-8") as f:
             data = json.load(f)
 
         if isinstance(data, dict):
@@ -264,6 +294,7 @@ def load_correction_items(correction_paths):
         for item in data:
             if not isinstance(item, dict):
                 raise ValueError(f"{path} contains a non-object correction entry")
+
             item = dict(item)
             item["_correction_file"] = str(path)
             items.append(item)
@@ -273,10 +304,12 @@ def load_correction_items(correction_paths):
 
 def resolve_image_path(root, item):
     image_name = item.get("image") or item.get("filename") or item.get("file") or item.get("path")
+
     if not image_name:
         return None
 
     image_path = Path(image_name)
+
     if image_path.is_absolute() and image_path.exists():
         return image_path
 
@@ -293,26 +326,30 @@ def resolve_image_path(root, item):
     return None
 
 
-def resize_image_uint8(img, width=160, height=120, crop_top_ratio=0.0):
+def resize_image_uint8(img, width = 160, height = 120, crop_top_ratio = 0.0):
     if crop_top_ratio > 0:
         crop_y = int(img.shape[0] * crop_top_ratio)
         img = img[crop_y:, :]
 
-    return cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA)
+    return cv2.resize(img, (width, height), interpolation = cv2.INTER_AREA)
 
 
 def image_to_tensor(img):
+    # Camera arrays store channels last. The convolution expects channels first, with numeric
+    # values on the training scale.
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5
     img = np.transpose(img, (2, 0, 1))
     return torch.from_numpy(img).float()
 
 
-def preprocess_image(img, width=160, height=120, crop_top_ratio=0.0):
+def preprocess_image(img, width = 160, height = 120, crop_top_ratio = 0.0):
     return image_to_tensor(resize_image_uint8(img, width, height, crop_top_ratio))
 
 
 def apply_camera_jitter(img, steer):
+    # Moving the apparent camera position also changes the implied correction. Keep the
+    # perturbed view paired with its adjusted steering target.
     height, width = img.shape[:2]
     shift_x = random.uniform(-0.08, 0.08) * width
     shift_y = random.uniform(-0.035, 0.035) * height
@@ -326,8 +363,8 @@ def apply_camera_jitter(img, steer):
         img,
         matrix,
         (width, height),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_REPLICATE,
+        flags = cv2.INTER_LINEAR,
+        borderMode = cv2.BORDER_REPLICATE,
     )
 
     # If the camera is shifted right, the path appears left, so steer right.
@@ -337,7 +374,7 @@ def apply_camera_jitter(img, steer):
 
 def apply_shadow(img):
     height, width = img.shape[:2]
-    overlay = np.ones((height, width), dtype=np.float32)
+    overlay = np.ones((height, width), dtype = np.float32)
 
     x1 = random.randint(-width // 2, width)
     x2 = random.randint(0, width + width // 2)
@@ -348,7 +385,7 @@ def apply_shadow(img):
             [x2 + random.randint(-width // 3, width // 3), height],
             [x1 + random.randint(-width // 3, width // 3), height],
         ],
-        dtype=np.int32,
+        dtype = np.int32,
     )
     cv2.fillPoly(overlay, [polygon], random.uniform(0.45, 0.78))
     return (img.astype(np.float32) * overlay[:, :, None]).clip(0, 255).astype(np.uint8)
@@ -376,7 +413,7 @@ def apply_mixed_lighting(img):
     center = random.uniform(float(axis.min()), float(axis.max()))
     transition = random.uniform(max(4.0, width * 0.05), max(8.0, width * 0.18))
     mask = np.clip((axis - center) / transition + 0.5, 0.0, 1.0)
-    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=random.uniform(1.0, 3.0))
+    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX = random.uniform(1.0, 3.0))
 
     img_f = img.astype(np.float32)
     shadow = img_f * random.uniform(0.45, 0.72)
@@ -407,7 +444,7 @@ def apply_diagonal_shadow_band(img):
     band_width = random.uniform(max(5.0, width * 0.08), max(8.0, width * 0.22))
     distance = np.abs(axis - center)
     mask = np.clip(1.0 - distance / band_width, 0.0, 1.0)
-    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=random.uniform(2.0, 5.0))
+    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX = random.uniform(2.0, 5.0))
 
     img_f = img.astype(np.float32)
     shadow_strength = random.uniform(0.38, 0.68)
@@ -424,7 +461,7 @@ def apply_diagonal_shadow_band(img):
 def apply_tree_shadow_pattern(img):
     height, width = img.shape[:2]
     out = img.astype(np.float32)
-    mask = np.zeros((height, width), dtype=np.float32)
+    mask = np.zeros((height, width), dtype = np.float32)
 
     for _ in range(random.randint(3, 8)):
         x0 = random.randint(-width // 2, width)
@@ -440,7 +477,7 @@ def apply_tree_shadow_pattern(img):
         radius = random.randint(max(2, width // 80), max(4, width // 18))
         cv2.circle(mask, (cx, cy), radius, random.uniform(0.18, 0.55), -1, cv2.LINE_AA)
 
-    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=random.uniform(1.0, 3.5))
+    mask = cv2.GaussianBlur(mask, (0, 0), sigmaX = random.uniform(1.0, 3.5))
     mask = np.clip(mask, 0.0, 0.92)
     shadow_strength = random.uniform(0.34, 0.72)
     out *= 1.0 - (mask[:, :, None] * shadow_strength)
@@ -460,6 +497,7 @@ def apply_sidewalk_road_edge_shadow(img):
     slope = random.uniform(-0.28, 0.28)
     edge = edge_x + (yy - height * 0.5) * slope
     distance = xx - edge
+
     if random.random() < 0.5:
         mask = distance > 0
     else:
@@ -482,9 +520,11 @@ def apply_patchy_concrete_texture(img):
     noise_large = np.random.normal(
         0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)
     ).astype(np.float32)
-    noise_large = cv2.resize(noise_large, (width, height), interpolation=cv2.INTER_CUBIC)
+    noise_large = cv2.resize(noise_large, (width, height), interpolation = cv2.INTER_CUBIC)
+
     if noise_large.ndim == 2:
         noise_large = noise_large[:, :, None]
+
     out += noise_small + noise_large
 
     if random.random() < 0.55:
@@ -498,14 +538,19 @@ def apply_patchy_concrete_texture(img):
 def apply_shadow_stress_augmentation(img):
     if random.random() < 0.65:
         img = apply_mixed_lighting(img)
+
     if random.random() < 0.65:
         img = apply_diagonal_shadow_band(img)
+
     if random.random() < 0.55:
         img = apply_tree_shadow_pattern(img)
+
     if random.random() < 0.45:
         img = apply_sidewalk_road_edge_shadow(img)
+
     if random.random() < 0.35:
         img = apply_patchy_concrete_texture(img)
+
     return img
 
 
@@ -517,7 +562,7 @@ def apply_bgr_channel_jitter(img):
             random.uniform(0.82, 1.18),
             random.uniform(0.82, 1.18),
         ],
-        dtype=np.float32,
+        dtype = np.float32,
     )
     bias = np.array(
         [
@@ -525,7 +570,7 @@ def apply_bgr_channel_jitter(img):
             random.uniform(-10.0, 10.0),
             random.uniform(-10.0, 10.0),
         ],
-        dtype=np.float32,
+        dtype = np.float32,
     )
     img = img * gains.reshape(1, 1, 3) + bias.reshape(1, 1, 3)
     return np.clip(img, 0, 255).astype(np.uint8)
@@ -545,7 +590,7 @@ def apply_clahe_to_bgr(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     clip_limit = random.uniform(1.5, 2.5)
-    clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(8, 8))
+    clahe = cv2.createCLAHE(clipLimit = clip_limit, tileGridSize = (8, 8))
     v = clahe.apply(v)
     return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
 
@@ -560,12 +605,16 @@ def apply_carla_domain_randomization(img):
 
     if random.random() < 0.70:
         img = apply_bgr_channel_jitter(img)
+
     if random.random() < 0.60:
         img = apply_patchy_concrete_texture(img)
+
     if random.random() < 0.50:
         img = apply_tree_shadow_pattern(img)
+
     if random.random() < 0.35:
         img = cv2.GaussianBlur(img, (3, 3), 0)
+
     if random.random() < 0.55:
         noise = np.random.normal(0.0, random.uniform(2.0, 8.0), img.shape).astype(np.float32)
         img = np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
@@ -599,7 +648,7 @@ def apply_curved_curb_distractor(img):
         end_angle,
         (color, color, color),
         thickness,
-        lineType=cv2.LINE_AA,
+        lineType = cv2.LINE_AA,
     )
 
     if random.random() < 0.55:
@@ -625,24 +674,26 @@ def apply_obstacle_occlusion(img):
                 random.randint(170, 230),
             ]
         )
-        patch = np.full((occ_h, occ_w, 3), color, dtype=np.uint8)
+        patch = np.full((occ_h, occ_w, 3), color, dtype = np.uint8)
+
         if random.random() < 0.45:
             noise = np.random.normal(0, 12, patch.shape).astype(np.float32)
             patch = np.clip(patch.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+
         img[y : y + occ_h, x : x + occ_w] = patch
 
     return img
 
 
 def apply_weather_haze(img):
-    haze = np.full_like(img, random.randint(175, 230), dtype=np.uint8)
+    haze = np.full_like(img, random.randint(175, 230), dtype = np.uint8)
     alpha = random.uniform(0.08, 0.22)
     return cv2.addWeighted(img, 1.0 - alpha, haze, alpha, 0)
 
 
-def apply_rain_streaks(img, drizzle=False):
+def apply_rain_streaks(img, drizzle = False):
     height, width = img.shape[:2]
-    rain = np.zeros_like(img, dtype=np.uint8)
+    rain = np.zeros_like(img, dtype = np.uint8)
     drops = random.randint(45, 95) if drizzle else random.randint(95, 190)
     length_min, length_max = (4, 10) if drizzle else (8, 22)
     thickness = 1 if drizzle or random.random() < 0.85 else 2
@@ -680,17 +731,18 @@ def apply_raindrops_on_lens(img):
         x0, x1 = max(0, cx - radius), min(width, cx + radius)
         y0, y1 = max(0, cy - radius), min(height, cy + radius)
         roi = out[y0:y1, x0:x1]
+
         if roi.size == 0:
             continue
 
         yy, xx = np.ogrid[y0:y1, x0:x1]
         dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
         mask = (dist <= radius).astype(np.float32)
-        mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=max(1.0, radius / 4.0))
+        mask = cv2.GaussianBlur(mask, (0, 0), sigmaX = max(1.0, radius / 4.0))
         mask = np.clip(mask, 0.0, 1.0)
 
-        blurred = cv2.GaussianBlur(roi, (0, 0), sigmaX=max(1.0, radius / 3.0))
-        highlight = np.full_like(roi, random.randint(190, 245), dtype=np.uint8)
+        blurred = cv2.GaussianBlur(roi, (0, 0), sigmaX = max(1.0, radius / 3.0))
+        highlight = np.full_like(roi, random.randint(190, 245), dtype = np.uint8)
         drop = cv2.addWeighted(blurred, 0.78, highlight, 0.22, 0)
         out[y0:y1, x0:x1] = (
             (
@@ -709,21 +761,23 @@ def apply_wet_road_effect(img):
     out = img.astype(np.float32)
     lower = slice(int(height * 0.50), height)
     out[lower] = out[lower] * random.uniform(0.72, 0.92) + random.uniform(8.0, 24.0)
+
     if random.random() < 0.60:
         reflection = cv2.flip(out[: int(height * 0.45)].astype(np.uint8), 0)
         reflection = cv2.resize(reflection, (img.shape[1], height - int(height * 0.50)))
         out[lower] = cv2.addWeighted(out[lower].astype(np.uint8), 0.82, reflection, 0.18, 0)
+
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def augment_image(
     img,
     steer,
-    source="real",
-    shadow_aug_probability=0.85,
-    carla_domain_randomize_probability=0.70,
-    hsv_aug_probability=0.0,
-    clahe_aug_probability=0.0,
+    source = "real",
+    shadow_aug_probability = 0.85,
+    carla_domain_randomize_probability = 0.70,
+    hsv_aug_probability = 0.0,
+    clahe_aug_probability = 0.0,
 ):
     img = img.astype(np.float32)
 
@@ -765,8 +819,10 @@ def augment_image(
 
     source_lower = str(source).lower()
     shadow_prob = max(0.0, min(1.0, float(shadow_aug_probability)))
+
     if "correction" in source_lower or source_lower == "real":
         shadow_prob = min(1.0, shadow_prob * 1.25)
+
     if random.random() < shadow_prob:
         img = apply_shadow_stress_augmentation(np.clip(img, 0, 255).astype(np.uint8)).astype(
             np.float32
@@ -790,7 +846,7 @@ def augment_image(
 
 
 def print_bucket_distribution(title, values):
-    values = np.array(values, dtype=np.float32)
+    values = np.array(values, dtype = np.float32)
     buckets = [
         ("0_to_45_hard_left", values < 45.0),
         ("45_to_75_left", (values >= 45.0) & (values < 75.0)),
@@ -801,12 +857,14 @@ def print_bucket_distribution(title, values):
         ("135_to_180_hard_right", values > 135.0),
     ]
     print(title + ":")
+
     for label, mask in buckets:
         print(f"  {label}={int(mask.sum())}")
 
 
 def summarize_array(values):
-    values = np.array(values, dtype=np.float32)
+    values = np.array(values, dtype = np.float32)
+
     if values.size == 0:
         return {
             "count": 0,
@@ -816,6 +874,7 @@ def summarize_array(values):
             "std": 0.0,
             "near_straight_85_95": 0,
         }
+
     return {
         "count": int(values.size),
         "min": float(values.min()),
@@ -836,18 +895,18 @@ class SteeringDataset(Dataset):
     def __init__(
         self,
         roots,
-        correction_items=None,
-        width=160,
-        height=120,
-        crop_top_ratio=0.0,
-        augment=False,
-        flip_aug_probability=0.0,
-        shadow_aug_probability=0.85,
-        carla_domain_randomize_probability=0.70,
-        hsv_aug_probability=0.0,
-        clahe_aug_probability=0.0,
-        scan_log_every=1000,
-        stage_name="dataset",
+        correction_items = None,
+        width = 160,
+        height = 120,
+        crop_top_ratio = 0.0,
+        augment = False,
+        flip_aug_probability = 0.0,
+        shadow_aug_probability = 0.85,
+        carla_domain_randomize_probability = 0.70,
+        hsv_aug_probability = 0.0,
+        clahe_aug_probability = 0.0,
+        scan_log_every = 1000,
+        stage_name = "dataset",
     ):
         self.width = width
         self.height = height
@@ -867,9 +926,11 @@ class SteeringDataset(Dataset):
         self.sources = []
         correction_items = correction_items or []
         correction_image_paths = set()
+
         for item in correction_items:
             correction_file = Path(item.get("_correction_file", ".")).parent
             img_path = resolve_image_path(correction_file, item)
+
             if img_path is not None:
                 correction_image_paths.add(str(img_path.resolve()))
 
@@ -897,20 +958,23 @@ class SteeringDataset(Dataset):
                 f"carla_domain_randomize_prob={self.carla_domain_randomize_probability:.2f} "
                 f"hsv_aug_prob={self.hsv_aug_probability:.2f} "
                 f"clahe_aug_prob={self.clahe_aug_probability:.2f}",
-                flush=True,
+                flush = True,
             )
 
-            for index, item in enumerate(items, start=1):
+            for index, item in enumerate(items, start = 1):
                 img_path = resolve_image_path(root, item)
+
                 if img_path is None:
                     skipped_missing += 1
                     root_missing += 1
                     continue
+
                 if str(img_path.resolve()) in correction_image_paths:
                     skipped_overridden += 1
                     continue
 
                 raw_steer = get_raw_steering(item, 0.0)
+
                 try:
                     raw_steer = float(raw_steer)
                     steer = label_to_servo(raw_steer, label_mode)
@@ -938,35 +1002,38 @@ class SteeringDataset(Dataset):
                         f"rate={rate:.1f}/s elapsed={fmt_time(elapsed)} "
                         f"target_mean={target_summary['mean']:.4f} "
                         f"target_range=[{target_summary['min']:.4f},{target_summary['max']:.4f}]",
-                        flush=True,
+                        flush = True,
                     )
 
             root_elapsed = time.time() - root_start
             print(
                 f"[{self.stage_name}] root done={root.name} labels={len(items)} used={root_used} "
                 f"missing={root_missing} bad={root_bad} elapsed={fmt_time(root_elapsed)}",
-                flush=True,
+                flush = True,
             )
 
         correction_used = 0
         correction_missing = 0
         correction_bad = 0
         correction_label_mode = infer_label_mode(correction_items)
+
         if correction_items:
             print(
                 f"[{self.stage_name}] loading corrections={len(correction_items)} "
                 f"label_mode={correction_label_mode}",
-                flush=True,
+                flush = True,
             )
 
         for item in correction_items:
             correction_file = Path(item.get("_correction_file", ".")).parent
             img_path = resolve_image_path(correction_file, item)
+
             if img_path is None:
                 correction_missing += 1
                 continue
 
             raw_steer = get_raw_steering(item, None)
+
             try:
                 steer = label_to_servo(raw_steer, correction_label_mode)
             except (TypeError, ValueError):
@@ -974,23 +1041,25 @@ class SteeringDataset(Dataset):
                 continue
 
             repeat = max(1, int(item.get("repeat", 6)))
+
             for _ in range(repeat):
                 self.samples.append((img_path, steer))
                 self.targets.append(steer)
                 self.sources.append("correction")
+
             correction_used += repeat
 
         if correction_items:
             print(
                 f"[{self.stage_name}] corrections used={correction_used} "
                 f"missing={correction_missing} bad={correction_bad}",
-                flush=True,
+                flush = True,
             )
 
         if not self.samples:
             raise FileNotFoundError("No usable samples found.")
 
-        t = np.array(self.targets, dtype=np.float32)
+        t = np.array(self.targets, dtype = np.float32)
         print(f"[{self.stage_name}] loaded samples: {len(self.samples)}")
         print(f"[{self.stage_name}] skipped missing images: {skipped_missing}")
         print(f"[{self.stage_name}] skipped bad labels: {skipped_bad}")
@@ -1001,7 +1070,7 @@ class SteeringDataset(Dataset):
         print(
             f"[{self.stage_name}] target range: min={t.min():.6f} max={t.max():.6f} "
             f"mean={t.mean():.6f} std={t.std():.6f}",
-            flush=True,
+            flush = True,
         )
         print(
             f"[{self.stage_name}] target straight 85..95: {int(((t >= 85.0) & (t <= 95.0)).sum())}"
@@ -1009,6 +1078,7 @@ class SteeringDataset(Dataset):
         print_bucket_distribution(f"{self.stage_name} target buckets", t)
         source_counts = Counter(self.sources)
         print(f"[{self.stage_name}] source counts:")
+
         for source_name, count in sorted(source_counts.items()):
             print(f"  {source_name}={count}")
 
@@ -1019,6 +1089,7 @@ class SteeringDataset(Dataset):
         img_path, steer = self.samples[idx]
         source = self.sources[idx]
         img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
+
         if img is None:
             raise FileNotFoundError(img_path)
 
@@ -1041,7 +1112,7 @@ class SteeringDataset(Dataset):
             )
 
         img = image_to_tensor(img)
-        steer = torch.tensor([clamp_servo(steer)], dtype=torch.float32)
+        steer = torch.tensor([clamp_servo(steer)], dtype = torch.float32)
         return img, steer
 
 
@@ -1052,30 +1123,30 @@ class SteeringAutonomyV2(nn.Module):
         # Steering depends on where features are in the image, so keep a coarse
         # spatial grid instead of collapsing everything to a single global point.
         self.backbone = nn.Sequential(
-            nn.Conv2d(3, 24, 5, stride=2),
+            nn.Conv2d(3, 24, 5, stride = 2),
             nn.BatchNorm2d(24),
-            nn.ELU(inplace=True),
-            nn.Conv2d(24, 36, 5, stride=2),
+            nn.ELU(inplace = True),
+            nn.Conv2d(24, 36, 5, stride = 2),
             nn.BatchNorm2d(36),
-            nn.ELU(inplace=True),
-            nn.Conv2d(36, 48, 5, stride=2),
+            nn.ELU(inplace = True),
+            nn.Conv2d(36, 48, 5, stride = 2),
             nn.BatchNorm2d(48),
-            nn.ELU(inplace=True),
-            nn.Conv2d(48, 64, 3, stride=1),
+            nn.ELU(inplace = True),
+            nn.Conv2d(48, 64, 3, stride = 1),
             nn.BatchNorm2d(64),
-            nn.ELU(inplace=True),
-            nn.Conv2d(64, 64, 3, stride=1),
+            nn.ELU(inplace = True),
+            nn.Conv2d(64, 64, 3, stride = 1),
             nn.BatchNorm2d(64),
-            nn.ELU(inplace=True),
+            nn.ELU(inplace = True),
         )
         self.head = nn.Sequential(
             nn.AdaptiveAvgPool2d((4, 8)),
             nn.Flatten(),
             nn.Linear(64 * 4 * 8, 256),
-            nn.ELU(inplace=True),
-            nn.Dropout(p=0.10),
+            nn.ELU(inplace = True),
+            nn.Dropout(p = 0.10),
             nn.Linear(256, 64),
-            nn.ELU(inplace=True),
+            nn.ELU(inplace = True),
             nn.Linear(64, 1),
             nn.Tanh(),
         )
@@ -1099,46 +1170,60 @@ SERVO_BUCKETS = [
 
 
 def servo_bucket_index(steer):
+    # The buckets describe sample balance here. The Series 1/2 network still predicts a
+    # continuous value rather than a bucket ID.
     steer = clamp_servo(steer)
+
     for index, (_, lo, hi) in enumerate(SERVO_BUCKETS):
         if index == len(SERVO_BUCKETS) - 1:
             if lo <= steer <= hi:
                 return index
         elif lo <= steer < hi:
             return index
+
     return len(SERVO_BUCKETS) - 1
 
 
 def steering_magnitude_weight(steer):
     mag = abs(float(steer) - 90.0) / 90.0
+
     if mag < 0.03:
         return 0.9
+
     if mag < 0.10:
         return 1.0
+
     if mag < 0.25:
         return 1.4
+
     return 1.65
 
 
-def source_weight(source, real_weight=2.0, carla_weight=0.6, correction_weight=3.0):
+def source_weight(source, real_weight = 2.0, carla_weight = 0.6, correction_weight = 3.0):
+    # Source weights change the chance of drawing an example, not the steering label stored for
+    # it.
     source = str(source).lower()
+
     if source == "carla":
         return float(carla_weight)
+
     if source == "correction":
         return float(correction_weight)
+
     return float(real_weight)
 
 
 def make_weighted_sampler(
     base_dataset,
     subset,
-    samples_per_epoch=50000,
-    real_weight=2.0,
-    carla_weight=0.6,
-    correction_weight=3.0,
+    samples_per_epoch = 50000,
+    real_weight = 2.0,
+    carla_weight = 0.6,
+    correction_weight = 3.0,
 ):
     bucket_counts = [0 for _ in SERVO_BUCKETS]
     source_counts = Counter()
+
     for index in subset.indices:
         bucket_counts[servo_bucket_index(base_dataset.targets[index])] += 1
         source_counts[base_dataset.sources[index]] += 1
@@ -1147,6 +1232,7 @@ def make_weighted_sampler(
     target_count = float(np.median(nonzero_counts)) if nonzero_counts else 1.0
 
     weights = []
+
     for index in subset.indices:
         steer = base_dataset.targets[index]
         bucket_index = servo_bucket_index(steer)
@@ -1161,22 +1247,27 @@ def make_weighted_sampler(
         weights.append(bucket_weight * steering_magnitude_weight(steer) * sample_source_weight)
 
     print("[sampler] servo bucket counts:")
+
     for (name, _, _), count in zip(SERVO_BUCKETS, bucket_counts):
         print(f"  {name}={count}")
+
     print("[sampler] source counts and weights:")
+
     for source_name, count in sorted(source_counts.items()):
         print(
             f"  {source_name}={count} weight={source_weight(source_name, real_weight, carla_weight, correction_weight):.3f}"
         )
 
     num_samples = int(samples_per_epoch)
+
     if num_samples <= 0:
         num_samples = len(weights)
+
     print(f"[sampler] samples_per_epoch={num_samples} base_train_samples={len(weights)}")
-    return WeightedRandomSampler(weights, num_samples=num_samples, replacement=True)
+    return WeightedRandomSampler(weights, num_samples = num_samples, replacement = True)
 
 
-def build_loader(dataset, batch_size, num_workers, shuffle=False, sampler=None, drop_last=False):
+def build_loader(dataset, batch_size, num_workers, shuffle = False, sampler = None, drop_last = False):
     kwargs = {
         "batch_size": batch_size,
         "shuffle": shuffle if sampler is None else False,
@@ -1185,9 +1276,11 @@ def build_loader(dataset, batch_size, num_workers, shuffle=False, sampler=None, 
         "pin_memory": DEVICE == "cuda",
         "drop_last": drop_last,
     }
+
     if num_workers > 0:
         kwargs["persistent_workers"] = True
         kwargs["prefetch_factor"] = 2
+
     return DataLoader(dataset, **kwargs)
 
 
@@ -1201,8 +1294,8 @@ def evaluate(model, loader, loss_fn):
 
     with torch.no_grad():
         for imgs, targets in loader:
-            imgs = imgs.to(DEVICE, non_blocking=True)
-            targets = targets.to(DEVICE, non_blocking=True)
+            imgs = imgs.to(DEVICE, non_blocking = True)
+            targets = targets.to(DEVICE, non_blocking = True)
 
             preds = model(imgs)
             preds = torch.clamp(preds, 0.0, 180.0)
@@ -1218,9 +1311,9 @@ def evaluate(model, loader, loss_fn):
             pred_values.append(preds.detach().cpu().numpy().reshape(-1))
             target_values.append(targets.detach().cpu().numpy().reshape(-1))
 
-    pred_values = np.concatenate(pred_values) if pred_values else np.array([0.0], dtype=np.float32)
+    pred_values = np.concatenate(pred_values) if pred_values else np.array([0.0], dtype = np.float32)
     target_values = (
-        np.concatenate(target_values) if target_values else np.array([0.0], dtype=np.float32)
+        np.concatenate(target_values) if target_values else np.array([0.0], dtype = np.float32)
     )
 
     return {
@@ -1240,20 +1333,24 @@ def evaluate(model, loader, loss_fn):
 
 def train(roots, args):
     start_time = time.time()
-    print("[start] train_autonomy_v2.py", flush=True)
-    print(f"[start] device={DEVICE}", flush=True)
-    print(f"[start] roots={[str(r) for r in roots]}", flush=True)
+    print("[start] train_autonomy_v2.py", flush = True)
+    print(f"[start] device={DEVICE}", flush = True)
+    print(f"[start] roots={[str(r) for r in roots]}", flush = True)
     corrections = args.corrections
     local_root = SCRIPT_DIR / "sidewalkpilot_dataset"
+
     if corrections is None and local_root.resolve() in {Path(r).resolve() for r in roots}:
         corrections = [local_root / "labels.json"]
+
     correction_items = load_correction_items(corrections)
+
     if correction_items:
-        print(f"[start] correction samples={len(correction_items)} files={corrections}", flush=True)
+        print(f"[start] correction samples={len(correction_items)} files={corrections}", flush = True)
+
     print(
         f"[start] epochs={args.epochs} batch_size={args.batch_size} workers={args.workers} "
         f"lr={args.lr} weight_decay={args.weight_decay} grad_clip={args.grad_clip}",
-        flush=True,
+        flush = True,
     )
     print(
         f"[start] augmentation shadow_prob={args.shadow_aug_probability:.2f} "
@@ -1263,9 +1360,9 @@ def train(roots, args):
         f"clahe_prob={args.clahe_aug_probability:.2f} "
         f"source_weights real={args.real_sample_weight:.2f} carla={args.carla_sample_weight:.2f} "
         f"correction={args.correction_sample_weight:.2f}",
-        flush=True,
+        flush = True,
     )
-    print(f"[start] {gpu_status()}", flush=True)
+    print(f"[start] {gpu_status()}", flush = True)
 
     base_dataset = SteeringDataset(
         roots,
@@ -1273,14 +1370,14 @@ def train(roots, args):
         args.width,
         args.height,
         args.crop_top_ratio,
-        augment=False,
-        flip_aug_probability=0.0,
-        shadow_aug_probability=0.0,
-        carla_domain_randomize_probability=0.0,
-        hsv_aug_probability=0.0,
-        clahe_aug_probability=0.0,
-        scan_log_every=args.scan_log_every,
-        stage_name="dataset.base",
+        augment = False,
+        flip_aug_probability = 0.0,
+        shadow_aug_probability = 0.0,
+        carla_domain_randomize_probability = 0.0,
+        hsv_aug_probability = 0.0,
+        clahe_aug_probability = 0.0,
+        scan_log_every = args.scan_log_every,
+        stage_name = "dataset.base",
     )
 
     n = len(base_dataset)
@@ -1289,7 +1386,7 @@ def train(roots, args):
 
     gen = torch.Generator().manual_seed(args.seed)
     train_base_subset, val_subset = random_split(
-        base_dataset, [train_size, val_size], generator=gen
+        base_dataset, [train_size, val_size], generator = gen
     )
 
     augmented_dataset = SteeringDataset(
@@ -1298,14 +1395,14 @@ def train(roots, args):
         args.width,
         args.height,
         args.crop_top_ratio,
-        augment=True,
-        flip_aug_probability=args.flip_aug_probability,
-        shadow_aug_probability=args.shadow_aug_probability,
-        carla_domain_randomize_probability=args.carla_domain_randomize_probability,
-        hsv_aug_probability=args.hsv_aug_probability,
-        clahe_aug_probability=args.clahe_aug_probability,
-        scan_log_every=args.scan_log_every,
-        stage_name="dataset.augmented",
+        augment = True,
+        flip_aug_probability = args.flip_aug_probability,
+        shadow_aug_probability = args.shadow_aug_probability,
+        carla_domain_randomize_probability = args.carla_domain_randomize_probability,
+        hsv_aug_probability = args.hsv_aug_probability,
+        clahe_aug_probability = args.clahe_aug_probability,
+        scan_log_every = args.scan_log_every,
+        stage_name = "dataset.augmented",
     )
     train_subset = Subset(augmented_dataset, train_base_subset.indices)
     train_sampler = make_weighted_sampler(
@@ -1321,22 +1418,22 @@ def train(roots, args):
         train_subset,
         args.batch_size,
         args.workers,
-        sampler=train_sampler,
-        drop_last=True,
+        sampler = train_sampler,
+        drop_last = True,
     )
 
     val_loader = build_loader(
         val_subset,
         args.batch_size,
         max(0, args.workers // 2),
-        shuffle=False,
-        drop_last=False,
+        shuffle = False,
+        drop_last = False,
     )
 
     model = SteeringAutonomyV2().to(DEVICE)
-    optimizer = optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
-    loss_fn = nn.SmoothL1Loss(reduction="none")
+    optimizer = optim.AdamW(model.parameters(), lr = args.lr, weight_decay = args.weight_decay)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max = max(1, args.epochs))
+    loss_fn = nn.SmoothL1Loss(reduction = "none")
 
     if args.final_output or args.best_output:
         final_path = Path(args.final_output or "SidewalkPilot.pth").expanduser()
@@ -1350,8 +1447,9 @@ def train(roots, args):
     else:
         best_path = Path("SidewalkPilot-best.pth")
         final_path = Path("SidewalkPilot.pth")
-    final_path.parent.mkdir(parents=True, exist_ok=True)
-    best_path.parent.mkdir(parents=True, exist_ok=True)
+
+    final_path.parent.mkdir(parents = True, exist_ok = True)
+    best_path.parent.mkdir(parents = True, exist_ok = True)
 
     best_val = float("inf")
     loss_ema = None
@@ -1374,8 +1472,8 @@ def train(roots, args):
 
         for step, (imgs, targets) in enumerate(train_loader):
             batch_start = time.time()
-            imgs = imgs.to(DEVICE, non_blocking=True)
-            targets = targets.to(DEVICE, non_blocking=True)
+            imgs = imgs.to(DEVICE, non_blocking = True)
+            targets = targets.to(DEVICE, non_blocking = True)
 
             preds = model(imgs)
             preds = torch.clamp(preds, 0.0, 180.0)
@@ -1397,7 +1495,7 @@ def train(roots, args):
                 + 15.0 * saturation_penalty
             )
 
-            optimizer.zero_grad(set_to_none=True)
+            optimizer.zero_grad(set_to_none = True)
             loss.backward()
             grad_norm = float(
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
@@ -1431,7 +1529,7 @@ def train(roots, args):
                     f"target_deg=[{target_min:.2f},{target_max:.2f}] mean={target_mean:.2f} "
                     f"speed={img_per_sec:.1f} img/s elapsed={fmt_time(elapsed)} eta={fmt_time(eta)} "
                     f"{gpu_status()}",
-                    flush=True,
+                    flush = True,
                 )
 
         scheduler.step()
@@ -1466,59 +1564,61 @@ def train(roots, args):
     print("Saved best:", best_path)
     print(
         f"[done] total_time={fmt_time(time.time() - start_time)} best_val={best_val:.6f}",
-        flush=True,
+        flush = True,
     )
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--weight-decay", type=float, default=1e-4)
-    parser.add_argument("--grad-clip", type=float, default=1.0)
-    parser.add_argument("--val-split", type=float, default=0.10)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--width", type=int, default=200)
-    parser.add_argument("--height", type=int, default=66)
-    parser.add_argument("--crop-top-ratio", type=float, default=0.0)
-    parser.add_argument("--log-every", type=int, default=50)
-    parser.add_argument("--bucket-every", type=int, default=5)
-    parser.add_argument("--scan-log-every", type=int, default=1000)
-    parser.add_argument("--samples-per-epoch", type=int, default=50000)
-    parser.add_argument("--corrections", nargs="*", default=None)
-    parser.add_argument("--flip-aug-probability", type=float, default=0.0)
-    parser.add_argument("--shadow-aug-probability", type=float, default=0.85)
-    parser.add_argument("--carla-domain-randomize-probability", type=float, default=0.70)
-    parser.add_argument("--hsv-aug-probability", type=float, default=0.0)
-    parser.add_argument("--clahe-aug-probability", type=float, default=0.0)
-    parser.add_argument("--real-sample-weight", type=float, default=2.0)
-    parser.add_argument("--carla-sample-weight", type=float, default=0.6)
-    parser.add_argument("--correction-sample-weight", type=float, default=3.0)
+    parser.add_argument("--epochs", type = int, default = 30)
+    parser.add_argument("--batch-size", type = int, default = 256)
+    parser.add_argument("--workers", type = int, default = 8)
+    parser.add_argument("--lr", type = float, default = 3e-4)
+    parser.add_argument("--weight-decay", type = float, default = 1e-4)
+    parser.add_argument("--grad-clip", type = float, default = 1.0)
+    parser.add_argument("--val-split", type = float, default = 0.10)
+    parser.add_argument("--seed", type = int, default = 42)
+    parser.add_argument("--width", type = int, default = 200)
+    parser.add_argument("--height", type = int, default = 66)
+    parser.add_argument("--crop-top-ratio", type = float, default = 0.0)
+    parser.add_argument("--log-every", type = int, default = 50)
+    parser.add_argument("--bucket-every", type = int, default = 5)
+    parser.add_argument("--scan-log-every", type = int, default = 1000)
+    parser.add_argument("--samples-per-epoch", type = int, default = 50000)
+    parser.add_argument("--corrections", nargs = "*", default = None)
+    parser.add_argument("--flip-aug-probability", type = float, default = 0.0)
+    parser.add_argument("--shadow-aug-probability", type = float, default = 0.85)
+    parser.add_argument("--carla-domain-randomize-probability", type = float, default = 0.70)
+    parser.add_argument("--hsv-aug-probability", type = float, default = 0.0)
+    parser.add_argument("--clahe-aug-probability", type = float, default = 0.0)
+    parser.add_argument("--real-sample-weight", type = float, default = 2.0)
+    parser.add_argument("--carla-sample-weight", type = float, default = 0.6)
+    parser.add_argument("--correction-sample-weight", type = float, default = 3.0)
     parser.add_argument(
         "--model-version",
-        default=None,
-        help="version suffix for SidewalkPilot checkpoint names, e.g. 2.4 -> SidewalkPilot-v2.4.pth and SidewalkPilot-v2.4b.pth",
+        default = None,
+        help = "version suffix for SidewalkPilot checkpoint names, e.g. 2.4 -> SidewalkPilot-v2.4.pth and SidewalkPilot-v2.4b.pth",
     )
-    parser.add_argument("--final-output", default=None, help="explicit final checkpoint path")
-    parser.add_argument("--best-output", default=None, help="explicit best checkpoint path")
-    parser.add_argument("--convert-labels-to-servo", action="store_true")
-    parser.add_argument("--roots", nargs="*", default=None)
+    parser.add_argument("--final-output", default = None, help = "explicit final checkpoint path")
+    parser.add_argument("--best-output", default = None, help = "explicit best checkpoint path")
+    parser.add_argument("--convert-labels-to-servo", action = "store_true")
+    parser.add_argument("--roots", nargs = "*", default = None)
     args = parser.parse_args()
+
     if str(args.model_version or "").strip() == "2.3" and args.flip_aug_probability != 0.0:
         print(
             "[config] model-version 2.3 disables flip augmentation; forcing flip_prob=0.00",
-            flush=True,
+            flush = True,
         )
         args.flip_aug_probability = 0.0
 
     roots = discover_roots(args.roots)
+
     if args.convert_labels_to_servo:
         convert_roots_to_servo(roots)
         return
 
-    train(roots=roots, args=args)
+    train(roots = roots, args = args)
 
 
 if __name__ == "__main__":

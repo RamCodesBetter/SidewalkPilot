@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// A sign occupies eight row bytes, just like a letter. The renderer chooses the symbol; the
+// table stores only its pixels.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00000000, 0b00001000, 0b00001000, 0b00111110,
                               0b00001000, 0b00001000, 0b00000000},
                              {0b00000000, 0b00000000, 0b00000000, 0b00000000, 0b00111100,

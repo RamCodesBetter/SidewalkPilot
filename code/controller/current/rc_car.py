@@ -11,10 +11,12 @@ import argparse
 
 
 def _parser() -> argparse.ArgumentParser:
-    return argparse.ArgumentParser(description=__doc__)
+    return argparse.ArgumentParser(description = __doc__)
 
 
 def main(argv: list[str] | None = None) -> None:
+    # Keep command-line startup separate from importing the package. Reading controller
+    # utilities should not start the drive loop.
     _parser().parse_args(argv)
     from rc_car_app.runtime import run
 

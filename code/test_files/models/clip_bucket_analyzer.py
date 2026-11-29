@@ -67,16 +67,18 @@ def logical_to_physical_deg(logical):
     lg = max(0.0, min(rng, float(logical)))
     ll = max(0.0, min(center, _REF_L))
     rl = max(center, min(rng, _REF_R))
+
     if lg <= center:
         ref = center - ((center - lg) / center) * (center - ll)
     else:
         ref = center + ((lg - center) / center) * (rl - center)
+
     ref += max(-1.0, min(1.0, _CTR_OFF)) * center
     return max(0.0, min(rng, ref))
 
 
 def _softmax(z):
-    z = np.asarray(z, dtype=np.float64)
+    z = np.asarray(z, dtype = np.float64)
     z = z - np.max(z)
     e = np.exp(z)
     return e / np.sum(e)
@@ -84,24 +86,34 @@ def _softmax(z):
 
 def _raw_forward(model, frame_bgr):
     """Run the live model contract and return its current-horizon raw vector."""
+    # Inspect the bucket scores before decoding a single angle. A wrong bucket and a poor
+    # within-bucket offset are different failure modes.
     x = jis.preprocess(frame_bgr, model.width, model.height, model.use_clahe)
+
     if model.backend == "onnx":
         feeds = {model.input_name: x}
+
         if model.history_input_name is not None:
-            feeds[model.history_input_name] = np.asarray([model.target_history], dtype=np.float32)
+            feeds[model.history_input_name] = np.asarray([model.target_history], dtype = np.float32)
+
         out = model.session.run(None, feeds)[0]
     else:
         import torch
 
         with torch.no_grad():
             out = model.model(torch.from_numpy(x).to(model.device)).detach().cpu().numpy()
+
     steering, _throttle = jis.decode_output(out)
+
     if model.history_steps:
         model.target_history = (model.target_history + [float(steering)])[-model.history_steps :]
+
     series4_raw = jis._series4_current_raw(out)
+
     if series4_raw is not None:
         return series4_raw
-    return np.asarray(out, dtype=np.float32).reshape(-1)
+
+    return np.asarray(out, dtype = np.float32).reshape(-1)
 
 
 def _bucket_meta():
@@ -110,6 +122,7 @@ def _bucket_meta():
     lo, hi = jis._S3_HYBRID_LO, jis._S3_HYBRID_HI
     labels, ranges = [], []
     left_n = int(np.sum(hi <= 90.0))  # buckets entirely left of center
+
     for i in range(lo.size):
         if lo[i] <= 90.0 < hi[i]:
             tag = "C"
@@ -117,21 +130,26 @@ def _bucket_meta():
             tag = f"L{left_n - i}"  # outer-left = biggest number
         else:
             tag = f"R{i - left_n}"
+
         labels.append(tag)
         ranges.append(f"{int(lo[i])}-{int(hi[i])}")
+
     return labels, ranges
 
 
 def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, alpha):
     if cv2 is None:
         raise SystemExit("opencv-python is required (import cv2 failed).")
+
     cap = cv2.VideoCapture(str(clip_path))
+
     if not cap.isOpened():
         raise SystemExit(f"could not open clip: {clip_path}")
+
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
 
-    model = jis.SteeringModel(model_spec, use_clahe=use_clahe)
+    model = jis.SteeringModel(model_spec, use_clahe = use_clahe)
     labels, ranges = _bucket_meta()
     k = len(labels)
 
@@ -162,24 +180,31 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
     )
     print("-" * (13 + 8 * k + 38))
 
-    prob_sum = np.zeros(k, dtype=np.float64)
-    pick_hist = np.zeros(k, dtype=np.int64)
+    prob_sum = np.zeros(k, dtype = np.float64)
+    pick_hist = np.zeros(k, dtype = np.int64)
     steers, top1s = [], []
     ema = None  # running EMA of the 9 probs (temporal smoothing)
     s_steers, raw_picks, s_picks = [], [], []
     close_frames = []
     n = 0
     idx = -1
+
     while True:
         ok, frame = cap.read()
+
         if not ok:
             break
+
         idx += 1
+
         if idx % every != 0:
             continue
+
         if max_frames and n >= max_frames:
             break
+
         flat = _raw_forward(model, frame)
+
         if flat.size not in (2 * k, 2 * k + 1):
             # not a 3.1+ hybrid head -> bucket view doesn't apply; show decoded only
             steer, thr = jis.decode_output(flat)
@@ -215,6 +240,7 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
         raw_picks.append(top)
         s_picks.append(s_cls)
         s_steers.append(s_steer)
+
         if is_close:
             close_frames.append((idx, labels[top], labels[second], probs[top], probs[second]))
 
@@ -231,39 +257,46 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
         n += 1
 
     cap.release()
+
     if n == 0:
         raise SystemExit("no frames analyzed.")
 
     print("\n" + "=" * 60)
     print(f"SUMMARY  ({n} frames analyzed)")
     print("=" * 60)
+
     if steers and prob_sum.any():
         mean_probs = prob_sum / n
         print("\nmean probability per bucket (%):")
+
         for i in range(k):
             bar = "#" * int(round(mean_probs[i] * 40))
             print(f"  {labels[i]:>4} [{ranges[i]:>7}] {mean_probs[i] * 100:5.1f}  {bar}")
+
         print("\nframes picked per bucket:")
+
         for i in range(k):
             if pick_hist[i]:
                 print(
                     f"  {labels[i]:>4} [{ranges[i]:>7}] {pick_hist[i]:4d}  "
                     f"({100.0 * pick_hist[i] / n:4.1f}%)"
                 )
-    sarr = np.asarray(steers, dtype=np.float64)
+
+    sarr = np.asarray(steers, dtype = np.float64)
     print(
         f"\nsteering (raw)      : mean {sarr.mean():.1f} deg   min {sarr.min():.1f}   "
         f"max {sarr.max():.1f}   std {sarr.std():.1f}"
     )
+
     if s_steers:
-        ss = np.asarray(s_steers, dtype=np.float64)
+        ss = np.asarray(s_steers, dtype = np.float64)
         switches_raw = sum(1 for a, b in zip(raw_picks, raw_picks[1:]) if a != b)
         switches_s = sum(1 for a, b in zip(s_picks, s_picks[1:]) if a != b)
         print(
             f"steering (a={alpha:.2f})    : mean {ss.mean():.1f} deg   min {ss.min():.1f}   "
             f"max {ss.max():.1f}   std {ss.std():.1f}   (logical)"
         )
-        sp = np.asarray([logical_to_physical_deg(v) for v in s_steers], dtype=np.float64)
+        sp = np.asarray([logical_to_physical_deg(v) for v in s_steers], dtype = np.float64)
         print(
             f"servo ~phys (a={alpha:.2f})  : mean {sp.mean():.1f} deg   min {sp.min():.1f}   "
             f"max {sp.max():.1f}   std {sp.std():.1f}   (map+DELT, straight~{logical_to_physical_deg(90.0):.1f}, excl yaw-PID/D)"
@@ -272,52 +305,55 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
             f"bucket switches     : raw {switches_raw}  ->  smoothed {switches_s}   "
             f"(fewer = calmer wheel)"
         )
+
     if top1s:
-        tarr = np.asarray(top1s, dtype=np.float64)
+        tarr = np.asarray(top1s, dtype = np.float64)
         conf = 100.0 * np.mean(tarr >= 0.70)
         print(
             f"top-1 conf: mean {tarr.mean() * 100:.1f}%   "
             f"frames >=70%: {conf:.0f}%   frames close-call: "
             f"{100.0 * len(close_frames) / n:.0f}%"
         )
+
     if close_frames:
         print(f"\nclose-call frames ({len(close_frames)}) -- model nearly split:")
         for fidx, a, b, pa, pb in close_frames:
             t = fidx / src_fps if src_fps else 0.0
             print(f"  frame {fidx:>5} (t={t:5.2f}s): {a} {pa * 100:.0f}% vs {b} {pb * 100:.0f}%")
+
     print()
 
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Per-frame steering-bucket analysis of a recorded clip (runs on Jon)."
+        description = "Per-frame steering-bucket analysis of a recorded clip (runs on Jon)."
     )
-    ap.add_argument("--clip", required=True, help="path to the video clip (.mp4/.mov/...)")
+    ap.add_argument("--clip", required = True, help = "path to the video clip (.mp4/.mov/...)")
     ap.add_argument(
         "--model",
-        default="highest",
-        help="model version (e.g. 3.1b) or path; default 'highest' (matches the field run)",
+        default = "highest",
+        help = "model version (e.g. 3.1b) or path; default 'highest' (matches the field run)",
     )
     ap.add_argument(
-        "--clahe", action="store_true", help="apply CLAHE (only if the model was trained with it)"
+        "--clahe", action = "store_true", help = "apply CLAHE (only if the model was trained with it)"
     )
     ap.add_argument(
-        "--every", type=int, default=1, help="analyze every Nth frame (default 1 = all)"
+        "--every", type = int, default = 1, help = "analyze every Nth frame (default 1 = all)"
     )
     ap.add_argument(
-        "--max-frames", type=int, default=0, help="stop after this many analyzed frames (0 = all)"
+        "--max-frames", type = int, default = 0, help = "stop after this many analyzed frames (0 = all)"
     )
     ap.add_argument(
         "--close",
-        type=float,
-        default=0.15,
-        help="close-call threshold: flag when top1-top2 probability < this (default 0.15)",
+        type = float,
+        default = 0.15,
+        help = "close-call threshold: flag when top1-top2 probability < this (default 0.15)",
     )
     ap.add_argument(
         "--alpha",
-        type=float,
-        default=0.45,
-        help="EMA weight of the NEWEST frame's probs for the smoothed ~pick/~steer "
+        type = float,
+        default = 0.45,
+        help = "EMA weight of the NEWEST frame's probs for the smoothed ~pick/~steer "
         "columns (0<alpha<=1; lower = smoother; default 0.45 ~ runtime)",
     )
     args = ap.parse_args()

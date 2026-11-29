@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+// Character lookup depends on glyph order. Adjust row bits to edit a letter's shape without
+// changing the index used by its callers.
 const uint8_t IMAGES[][8] = {{0b00000000, 0b00111100, 0b01100110, 0b01100110, 0b01111110,
                               0b01100110, 0b01100110, 0b01100110},
                              {0b00000000, 0b01111100, 0b01100110, 0b01100110, 0b01111100,

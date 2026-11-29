@@ -115,7 +115,8 @@ class _PiCameraCapture:
     def open(self):
         if Picamera2 is None:
             return False
-        self.camera = Picamera2(camera_num=self.camera_num)
+
+        self.camera = Picamera2(camera_num = self.camera_num)
         config_kwargs = {
             # Keep the frame in OpenCV-style BGR order for the rest of the
             # pipeline and avoid any extra channel swaps.
@@ -126,10 +127,12 @@ class _PiCameraCapture:
             },
             "controls": {"FrameRate": float(CAMERA_FPS)},
         }
+
         if Transform is not None:
             config_kwargs["transform"] = Transform(
-                hflip=PI_CAMERA_ROTATE_180, vflip=PI_CAMERA_ROTATE_180
+                hflip = PI_CAMERA_ROTATE_180, vflip = PI_CAMERA_ROTATE_180
             )
+
         config = self.camera.create_video_configuration(**config_kwargs)
         self.camera.configure(config)
         self.camera.start()
@@ -142,15 +145,19 @@ class _PiCameraCapture:
     def read(self):
         if not self.started or self.camera is None:
             return False, None
+
         frame = self.camera.capture_array()
+
         if frame is None:
             return False, None
+
         return True, frame
 
     def release(self):
         camera = self.camera
         self.camera = None
         self.started = False
+
         if camera is not None:
 
             def close_camera():
@@ -164,17 +171,20 @@ class _PiCameraCapture:
                     pass
 
             close_thread = threading.Thread(
-                target=close_camera,
-                name="sidewalkpilot-camera-close",
-                daemon=True,
+                target = close_camera,
+                name = "sidewalkpilot-camera-close",
+                daemon = True,
             )
             close_thread.start()
-            close_thread.join(timeout=3.0)
+            close_thread.join(timeout = 3.0)
+
             if close_thread.is_alive():
                 print("Pi camera close exceeded 3 seconds; continuing shutdown.")
 
 
 def _empty_analysis():
+    # No visible path is a distinct state. A neutral heading paired with zero confidence is not
+    # evidence that the path ahead is straight.
     return {
         "heading_bias": 0.0,
         "confidence": 0.0,
@@ -210,6 +220,7 @@ def _mask_to_analysis(frame_shape, component_mask, method_name, base_confidence)
     analysis["image_height"] = height
 
     mask_edges = _fit_edges_from_mask(component_mask)
+
     if mask_edges is None:
         return analysis
 
@@ -260,18 +271,20 @@ def _extract_yolo_component(frame, model):
     roi_top = int(height * 0.50)
     roi_bottom_exclusive = int(height * 0.92)
     roi = frame[roi_top:roi_bottom_exclusive, :]
+
     if roi.size == 0:
         return None
 
     result = model.predict(
-        source=roi,
-        imgsz=YOLO_IMGSZ,
-        conf=YOLO_CONF,
-        verbose=False,
-        retina_masks=False,
-        device="cpu",
+        source = roi,
+        imgsz = YOLO_IMGSZ,
+        conf = YOLO_CONF,
+        verbose = False,
+        retina_masks = False,
+        device = "cpu",
     )[0]
     masks = getattr(result, "masks", None)
+
     if masks is None or getattr(masks, "data", None) is None or len(masks.data) == 0:
         return None
 
@@ -280,6 +293,7 @@ def _extract_yolo_component(frame, model):
     roi_height, roi_width = roi.shape[:2]
 
     confs = None
+
     if (
         getattr(result, "boxes", None) is not None
         and getattr(result.boxes, "conf", None) is not None
@@ -289,17 +303,21 @@ def _extract_yolo_component(frame, model):
     for idx, mask_tensor in enumerate(masks.data):
         mask = mask_tensor.detach().cpu().numpy()
         mask = (mask > 0.5).astype(np.uint8) * 255
+
         if mask.shape[:2] != (roi_height, roi_width):
-            mask = cv2.resize(mask, (roi_width, roi_height), interpolation=cv2.INTER_NEAREST)
+            mask = cv2.resize(mask, (roi_width, roi_height), interpolation = cv2.INTER_NEAREST)
 
         component_mask, component_score = _find_sidewalk_component(mask, roi_width, roi_height)
+
         if component_mask is None:
             component_mask, component_score = _extract_seeded_component(mask, roi_width, roi_height)
+
         if component_mask is None:
             continue
 
         detection_conf = float(confs[idx]) if confs is not None and idx < len(confs) else 0.0
         total_score = component_score + detection_conf
+
         if total_score > best_score:
             best_score = total_score
             best_mask = component_mask
@@ -308,7 +326,8 @@ def _extract_yolo_component(frame, model):
 
 
 def _find_sidewalk_component(mask, roi_width, roi_height):
-    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity = 8)
+
     if num_labels <= 1:
         return None, 0.0
 
@@ -323,6 +342,7 @@ def _find_sidewalk_component(mask, roi_width, roi_height):
         w = stats[label, cv2.CC_STAT_WIDTH]
         h = stats[label, cv2.CC_STAT_HEIGHT]
         area = float(stats[label, cv2.CC_STAT_AREA])
+
         if area < roi_width * roi_height * 0.015:
             continue
 
@@ -333,10 +353,13 @@ def _find_sidewalk_component(mask, roi_width, roi_height):
         center_dist = abs((x + x2) / 2.0 - bottom_center_x) / max(1.0, roi_width / 2.0)
 
         score = area / max(1.0, roi_width * roi_height)
+
         if touches_bottom:
             score += 0.8
+
         if contains_center:
             score += 1.2
+
         score += max(0.0, 0.4 - center_dist)
 
         if score > best_score:
@@ -345,26 +368,32 @@ def _find_sidewalk_component(mask, roi_width, roi_height):
 
     if best_label is None:
         return None, 0.0
+
     return (labels == best_label).astype(np.uint8) * 255, best_score
 
 
 def _extract_seeded_component(mask, roi_width, roi_height):
+    # A seed constrains which connected region is eligible. Similar-looking colors outside that
+    # region are not sufficient evidence by themselves.
     seed_y = min(roi_height - 4, int(roi_height * 0.92))
     seed_xs = np.linspace(int(roi_width * 0.35), int(roi_width * 0.65), 9).astype(int)
 
     seeded = np.zeros_like(mask)
     found = False
-    flood_mask = np.zeros((roi_height + 2, roi_width + 2), dtype=np.uint8)
+    flood_mask = np.zeros((roi_height + 2, roi_width + 2), dtype = np.uint8)
 
     for seed_x in seed_xs:
         if mask[seed_y, seed_x] == 0:
             continue
+
         candidate = mask.copy()
         flood_mask.fill(0)
         _, candidate, _, _ = cv2.floodFill(candidate, flood_mask, (int(seed_x), int(seed_y)), 128)
         component = np.where(candidate == 128, 255, 0).astype(np.uint8)
+
         if cv2.countNonZero(component) < roi_width * roi_height * 0.01:
             continue
+
         seeded = cv2.bitwise_or(seeded, component)
         found = True
 
@@ -384,8 +413,10 @@ def _fit_edges_from_mask(component_mask):
 
     for y in sample_rows:
         xs = np.where(component_mask[y] > 0)[0]
+
         if xs.size < max(8, int(roi_width * 0.06)):
             continue
+
         left_points.append((float(xs[0]), float(y)))
         right_points.append((float(xs[-1]), float(y)))
         width_rows.append((float(xs[-1] - xs[0]), float(y)))
@@ -395,7 +426,7 @@ def _fit_edges_from_mask(component_mask):
 
     left_x = [p[0] for p in left_points]
     right_x = [p[0] for p in right_points]
-    row_y = np.array([p[1] for p in left_points], dtype=np.float32)
+    row_y = np.array([p[1] for p in left_points], dtype = np.float32)
     width_samples = np.array([p[0] for p in right_points]) - np.array([p[0] for p in left_points])
 
     left_edge_x = float(np.median(left_x))
@@ -420,6 +451,7 @@ def _fit_edges_from_mask(component_mask):
     # but should not collapse into a tiny slit.
     if width_ratio_top_to_bottom < 0.18 or width_ratio_top_to_bottom > 1.1:
         return None
+
     if center_stability > roi_width * 0.18:
         return None
 
@@ -443,13 +475,15 @@ def _edge_fallback(normalized):
     roi_height, roi_width = normalized.shape[:2]
     blurred = cv2.GaussianBlur(normalized, (5, 5), 0)
     edges = cv2.Canny(blurred, 50, 150)
-    column_energy = edges.sum(axis=0).astype(np.float32)
+    column_energy = edges.sum(axis = 0).astype(np.float32)
     total_energy = float(column_energy.sum())
+
     if total_energy < 1000.0:
         return None
 
     left_band = column_energy[: int(roi_width * 0.48)]
     right_band = column_energy[int(roi_width * 0.52) :]
+
     if left_band.size == 0 or right_band.size == 0:
         return None
 
@@ -460,12 +494,15 @@ def _edge_fallback(normalized):
     edge_threshold = max(800.0, total_energy * 0.025 / max(1, roi_width))
     left_found = left_peak >= edge_threshold
     right_found = right_peak >= edge_threshold
+
     if not (left_found and right_found) or right_idx <= left_idx:
         return None
 
     corridor_width_px = float(right_idx - left_idx)
+
     if corridor_width_px < roi_width * 0.18:
         return None
+
     corridor_center_x = (left_idx + right_idx) / 2.0
     confidence = min(0.55, total_energy / max(1.0, edges.shape[0] * 255.0 * roi_width * 0.12))
     return {
@@ -494,7 +531,7 @@ def estimate_path_bias_from_frame(frame):
     a = lab[:, :, 1].astype(np.float32) - 128.0
     b = lab[:, :, 2].astype(np.float32) - 128.0
     chroma = np.sqrt((a * a) + (b * b))
-    bgr_spread = roi.astype(np.float32).max(axis=2) - roi.astype(np.float32).min(axis=2)
+    bgr_spread = roi.astype(np.float32).max(axis = 2) - roi.astype(np.float32).min(axis = 2)
 
     neutral_mask = (chroma < 18.0).astype(np.uint8) * 255
     low_color_spread_mask = (bgr_spread < 55.0).astype(np.uint8) * 255
@@ -530,6 +567,7 @@ def estimate_path_bias_from_frame(frame):
 
     mask_edges = None
     mask_confidence = 0.0
+
     if component_mask is not None:
         mask_edges = _fit_edges_from_mask(component_mask)
         if mask_edges is not None:
@@ -676,6 +714,7 @@ def annotate_sidewalk_edges(frame, analysis):
         f"Method: {analysis.get('method', 'none')}",
     ]
     y = 25
+
     for line in overlay_lines:
         cv2.putText(
             annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 3, cv2.LINE_AA
@@ -691,7 +730,7 @@ def annotate_sidewalk_edges(frame, analysis):
 class WebcamVisionProcessor:
     """Capture Pi camera frames for Jetson inference, previews, and data collection."""
 
-    def __init__(self, model_choice=None):
+    def __init__(self, model_choice = None):
         self.capture = None
         self.lock = threading.Lock()
         self.running = False
@@ -708,7 +747,7 @@ class WebcamVisionProcessor:
         # high-rate run capture doesn't stutter steering or the dashboard.
         # Bound queued raw 1280x720 frames to roughly three seconds of capture.
         # A 240-frame queue could retain hundreds of MB and pressure the control loop.
-        self._save_q: "queue.Queue" = queue.Queue(maxsize=30)
+        self._save_q: "queue.Queue" = queue.Queue(maxsize = 30)
         self._save_thread = None
         self.frames_dropped = 0
         self._capture_error_next_log = 0.0
@@ -716,12 +755,14 @@ class WebcamVisionProcessor:
     def _open_capture(self):
         if USE_PI_CAMERA and Picamera2 is not None:
             pi_capture = _PiCameraCapture(PI_CAMERA_NUM)
+
             if pi_capture.open():
                 print(
                     f"Using Pi Camera {PI_CAMERA_NUM} at "
                     f"{CAMERA_FRAME_WIDTH}x{CAMERA_FRAME_HEIGHT}, target {CAMERA_FPS} FPS."
                 )
                 return pi_capture
+
             raise RuntimeError(f"Failed to start Pi Camera {PI_CAMERA_NUM}")
         raise RuntimeError("Pi Camera support is required but Picamera2 is unavailable")
 
@@ -744,10 +785,11 @@ class WebcamVisionProcessor:
             self.capture.release()
             self.capture = None
             return False
+
         self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = threading.Thread(target = self._run, daemon = True)
         self.thread.start()
-        self._save_thread = threading.Thread(target=self._save_worker, daemon=True)
+        self._save_thread = threading.Thread(target = self._save_worker, daemon = True)
         self._save_thread.start()
         print("Pi camera vision processor started.")
         return True
@@ -755,12 +797,16 @@ class WebcamVisionProcessor:
     def queue_frame_save(self, output_path) -> bool:
         """Snapshot the current frame (fast copy) and hand the slow JPEG write to
         the background writer. Returns False if no frame yet or the queue is full."""
+
         if cv2 is None:
             return False
+
         with self.lock:
             frame = None if self.latest_frame is None else self.latest_frame.copy()
+
         if frame is None:
             return False
+
         try:
             self._save_q.put_nowait((str(output_path), frame))
             return True
@@ -771,7 +817,7 @@ class WebcamVisionProcessor:
     def _save_worker(self):
         while self.running or not self._save_q.empty():
             try:
-                path, frame = self._save_q.get(timeout=0.2)
+                path, frame = self._save_q.get(timeout = 0.2)
             except queue.Empty:
                 continue
             try:
@@ -782,36 +828,45 @@ class WebcamVisionProcessor:
 
     def set_model_choice(self, model_choice: str) -> bool:
         requested_choice = str(model_choice).strip()
+
         if requested_choice not in STEERING_MODEL_CHOICES:
             print(f"Cannot select unknown steering model: {requested_choice}")
             return False
+
         if requested_choice == self.model_choice:
             return True
+
         with self.lock:
             self.model_choice = requested_choice
             self.analysis = _empty_analysis()
             self.analysis["method"] = "camera_capture"
+
         print(f"Model choice -> {requested_choice} (inference runs on the Jetson Orin Nano).")
         return True
 
     def stop(self):
         self.running = False
+
         if self.thread:
-            self.thread.join(timeout=1.0)
+            self.thread.join(timeout = 1.0)
+
         if self._save_thread:
-            self._save_thread.join(timeout=3.0)  # let queued frames flush to disk
+            self._save_thread.join(timeout = 3.0)  # let queued frames flush to disk
+
         if self.capture:
             self.capture.release()
             self.capture = None
 
     def grab_latest_frame(self):
         """Fast copy of the most recent BGR frame (for sending to the Jetson)."""
+
         if cv2 is None:
             return None
+
         with self.lock:
             return None if self.latest_frame is None else self.latest_frame.copy()
 
-    def grab_latest_frame_sample(self, after_sequence=0):
+    def grab_latest_frame_sample(self, after_sequence = 0):
         """Return each captured frame and its timestamp at most once."""
         with self.lock:
             if self.latest_frame is None or self.frame_sequence <= int(after_sequence):
@@ -825,42 +880,57 @@ class WebcamVisionProcessor:
     def get_preview_frame(self):
         if cv2 is None:
             return None, _empty_analysis(), 0.0
+
         with self.lock:
             frame = None if self.latest_frame is None else self.latest_frame.copy()
             analysis = dict(self.analysis)
             last_frame_time = self.last_frame_time
+
         if frame is None:
             return None, analysis, last_frame_time
+
         return annotate_sidewalk_edges(frame, analysis), analysis, last_frame_time
 
-    def get_dashboard_camera_pixels(self, width=64, height=32):
+    def get_dashboard_camera_pixels(self, width = 64, height = 32):
         if cv2 is None:
             return []
+
         with self.lock:
             frame = None if self.latest_frame is None else self.latest_frame.copy()
+
         if frame is None:
             return []
-        small = cv2.resize(frame, (int(width), int(height)), interpolation=cv2.INTER_AREA)
+
+        small = cv2.resize(frame, (int(width), int(height)), interpolation = cv2.INTER_AREA)
         rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
         rows = []
+
         for row in rgb:
             encoded_pixels = []
+
             for r, g, b in row:
                 rgb565 = ((int(r) & 0xF8) << 8) | ((int(g) & 0xFC) << 3) | (int(b) >> 3)
                 encoded_pixels.append(f"{rgb565:04x}")
+
             rows.append("".join(encoded_pixels))
+
         return rows
 
     def save_current_frame(self, output_path):
         if cv2 is None:
             return False, "OpenCV unavailable"
+
         with self.lock:
             frame = None if self.latest_frame is None else self.latest_frame.copy()
+
         if frame is None:
             return False, "No Pi camera frame available yet"
+
         ok = cv2.imwrite(str(output_path), frame)
+
         if not ok:
             return False, f"Failed to write frame to {output_path}"
+
         return True, str(output_path)
 
     def _run(self):
@@ -869,19 +939,24 @@ class WebcamVisionProcessor:
                 ok, frame = self.capture.read()
             except Exception as exc:
                 now = time.monotonic()
+
                 if now >= self._capture_error_next_log:
                     self._capture_error_next_log = now + 2.0
-                    print(f"Pi camera capture error; retrying: {exc}", flush=True)
+                    print(f"Pi camera capture error; retrying: {exc}", flush = True)
+
                 time.sleep(0.05)
                 continue
+
             if not ok or frame is None:
                 time.sleep(0.05)
                 continue
+
             captured_at = time.monotonic()
             analysis = _empty_analysis()
             analysis["method"] = "camera_capture"
             analysis["image_width"] = int(frame.shape[1])
             analysis["image_height"] = int(frame.shape[0])
+
             with self.lock:
                 self.analysis = analysis
                 self.latest_frame = frame.copy()
@@ -890,9 +965,11 @@ class WebcamVisionProcessor:
                 now = time.time()
                 dt = captured_at - self._fps_last_frame_time
                 instant_fps = (1.0 / dt) if dt > 0 else 0.0
+
                 if self.camera_fps <= 0.0:
                     self.camera_fps = instant_fps
                 else:
                     self.camera_fps = 0.2 * instant_fps + 0.8 * self.camera_fps
+
                 self._fps_last_frame_time = captured_at
                 self.last_frame_time = now

@@ -15,6 +15,8 @@ Permanent USB dashboard link:
 EOF
 }
 
+# The two ends of the USB link need different addresses. Select the role of the machine running
+# this installer, not the role of its peer.
 ROLE="${1:-}"
 RPI_IP="192.168.10.1/24"
 Z2W_IP="192.168.10.2/24"
