@@ -62,6 +62,9 @@ def read_axis(joy, axis):
     # Use the same joystick axis on successive reads. A flick is a change over time, not just a
     # large axis value.
     pygame.event.pump()
+    # axis is a joystick axis index, not an angle. get_axis samples its current position and float
+    # returns a Python number. Detecting a flick requires comparing readings over time; this one
+    # sample cannot measure velocity.
     return float(joy.get_axis(axis))
 
 

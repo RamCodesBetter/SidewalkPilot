@@ -73,6 +73,9 @@ def quotas(groups, count):
 
 
 def validate_selection(path):
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     selection = json.loads(path.read_text())
 
     if selection.get("kind") != "paired-class1-review-selection-v1":
@@ -181,6 +184,9 @@ def main():
 
     limits, rng, chosen, hashes, rejected = (
         quotas(groups, 200),
+        # Construct a separate pseudorandom generator initialized from args.seed. Repeating its
+        # seed and input order reproduces its choices without having to reset the process-wide
+        # random stream.
         random.Random(args.seed),
         [],
         list(previous_hashes),
@@ -193,6 +199,8 @@ def main():
             n for n in items if n not in excluded and not near_time(timestamp(n), old_times[run])
         ]
         print(
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             json.dumps({"run": run, "time_eligible": len(candidates), "quota": limits[run]}),
             flush = True,
         )

@@ -64,6 +64,9 @@ def main() -> int:
 
     try:
         with serial.Serial(args.port, args.baud, timeout = 0.1) as ser:
+            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
+            # origin is unspecified, so do not interpret a reading as a date or compare it to a
+            # wall-clock timestamp.
             start = time.monotonic()
             next_report = start + 1.0
             total_bytes = 0

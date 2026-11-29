@@ -131,6 +131,9 @@ def take_photo():
 
             # Post-process with OpenCV for flipping based on CAMERA_FLIP_MODE
             try:
+                # Decode filename into an array. With default color loading OpenCV gives BGR
+                # channel order, not PIL's RGB; an unreadable path can return None rather than a
+                # valid empty image.
                 img = cv2.imread(filename)
                 if img is not None:
                     flipped_img = None
@@ -846,6 +849,10 @@ def cmd_thread():
                                         break
 
                                     json_str = decoded_data_str[: idx + 1]
+                                    # Parse JSON text into Python values: objects become
+                                    # dictionaries and arrays become lists. A filename string
+                                    # inside the result is still just a string; parsing the
+                                    # manifest does not open the referenced file.
                                     command = json.loads(json_str)
                                     data_buffer = data_buffer[
                                         idx + 1 :
@@ -978,6 +985,8 @@ def cmd_thread():
                                         if video_recording_active
                                         else 0,  # Send start time
                                     }
+                                    # Serialize Python values to JSON text. This returns a string;
+                                    # writing bytes to a file or a socket is a separate operation.
                                     conn.sendall(json.dumps(response).encode("utf-8"))
 
                                 except json.JSONDecodeError:

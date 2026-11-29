@@ -22,6 +22,9 @@
         </button>
       </div>
     </header>
+    <!-- hidden removes the native picker from the layout, not the ability to select a file. -->
+    <!-- The visible import control can open this input; its selected file is review data, not -->
+    <!-- an image fed into inference. -->
     <input type="file" id="import-file" accept="application/json" hidden />
     <!-- Each comparison panel refers to the same source frame so visible differences come -->
     <!-- from the candidate masks, not photo selection. -->

@@ -112,6 +112,8 @@ while not connected_to_server and retry_count < MAX_RETRIES:
             screen.blit(
                 err_text, (W // 2 - err_text.get_width() // 2, H // 2 - err_text.get_height() // 2)
             )
+            # Present the newly drawn surface in the display window. Changing pixels on the
+            # drawing surface and making that frame visible are separate steps.
             pygame.display.flip()
 
         if retry_count >= MAX_RETRIES:
@@ -286,6 +288,8 @@ speedo_y = btn_gas.top - speedo_height - BUTTON_MARGIN
 btn_speedo_box = pygame.Rect(speedo_x, speedo_y, speedo_width, speedo_height)
 
 
+# Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+# change to the display hardware's refresh setting.
 pg_clock = pygame.time.Clock()
 running = True
 print("Starting main Pygame loop...")
@@ -813,6 +817,9 @@ while running:
             client_socket.settimeout(None)
 
             if response_data:
+                # Parse JSON text into Python values: objects become dictionaries and arrays
+                # become lists. A filename string inside the result is still just a string;
+                # parsing the manifest does not open the referenced file.
                 response_json = json.loads(response_data.decode("utf-8"))
                 speed = response_json.get("speed", speed)  # Update speed from server
                 aeb_active = response_json.get("aeb_active", aeb_active)
@@ -869,6 +876,8 @@ if connected_to_server:
             "cc_target_speed": 0,
             "gear_mode": current_gear,  # Send current gear mode on quit
         }
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         client_socket.sendall(json.dumps(quit_command_payload).encode("utf-8"))
         time.sleep(0.2)
     except socket.error as e:

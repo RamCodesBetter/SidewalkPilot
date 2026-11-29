@@ -27,6 +27,8 @@ class LidarPoint:
         # The sensor reports range and bearing. Resolve them into lateral and forward distances
         # before comparing them with a corridor width.
         distance_m = self.distance_mm / 1000.0
+        # Convert an angle from degrees to radians before using trigonometric functions. Ninety
+        # degrees becomes pi/2; the physical angle has not changed.
         angle_rad = math.radians(self.angle_deg)
         self.x = distance_m * math.sin(angle_rad)
         self.y = distance_m * math.cos(angle_rad)
@@ -40,6 +42,9 @@ class LidarParser:
         self.buffer = b""
         self.current_scan_points = []
         self.last_full_scan_points = []
+        # Create a lock shared by cooperating threads. Code holding the same lock can update
+        # related fields as one logical operation; the lock does not protect accesses that bypass
+        # it.
         self.lock = threading.Lock()
 
     def connect(self):
@@ -88,6 +93,9 @@ class LidarParser:
                 continue
 
             try:
+                # Decode packed bytes according to the format string. Byte order and field widths
+                # determine the numeric values; the return is a tuple even when the format
+                # describes one number.
                 _, start_angle_raw = struct.unpack("<H H", packet[2:6])
                 start_angle = start_angle_raw / 100.0
                 data_bytes = packet[6:42]

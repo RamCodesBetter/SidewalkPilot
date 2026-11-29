@@ -32,6 +32,8 @@ class WorkspaceTests(unittest.TestCase):
         env.pop("PYTHONPATH", None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
 
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as directory:
             for path in paths:
                 with self.subTest(script = path.name):
@@ -51,6 +53,8 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_source_lookup_rejects_paths_and_missing_files(self):
         for name in ("../workspace.py", "review/index.html", "a\\b.py"):
+            # Associate a case label with an individual trial inside one test. A failure
+            # identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(name = name), self.assertRaises(ValueError):
                 source_path(name)
         with self.assertRaises(FileNotFoundError):

@@ -21,6 +21,8 @@ from pseudo_mask_filter import POLICY
 
 class CampaignTests(unittest.TestCase):
     def setUp(self):
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -101,6 +103,9 @@ class CampaignTests(unittest.TestCase):
             labels = np.zeros((100, 100), dtype = np.uint8)
             labels[:, 20:80] = 1
             relative = f"masks/{frame['id']}.png"
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
+            # look almost black when displayed as grayscale, even though those IDs are distinct
+            # and valid.
             Image.fromarray(labels).save(output / relative)
             asset = dict(path = relative, sha256 = sha256(output / relative))
             write_json(
@@ -203,6 +208,9 @@ class CampaignTests(unittest.TestCase):
         path = next((self.seed / "masks").glob("*.png"))
         path.write_bytes(b"changed")
 
+        # The test succeeds only if the block raises the requested exception and its message
+        # matches the pattern. Raising some other error is not evidence that the intended guard
+        # worked.
         with self.assertRaisesRegex(ValueError, "asset changed"):
             self.job()
 

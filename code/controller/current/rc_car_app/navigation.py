@@ -60,6 +60,8 @@ def haversine(a: Dict[str, object], b: Dict[str, object]) -> float:
     # Latitude and longitude are angles. Convert their separation to a ground distance before
     # using it in route estimates.
     radius_m = 6371000.0
+    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
+    # degrees becomes pi/2; the physical angle has not changed.
     lat1 = math.radians(_safe_float(a.get("lat")))
     lon1 = math.radians(_safe_float(a.get("lon")))
     lat2 = math.radians(_safe_float(b.get("lat")))
@@ -173,6 +175,8 @@ def bearing(a: Dict[str, object], b: Dict[str, object]) -> float:
     dlon = math.radians(_safe_float(b.get("lon")) - _safe_float(a.get("lon")))
     x = math.sin(dlon) * math.cos(lat2)
     y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+    # atan2 takes two components and preserves their signs to recover the quadrant. Its result is
+    # an angle in radians, not a distance; argument order matters.
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 
@@ -454,6 +458,9 @@ class GpsReader:
             "sats": 0,
             "alt": None,
         }
+        # Create a lock shared by cooperating threads. Code holding the same lock can update
+        # related fields as one logical operation; the lock does not protect accesses that bypass
+        # it.
         self.lock = threading.Lock()
         self.running = False
         self.thread: Optional[threading.Thread] = None
@@ -488,6 +495,9 @@ class GpsReader:
 
     def _run(self) -> None:
         try:
+            # Open a serial-port connection. The device identifies the endpoint and the baud rate
+            # sets the bit rate; a successful open does not prove that incoming bytes are
+            # complete, valid sensor packets.
             gps_serial = serial.Serial(self.port, self.baud, timeout = 1)
             self.serial_handle = gps_serial
             print(f"GPS connected on {self.port} @ {self.baud}.")
@@ -551,6 +561,9 @@ class NavigationManager:
             print(f"Navigation disabled: graph not found: {self.graph_path}")
             return
 
+        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
+        # A filename string inside the result is still just a string; parsing the manifest does
+        # not open the referenced file.
         data = json.loads(self.graph_path.read_text(encoding = "utf-8"))
         self.nodes = {str(k).upper(): v for k, v in data.get("nodes", {}).items()}
         self.edges = data.get("edges", [])
@@ -630,6 +643,9 @@ class NavigationManager:
             self.start_chars = list((nearest_node_id.upper() + "AAA")[:3])
 
     def adjust_current(self, direction: int) -> None:
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         if time.monotonic() < self.entry_error_until:
             return
 

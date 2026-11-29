@@ -38,6 +38,9 @@ def remove_specks(mask, maximum):
     # Size limits describe detached components, not every small feature. Removed pixels are
     # uncertain evidence, not confirmed background.
     labels, count = ndimage.label(mask, structure = np.ones((3, 3), dtype = np.uint8))
+    # Treat each nonnegative integer in labels.ravel() as a bin index. The output at index k
+    # counts occurrences of k, so a connected-component ID grid can be reduced to component areas
+    # without one loop per region.
     sizes = np.bincount(labels.ravel())
     keep = sizes > maximum
     keep[0] = False
@@ -53,6 +56,8 @@ def filter_masks(main, alternative, scores, policy = POLICY):
     if main.ndim != 2 or main.shape != alternative.shape or not main.size:
         raise ValueError("Expected matching nonempty 2D masks")
 
+    # Compare each element of alternative to the permitted values and return a Boolean array of
+    # the same shape. This checks label membership; it does not remap or threshold any pixel.
     if not np.isin(main, (0, 1)).all() or not np.isin(alternative, (0, 1)).all():
         raise ValueError("Expected binary proposals")
 
@@ -74,6 +79,9 @@ def filter_masks(main, alternative, scores, policy = POLICY):
     # Even if a removed speck is outside both cleaned masks, it was originally disputed. Do not
     # turn cleanup into false negative supervision.
     negative &= ~(removed_a | removed_b)
+    # Allocate a new array of the requested shape with every element set to the fill value.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
+    # meaning.
     result = np.full(main.shape, 255, dtype = np.uint8)
     result[negative], result[positive] = 0, 1
     reasons = []

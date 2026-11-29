@@ -82,6 +82,9 @@ def apply_steering_center_trim_degrees(
     preload_window = max(0.0, float(center_preload_window))
 
     if preload_window > 0.0 and abs(centered) < preload_window:
+        # abs(centered) measures distance from neutral regardless of turn direction. Dividing by
+        # the preload window expresses it as a fraction; subtracting from one makes the preload
+        # strongest near the center.
         preload_scale = 1.0 - (abs(centered) / preload_window)
         adjusted += max(-1.0, min(1.0, center_preload)) * center_angle * preload_scale
 

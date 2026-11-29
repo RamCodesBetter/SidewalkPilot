@@ -59,6 +59,10 @@ def collect(history, output):
                     # Encode the photo once. Each prompt can return several object masks; CS3 means proposal 3 from the concrete-sidewalk prompt.
 
                     for prompt_index, prompt in enumerate(campaign.PROMPTS):
+                        # The backbone has already encoded this photo. Combine those image
+                        # features with the text features for this prompt, then run the grounding
+                        # head. The result contains raw tensors for proposals: proposal number 3
+                        # is one output within this invocation, not a third rerun.
                         raw = detector.model.forward_grounding(
                             backbone_out = {**image_features, **detector.text[prompt]},
                             find_input = detector.native.find_stage,
@@ -89,6 +93,9 @@ def collect(history, output):
                                 .astype(np.uint8)
                             )
 
+                            # Interpret the NumPy grid as image samples. A class-ID array
+                            # containing 0 and 1 will look almost black when displayed as
+                            # grayscale, even though those IDs are distinct and valid.
                             Image.fromarray(mask_array).save(path)
 
                             proposals.append(
@@ -118,6 +125,9 @@ def islands(foreground):
     # Subtract the anchored component before counting islands. Otherwise the actual sidewalk
     # would be counted as the largest defect.
     extra = foreground & ~main
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
+    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
+    # semantic classes like sidewalk.
     _, _, stats, _ = cv2.connectedComponentsWithStats(extra.astype(np.uint8), connectivity = 8)
 
     # OpenCV's first stats row is background, not a detached sidewalk piece.
@@ -163,6 +173,9 @@ def choose(proposals, masks):
         # instances from one prompt. Same-prompt pairs have no entry in edges.
 
         for group in combinations(valid, n):
+            # Each frozenset is an unordered pair: (CS3, S2) and (S2, CS3) address the same saved
+            # IoU. Missing pairs default to zero, so two proposals from one prompt cannot
+            # masquerade as independent support.
             overlaps = [edges.get(frozenset(pair), 0) for pair in combinations(group, 2)]
 
             # Weak members may support a strong proposal but cannot win by themselves.
@@ -201,6 +214,9 @@ def choose(proposals, masks):
     cleaned = [valid[k][0] for k in keys]
     radius = max(1, round(2 * np.sqrt(cleaned[0].size / (1280 * 720))))
 
+    # logical_and.reduce requires all chosen masks to contain the pixel. Erosion then shrinks that
+    # shared interior by radius iterations, discarding a narrow band where the boundary is less
+    # certain. The output is a Boolean grid before encoding class IDs.
     positive = ndimage.binary_erosion(
         np.logical_and.reduce(cleaned), iterations = radius, border_value = 1
     )

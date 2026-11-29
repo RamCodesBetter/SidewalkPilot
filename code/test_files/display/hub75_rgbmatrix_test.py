@@ -96,6 +96,9 @@ class Hub75GlyphTester:
 
     def clear(self) -> None:
         self.canvas.Clear()
+        # Draw into an off-screen frame canvas, then swap it onto the panel at a refresh boundary.
+        # The method returns a canvas for the next frame; storing that result avoids drawing over
+        # the buffer currently being displayed.
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
     def repeated_glyph(self, glyph: Sequence[int], color: Color) -> None:

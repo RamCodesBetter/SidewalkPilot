@@ -47,6 +47,9 @@ class Hub75DashboardSender:
         if self.transport == "udp" and self.socket_handle is not None and self.udp_targets:
             return True
 
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         now = time.monotonic()
 
         if now - self.last_connect_attempt < self.connect_retry_sec:
@@ -119,6 +122,9 @@ class Hub75DashboardSender:
             return False
 
         try:
+            # Open a serial-port connection. The device identifies the endpoint and the baud rate
+            # sets the bit rate; a successful open does not prove that incoming bytes are
+            # complete, valid sensor packets.
             self.serial_handle = serial.Serial(
                 self.serial_port, self.baud_rate, timeout = 0, write_timeout = 0
             )
@@ -288,6 +294,8 @@ class Hub75DashboardSender:
         # Serialize a dashboard snapshot for transport. A failed write concerns the display
         # link, not the validity of the original sensor measurements.
         try:
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             payload_json = json.dumps(payload, separators = (",", ":"), sort_keys = True)
             encoded = (payload_json + "\n").encode("utf-8")
 

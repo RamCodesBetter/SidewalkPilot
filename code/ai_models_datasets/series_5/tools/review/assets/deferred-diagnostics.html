@@ -120,6 +120,9 @@
   <script>
     const el = (id) => document.getElementById(id);
     let pos = 0;
+    // The model-side value is on a 0-to-1 scale. Multiplication and toFixed(2) turn it into a
+    // display string with two decimals, not a new probability. A score of 0.55 becomes 55.00%,
+    // not 55 pixels.
     const pct = (x) => (100 * x).toFixed(2) + "%";
     // Convert a logit to a probability for display. That component percentage is not the
     // percentage of the photograph covered by the mask.

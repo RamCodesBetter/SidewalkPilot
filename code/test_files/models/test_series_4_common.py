@@ -87,6 +87,9 @@ class Series4TemporalTests(unittest.TestCase):
         pcf = s4.SidewalkPilotV4(history_steps = 3, future_steps = 3).eval()
         history = torch.full((2, 3), 90.0)
 
+        # Inside this block PyTorch does not build the gradient graph for normal tensor
+        # operations. The forward calculation still runs; disabling gradients and changing dropout
+        # or normalization behavior are separate choices.
         with torch.no_grad():
             self.assertEqual(tuple(pc(image, history).shape), (2, 1, 18))
             self.assertEqual(tuple(cf(image).shape), (2, 4, 18))
@@ -107,6 +110,9 @@ class Series4TemporalTests(unittest.TestCase):
             low_output = model(image, flat_low)
             high_output = model(image, flat_high)
 
+        # Compare tensor values using allowed numerical error. Matching dimensions alone would
+        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
+        # implementations.
         torch.testing.assert_close(low_output, high_output, rtol = 0.0, atol = 0.0)
 
     def test_robust_pc_history_influence_is_bounded(self):
@@ -170,6 +176,9 @@ class Series4TemporalTests(unittest.TestCase):
             dtype = torch.float32,
         )
         loss, details = s4.temporal_hybrid_loss(output, targets, None, 1.0, 1.5, 0.7)
+        # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
+        # PyTorch accumulates the results in each parameter's .grad; this call does not itself
+        # change a weight.
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
         self.assertGreater(details["class_loss"], 0.0)

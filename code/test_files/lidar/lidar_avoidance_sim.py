@@ -68,6 +68,9 @@ class Pt:
 
     def __init__(self, angle_deg, distance_m, confidence = 200):
         self.angle_deg = angle_deg
+        # The simulation takes meters but constructs a point in the sensor convention. Multiplying
+        # by 1000 maps, for example, 0.75 m to 750 mm. Keeping units consistent matters when
+        # comparing against a threshold.
         self.distance_mm = distance_m * 1000.0
         self.confidence = confidence
         self.is_valid = distance_m > 0

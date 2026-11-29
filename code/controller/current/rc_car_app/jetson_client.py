@@ -149,6 +149,8 @@ class JetsonSteeringClient:
 
         request_started = time.perf_counter()
         encode_started = time.perf_counter()
+        # Compress the image array into an in-memory encoded buffer. The first return value
+        # signals success; the bytes in the second are an encoded image, not raw BGR triples.
         ok, jpg = cv2.imencode(
             ".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality]
         )
@@ -168,6 +170,9 @@ class JetsonSteeringClient:
                 raise ValueError("invalid steering history")
 
             history_payload = struct.pack(f">{len(history)}f", *history) if history else b""
+            # Read a high-resolution elapsed-time clock. Only the difference between two readings
+            # represents a duration; a GPU operation may require synchronization before its
+            # completion is actually timed.
             socket_started = time.perf_counter()
             self.sock.sendall(
                 bytes([0x80 | len(vbytes)])
@@ -184,6 +189,9 @@ class JetsonSteeringClient:
             if reply is None:
                 raise OSError("short reply")
 
+            # Decode packed bytes according to the format string. Byte order and field widths
+            # determine the numeric values; the return is a tuple even when the format describes
+            # one number.
             v = struct.unpack(">15f", reply)
 
             if not all(math.isfinite(value) for value in v):
@@ -333,6 +341,9 @@ class AsyncJetsonSteeringClient:
             if not self._running:
                 return 0
 
+            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
+            # origin is unspecified, so do not interpret a reading as a date or compare it to a
+            # wall-clock timestamp.
             submitted_at = time.monotonic()
             frame_captured_at = submitted_at if captured_at is None else float(captured_at)
 
@@ -617,6 +628,8 @@ def _main():
     if cv2 is None:
         raise SystemExit("opencv-python required")
 
+    # Decode args.image into an array. With default color loading OpenCV gives BGR channel order,
+    # not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     frame = cv2.imread(args.image)
 
     if frame is None:

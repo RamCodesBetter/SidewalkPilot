@@ -134,6 +134,9 @@ class CenteredServoAdapter:
         center_preload: float = 0.0,
         center_preload_window: float = 0.0,
     ):
+        # Save the supplied servo object by reference. The adapter can translate logical steering
+        # requests before forwarding them to that same object; assigning this field does not
+        # construct another physical servo.
         self._servo = servo
         self._actuation_range_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG)
         self._center_offset = max(-1.0, min(1.0, center_offset))

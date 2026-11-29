@@ -129,6 +129,8 @@ def main() -> int:
     print("  Share: quit")
     print_trim(angle)
 
+    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+    # change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
     previous_hat_x = 0
     previous_buttons = {

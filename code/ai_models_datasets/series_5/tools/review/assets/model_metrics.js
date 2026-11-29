@@ -22,6 +22,8 @@
       const p = prediction[i],
         r = reference[i];
       if (![0, 1].includes(p) || ![0, 1, 255].includes(r)) throw Error("Invalid metric label.");
+      // r is the reference ID at the same pixel as the prediction p. A 255 marks an unknown
+      // answer, so neither a predicted 0 nor a predicted 1 should be rewarded or penalized there.
       if (r === 255) {
         ignored++;
         continue;

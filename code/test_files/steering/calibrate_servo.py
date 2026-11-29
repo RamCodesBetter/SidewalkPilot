@@ -120,6 +120,8 @@ except Exception as e:
 
 running = True
 while running:
+    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
+    # they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False

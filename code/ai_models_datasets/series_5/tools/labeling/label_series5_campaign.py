@@ -117,6 +117,8 @@ def prepare(args):
         groups.setdefault(digest, []).append(dict(image = path.name, recording_run = run, day = day))
 
         if n % 10000 == 0:
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             print(json.dumps({"inventory_hashed": n}), flush = True)
 
     if not groups or not seed_frames.keys() <= groups.keys():
@@ -148,6 +150,9 @@ def prepare(args):
 
         rows.append(row)
 
+    # Construct a separate pseudorandom generator initialized from args.seed. Repeating its seed
+    # and input order reproduces its choices without having to reset the process-wide random
+    # stream.
     rng = random.Random(args.seed)
     fresh_train = [r for r in rows if r["training_eligible"] and r["id"] not in seed_frames]
     archive = [r for r in rows if not r["training_eligible"] and r["id"] not in seed_frames]
@@ -278,6 +283,9 @@ def register_record(root, manifest, row, run, run_manifest):
         else:
             relative = "targets/" + row["id"] + ".png"
             temporary = root / (relative + ".tmp")
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
+            # look almost black when displayed as grayscale, even though those IDs are distinct
+            # and valid.
             Image.fromarray(labels).save(temporary, format = "PNG")
             temporary.replace(root / relative)
             target = dict(

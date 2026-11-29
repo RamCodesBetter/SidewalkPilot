@@ -84,6 +84,9 @@ def build(history, output):
             neighbors.update(
                 find(j)
                 for _, j in entries[
+                    # Find the first index where the search value could be inserted without
+                    # breaking sorted order. It may point at a neighbor or the end rather than an
+                    # exact match.
                     bisect_left(entries, (t - 0.5, "")) : bisect_right(entries, (t + 0.5, "z"))
                 ]
                 if j in parent
@@ -135,6 +138,9 @@ def build(history, output):
         len(free),
         flush = True,
     )
+    # Construct a separate pseudorandom generator initialized from 20261122. Repeating its seed
+    # and input order reproduces its choices without having to reset the process-wide random
+    # stream.
     random.Random(20261122).shuffle(free)
     n = len(parent)
     target = round(n * 0.1)
@@ -229,6 +235,8 @@ def build(history, output):
                 )
 
         def save(name, data):
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             (d / name).write_text(json.dumps(data, indent = 2) + "\n")
 
         save(

@@ -47,6 +47,8 @@ class InfluxLogger:
         self.base_tags = {"run_id": self.run_id, **(base_tags or {})}
         self.enabled = False
         self._q = queue.Queue(maxsize = maxq)
+        # An Event is a thread-safe flag. One thread can set it while another waits or checks
+        # is_set(); unlike a data queue, it does not count how many times it was set.
         self._stop = threading.Event()
         self._batch = batch
         self._flush_sec = flush_sec

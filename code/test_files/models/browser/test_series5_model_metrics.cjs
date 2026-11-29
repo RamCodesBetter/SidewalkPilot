@@ -22,6 +22,9 @@ assert.deepEqual(
   binary,
   "Ignored predictions cannot affect metrics",
 );
+// The reference contains only known positives and 255s. Recall can be checked on those positives,
+// but there are no certified negative pixels for counting false positives. An unavailable
+// precision is not the number zero.
 const partial = score(p, [1, 255, 1, 255, 255, 255], "sidewalk-positive-only");
 assert.equal(partial.precision, null);
 assert.equal(partial.f1, null);

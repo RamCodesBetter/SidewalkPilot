@@ -30,6 +30,9 @@ def prepare_target(labels):
         raise ValueError("Expected a nonempty 0/1/255 pseudo-label")
 
     components, _ = ndimage.label(labels == 0, structure = np.ones((3, 3), dtype = np.uint8))
+    # Treat each nonnegative integer in components.ravel() as a bin index. The output at index k
+    # counts occurrences of k, so a connected-component ID grid can be reduced to component areas
+    # without one loop per region.
     sizes = np.bincount(components.ravel())
     maximum = max(
         1, round(POLICY["maximum_negative_component_pixels_at_720p"] * labels.size / (1280 * 720))

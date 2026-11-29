@@ -66,6 +66,9 @@ try:
             pulse_end = time.time()
 
             # Calculate distance
+            # Subtract two edge timestamps to obtain the echo pulse duration in seconds. Distance
+            # is computed from a duration, not a clock reading; a timeout must not be treated as a
+            # pulse of zero length.
             pulse_duration = pulse_end - pulse_start
             # Speed of sound = 343 m/s = 34300 cm/s
             # Distance = (pulse_duration * speed_of_sound) / 2

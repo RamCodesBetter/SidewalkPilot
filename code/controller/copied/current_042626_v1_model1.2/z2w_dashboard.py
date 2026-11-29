@@ -358,6 +358,8 @@ class DashboardRenderer:
                 except (TypeError, ValueError):
                     continue
 
+                # Convert an angle from degrees to radians before using trigonometric functions.
+                # Ninety degrees becomes pi/2; the physical angle has not changed.
                 angle_rad = math.radians(angle_deg)
                 x = int(round(center_x + math.sin(angle_rad) * distance_m * scale))
                 y = int(round(center_y - math.cos(angle_rad) * distance_m * scale))
@@ -426,6 +428,8 @@ class DashboardRenderer:
             for x in range(PANEL_WIDTH):
                 pixel_text = row_text[x * 4 : (x + 1) * 4]
 
+                # Require the entire string to satisfy the pattern. A substring match would allow
+                # trailing or leading text that does not belong to the expected identifier.
                 if not re.fullmatch(r"[0-9a-fA-F]{4}", pixel_text):
                     continue
 
@@ -478,6 +482,9 @@ class DashboardRenderer:
             self.previous_page = self.current_page
             self.current_page = requested_page
             self.transition_direction = 1 if transition == "forward" else -1
+            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
+            # origin is unspecified, so do not interpret a reading as a date or compare it to a
+            # wall-clock timestamp.
             self.transition_start = time.monotonic()
 
         self.latest_payload = dict(payload)
@@ -858,6 +865,10 @@ def main():
                                 continue
 
                             try:
+                                # Parse JSON text into Python values: objects become dictionaries
+                                # and arrays become lists. A filename string inside the result is
+                                # still just a string; parsing the manifest does not open the
+                                # referenced file.
                                 payload = json.loads(packet.decode("utf-8").strip())
                             except json.JSONDecodeError:
                                 continue
@@ -872,6 +883,9 @@ def main():
                 continue
 
             try:
+                # Open a serial-port connection. The device identifies the endpoint and the baud
+                # rate sets the bit rate; a successful open does not prove that incoming bytes are
+                # complete, valid sensor packets.
                 with serial.Serial(args.serial_port, args.baud_rate, timeout = 1.0) as ser:
                     print(f"Dashboard receiver listening on {args.serial_port} @ {args.baud_rate}")
                     while True:

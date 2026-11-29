@@ -71,6 +71,9 @@ class PseudoFilterTests(unittest.TestCase):
             filter_masks(np.zeros((2, 2)), np.zeros((3, 2)), [0.9, 0.9])
 
         with self.assertRaises(ValueError):
+            # Allocate a new array of the requested shape with every element set to the fill
+            # value. Subsequent indexed writes replace selected entries; unselected entries retain
+            # that initial meaning.
             filter_masks(np.full((2, 2), 255), np.zeros((2, 2)), [0.9, 0.9])
 
         with self.assertRaises(ValueError):

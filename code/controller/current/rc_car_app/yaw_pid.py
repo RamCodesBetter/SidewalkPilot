@@ -51,6 +51,9 @@ class ImuReader:
         self._bias = 0.0  # residual gyro zero-offset, learned while stopped
         self._ok = False
         self._last_rx = 0.0
+        # Create a lock shared by cooperating threads. Code holding the same lock can update
+        # related fields as one logical operation; the lock does not protect accesses that bypass
+        # it.
         self.lock = threading.Lock()
         self.running = False
         self.thread = None
@@ -75,6 +78,9 @@ class ImuReader:
 
     def _run(self):
         try:
+            # Open a serial-port connection. The device identifies the endpoint and the baud rate
+            # sets the bit rate; a successful open does not prove that incoming bytes are
+            # complete, valid sensor packets.
             ser = serial.Serial(self.port, self.baud, timeout = 0.2)
         except Exception as exc:
             print(f"IMU disabled: failed to open {self.port}: {exc}")

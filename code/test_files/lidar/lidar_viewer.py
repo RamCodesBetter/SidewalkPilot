@@ -46,6 +46,8 @@ class LidarPoint:
         # X = r * sin(angle_radians)
         # Y = r * cos(angle_radians)
 
+        # Convert an angle from degrees to radians before using trigonometric functions. Ninety
+        # degrees becomes pi/2; the physical angle has not changed.
         angle_rad = math.radians(self.angle_deg)
 
         # To flip 180 degrees (mirror horizontally AND vertically):
@@ -82,6 +84,9 @@ class LidarParser:
 
     def connect(self):
         try:
+            # Open a serial-port connection. The device identifies the endpoint and the baud rate
+            # sets the bit rate; a successful open does not prove that incoming bytes are
+            # complete, valid sensor packets.
             self.ser = serial.Serial(self.port, self.baudrate, timeout = 1)
             print(f"Connected to LiDAR on {self.port} at {self.baudrate} baud.")
             return True
@@ -123,6 +128,9 @@ class LidarParser:
                 continue
 
             try:
+                # Decode packed bytes according to the format string. Byte order and field widths
+                # determine the numeric values; the return is a tuple even when the format
+                # describes one number.
                 speed_raw, start_angle_raw = struct.unpack("<H H", packet[2:6])
                 speed_dps = speed_raw / 100.0
                 start_angle = start_angle_raw / 100.0
@@ -183,6 +191,8 @@ class LidarDisplay:
         self.screen = pygame.display.set_mode((width, height))
         pygame.display.set_caption("Youyeetoo LD19 LiDAR Simulation")
         self.font = pygame.font.Font(None, 24)
+        # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not
+        # a change to the display hardware's refresh setting.
         self.clock = pygame.time.Clock()
         self.max_lidar_range_m = 12.0
         self.clicked_point_info = None
@@ -273,6 +283,8 @@ class LidarDisplay:
         running = True
 
         while running:
+            # Remove pending input events from Pygame's queue. These are transitions since the
+            # last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
@@ -309,6 +321,8 @@ class LidarDisplay:
             self.draw_points(latest_scan)
             self.display_info_table()
 
+            # Present the newly drawn surface in the display window. Changing pixels on the
+            # drawing surface and making that frame visible are separate steps.
             pygame.display.flip()
             self.clock.tick(60)
 

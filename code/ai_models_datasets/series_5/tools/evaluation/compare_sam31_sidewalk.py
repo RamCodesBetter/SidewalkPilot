@@ -99,6 +99,8 @@ def load_detector(source, checkpoint, torch, native_sam3_control = False):
         "missing_detector_keys": [],
         "unexpected_detector_keys": [],
     }
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
+    # returns the same module; it neither computes a prediction nor disables gradient tracking.
     return model.eval().to("cuda"), report
 
 
@@ -229,6 +231,9 @@ def main():
     if head != COMMIT or dirty or sha256(args.checkpoint) != expected_hash:
         raise ValueError("Official source or checkpoint differs from the pinned diagnostic")
 
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     old_config = json.loads((args.sam3_results / "config.json").read_text())
 
     for filename, digest in old_config["checkpoint_files"].items():
@@ -318,6 +323,9 @@ def main():
     (out / Path(__file__).name).write_bytes(Path(__file__).read_bytes())
     rows = []
 
+    # This context tells PyTorch not to record an operation history for backward. It saves
+    # overhead on predictions, but it does not set a module to eval mode, load weights, or select
+    # the GPU.
     with torch.inference_mode(), torch.autocast(device_type = "cuda", dtype = torch.bfloat16):
         for number, frame in enumerate(selection["frames"], 1):
             identity = frame if explicit_selection else frame["record"]
@@ -334,6 +342,9 @@ def main():
             inputs = hf_processor(images = image, text = args.prompt, return_tensors = "pt")
             pixels = inputs.pixel_values.to("cuda")
             torch.cuda.synchronize()
+            # Read a high-resolution elapsed-time clock. Only the difference between two readings
+            # represents a duration; a GPU operation may require synchronization before its
+            # completion is actually timed.
             start = time.perf_counter()
             backbone = (
                 model.backbone.forward_image(pixels)
@@ -387,6 +398,9 @@ def main():
                 "size": identity["size"],
                 "source_sha256": identity["source_sha256"],
                 "model_forward_seconds": seconds,
+                # Build a SHA-256 digest from bytes. The digest identifies the exact byte
+                # sequence, not visual similarity: re-encoding the same photograph can change the
+                # hash.
                 "pixel_values_sha256": hashlib.sha256(
                     inputs.pixel_values.numpy().tobytes()
                 ).hexdigest(),
@@ -411,6 +425,9 @@ def main():
                 with Image.open(old_path) as handle:
                     prior = np.asarray(handle) == 1
 
+                # Count entries other than zero. On a Boolean condition this counts True pixels;
+                # on a raw label grid it would count every nonzero ID, including an ignore ID if
+                # present.
                 row["sam3_mask_different_pixels"] = int(np.count_nonzero(union != prior))
                 views.append(("SAM 3 / HF baseline, sidewalk / 0.5", prior))
 
@@ -424,6 +441,8 @@ def main():
             write_json(out / "records" / f"{number:02d}.json", row)
             rows.append(row)
             print(
+                # Serialize Python values to JSON text. This returns a string; writing bytes to a
+                # file or a socket is a separate operation.
                 json.dumps(
                     {
                         "completed": number,

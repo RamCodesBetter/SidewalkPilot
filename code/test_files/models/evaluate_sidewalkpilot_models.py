@@ -160,6 +160,9 @@ class SteeringAutonomyV2(nn.Module):
         super().__init__()
         self.output_scale_deg = float(output_scale_deg)
         self.backbone = nn.Sequential(
+            # Construct a layer with learned spatial filters. in_channels describes the depth of
+            # each input patch; out_channels counts the feature maps produced. Constructing the
+            # layer registers weights; passing a tensor through it applies them.
             nn.Conv2d(3, 24, 5, stride = 2),
             nn.BatchNorm2d(24),
             nn.ELU(inplace = True),
@@ -177,6 +180,9 @@ class SteeringAutonomyV2(nn.Module):
             nn.ELU(inplace = True),
         )
         self.head = nn.Sequential(
+            # Pool each channel down to the requested output grid. The output size is specified in
+            # cells, not as a fixed kernel width, so the following layer can receive a predictable
+            # spatial shape.
             nn.AdaptiveAvgPool2d((4, 8)),
             nn.Flatten(),
             nn.Linear(64 * 4 * 8, 256),
@@ -194,6 +200,8 @@ class SteeringAutonomyV2(nn.Module):
 
 
 def version_key(version):
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
+    # leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(?P<major>\d+)\.(?P<minor>\d+)(?P<suffix>[a-z]?)", version)
 
     if match is None:
@@ -333,6 +341,9 @@ def resolve_image_path(corrections_path, item, dataset_dir):
 
 
 def load_samples(corrections_path, dataset_dir):
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     items = json.loads(corrections_path.read_text())
 
     if not isinstance(items, list):
@@ -381,6 +392,9 @@ def load_samples(corrections_path, dataset_dir):
 def apply_clahe_to_bgr(frame):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     h_channel, s_channel, v_channel = cv2.split(hsv)
+    # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram peaks
+    # and the grid size controls the tile layout. The constructor returns an operator; apply()
+    # performs the actual equalization.
     clahe = cv2.createCLAHE(clipLimit = 2.0, tileGridSize = (8, 8))
     enhanced_v = clahe.apply(v_channel)
     return cv2.cvtColor(cv2.merge((h_channel, s_channel, enhanced_v)), cv2.COLOR_HSV2BGR)
@@ -390,6 +404,8 @@ def preprocess_frame(frame):
     img = cv2.resize(frame, (WIDTH, HEIGHT), interpolation = cv2.INTER_AREA)
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5
+    # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to C,H,W
+    # changes where the channel index goes, not whether channel zero is red or blue.
     return np.transpose(img, (2, 0, 1))
 
 
@@ -399,6 +415,9 @@ def load_tensors(samples, progress_label = "images"):
     targets = []
 
     for index, sample in enumerate(samples, start = 1):
+        # Decode sample['image'] into an array. With default color loading OpenCV gives BGR
+        # channel order, not PIL's RGB; an unreadable path can return None rather than a valid
+        # empty image.
         frame = cv2.imread(sample["image"], cv2.IMREAD_COLOR)
 
         if frame is None:
@@ -412,6 +431,9 @@ def load_tensors(samples, progress_label = "images"):
             print(f"[{progress_label}] loaded={index}/{len(samples)}", flush = True)
 
     return (
+        # Wrap np.stack(raw_tensors) as a PyTorch tensor. When the NumPy array and tensor share
+        # CPU storage, changing one can change the other; wrapping an array does not transfer it
+        # to the GPU.
         torch.from_numpy(np.stack(raw_tensors)).float(),
         torch.from_numpy(np.stack(clahe_tensors)).float(),
         np.array(targets, dtype = np.float32),
@@ -430,6 +452,9 @@ def load_model(path, version, device):
 
     state = {key.removeprefix("module."): value for key, value in state.items()}
     model = SteeringAutonomyV2(scale_for_version(version)).to(device)
+    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from state
+    # into the layers of the model already constructed here. This restores learned numbers, not
+    # the Python implementation of forward().
     model.load_state_dict(state, strict = True)
     model.eval()
     return model
@@ -438,6 +463,9 @@ def load_model(path, version, device):
 def run_model(model, inputs, batch_size, device):
     preds = []
 
+    # Inside this block PyTorch does not build the gradient graph for normal tensor operations.
+    # The forward calculation still runs; disabling gradients and changing dropout or
+    # normalization behavior are separate choices.
     with torch.no_grad():
         for start in range(0, len(inputs), batch_size):
             batch = inputs[start : start + batch_size].to(device, non_blocking = True)
@@ -491,6 +519,9 @@ def bucket_summary(preds, targets):
         confusion9[rn] = {cn: int((p9[m] == ci).sum()) for ci, (cn, _, _) in enumerate(BUCKETS9)}
 
     count = max(1, len(targets))
+    # Treat each nonnegative integer in t9 as a bin index. The output at index k counts
+    # occurrences of k, so a connected-component ID grid can be reduced to component areas without
+    # one loop per region.
     class_totals = np.bincount(t9, minlength = len(BUCKETS9))
     class_exact = np.bincount(t9[t9 == p9], minlength = len(BUCKETS9))
     nonempty = class_totals > 0
@@ -563,6 +594,8 @@ def metric_block(preds, targets):
     return {
         "count": count,
         "mae": mae,
+        # The median is the middle ordered sample (or the mean of the two middle values). An
+        # extreme outlier can shift the mean much more than it shifts this estimate.
         "median_ae": float(np.median(ae)),
         "max_ae": float(ae.max()),
         "signed_error": float(signed.mean()),
@@ -574,6 +607,9 @@ def metric_block(preds, targets):
         "pred_max": float(preds.max()),
         "pred_mean": float(preds.mean()),
         "pred_median": float(np.median(preds)),
+        # Sort conceptually by value and find the requested percentile of the sample,
+        # interpolating if needed. A percentile is in the same units as the original data, not a
+        # percentage of their sum.
         "pred_p05": float(np.percentile(preds, 5)),
         "pred_p25": float(np.percentile(preds, 25)),
         "pred_p75": float(np.percentile(preds, 75)),
@@ -712,6 +748,8 @@ def _decode_s3_steering(out, s3mod):
     if k and out.ndim == 2 and out.shape[1] == 2 * k + 1:
         logits = out[:, 0:k]
         offset = 1.0 / (1.0 + np.exp(-out[:, k : 2 * k]))  # sigmoid -> 0..1 fraction
+        # Return the index of a maximum, not the maximum score itself. The chosen axis determines
+        # whether that index identifies a class, a candidate, or a position in a flattened array.
         cls = np.argmax(softmax_rows(logits), axis = 1)  # softmax, then bucket
         lo = np.asarray(s3mod._STEER_BIN_LO, dtype = np.float32)[cls]
         hi = np.asarray(s3mod._STEER_BIN_HI, dtype = np.float32)[cls]
@@ -772,6 +810,9 @@ def evaluate_series3(models_dir, device, batch_size, versions = None):
         if steer is None:
             continue
 
+        # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
+        # whereas image.shape starts with (height, width). Swapping them changes which geometry
+        # the model sees.
         img = cv2.resize(
             frame, (S3_WIDTH, S3_HEIGHT), interpolation = cv2.INTER_AREA
         )  # S3 uint8 HWC BGR
@@ -790,6 +831,8 @@ def evaluate_series3(models_dir, device, batch_size, versions = None):
     for s in samples:
         s["dataset"] = s["source"] = run_labels[s["run"]]
 
+    # Create a new axis containing the input arrays in order. Unlike concatenation, the number of
+    # axes increases by one; each input must have the same shape.
     inputs_u8 = np.stack(tensors)  # (N,3,180,320) uint8 (~14 GB for 81k) -- S3 models
     del tensors
     targets = np.array(targets, dtype = np.float32)
@@ -828,6 +871,8 @@ def evaluate_series3(models_dir, device, batch_size, versions = None):
                 for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
                 if p in ort.get_available_providers()
             ] or ["CPUExecutionProvider"]
+            # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model;
+            # creating it is separate from supplying input arrays to session.run().
             sess = ort.InferenceSession(str(path), providers = providers)
             print(f"[eval] model={version} ONNX providers={sess.get_providers()}", flush = True)
             iname = sess.get_inputs()[0].name
@@ -849,6 +894,9 @@ def evaluate_series3(models_dir, device, batch_size, versions = None):
 
             state = {key.removeprefix("module."): value for key, value in state.items()}
             model.load_state_dict(state, strict = True)
+            # eval() switches modules such as dropout and batch normalization into evaluation
+            # behavior. It returns the same module; it neither computes a prediction nor disables
+            # gradient tracking.
             model.eval()
 
             with torch.no_grad():
@@ -1045,6 +1093,8 @@ def _decode_s4_current(output, s3mod):
     lows = np.asarray(s3mod._STEER_BIN_LO, dtype = np.float32)[classes]
     highs = np.asarray(s3mod._STEER_BIN_HI, dtype = np.float32)[classes]
     chosen = offsets[np.arange(len(classes)), classes]
+    # Limit values below and above the two supplied bounds. This is saturation, not rescaling:
+    # numbers already in range keep their original values.
     return np.clip(lows + chosen * (highs - lows), 0.0, 180.0)
 
 
@@ -1105,6 +1155,9 @@ def evaluate_series34(models_dir, device, batch_size, versions = None, data = No
 
         for start in range(0, len(data["inputs_u8"]), batch_size):
             batch = _normalized_image_batch(data["inputs_u8"], start, start + batch_size)
+            # ONNX Runtime matches input arrays to graph input names in the feed dictionary. It
+            # returns requested outputs as a list of arrays, even for a graph with one output; the
+            # list index is not a class ID.
             output = session.run(None, {image_name: batch})[0]
             predictions.append(_decode_s3_steering(output, s3mod))
 
@@ -1962,6 +2015,8 @@ def main():
 
     args.json_out.parent.mkdir(parents = True, exist_ok = True)
     args.pdf_out.parent.mkdir(parents = True, exist_ok = True)
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     args.json_out.write_text(json.dumps(results, indent = 2) + "\n")
     build_pdf(results, samples, s34_samples, args.pdf_out)
     print(f"[done] wrote {args.json_out}", flush = True)

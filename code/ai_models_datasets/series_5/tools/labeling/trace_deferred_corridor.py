@@ -51,6 +51,9 @@ def trace(raw, frame):
             draft[(target == 1) & ~main] = 255
             ret["cleanup_diagnostic"] = dict(
                 removed = int(np.sum(draft != target)),
+                # Require equal shapes and corresponding values. This is an exact array
+                # comparison, not a tolerance-based floating-point comparison or a visual
+                # similarity score.
                 single_anchored = bool(np.array_equal(c.anchored(draft == 1), draft == 1)),
                 known_background = float((draft == 0).mean()),
             )
@@ -64,4 +67,6 @@ if __name__ == "__main__":
     parser.add_argument("images", nargs = "+", type = int)
     args = parser.parse_args()
     frames = c.read_json(args.raw / "manifest.json")["frames"]
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     print(json.dumps({i: trace(args.raw, frames[i - 1]) for i in args.images}, indent = 2))

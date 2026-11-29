@@ -409,6 +409,8 @@ def image_to_tensor(img):
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5
     img = np.transpose(img, (2, 0, 1))
+    # Wrap img as a PyTorch tensor. When the NumPy array and tensor share CPU storage, changing
+    # one can change the other; wrapping an array does not transfer it to the GPU.
     return torch.from_numpy(img).float()
 
 
@@ -466,6 +468,8 @@ def apply_glare(img):
 
     yy, xx = np.ogrid[:height, :width]
     dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    # Limit values below and above the two supplied bounds. This is saturation, not rescaling:
+    # numbers already in range keep their original values.
     alpha = np.clip(1.0 - dist / max(1, radius), 0.0, 1.0) ** 2
     strength = random.uniform(35.0, 90.0)
     img = img.astype(np.float32) + alpha[:, :, None] * strength
@@ -594,6 +598,9 @@ def apply_patchy_concrete_texture(img):
     noise_large = np.random.normal(
         0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)
     ).astype(np.float32)
+    # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height), whereas
+    # image.shape starts with (height, width). Swapping them changes which geometry the model
+    # sees.
     noise_large = cv2.resize(noise_large, (width, height), interpolation = cv2.INTER_CUBIC)
 
     if noise_large.ndim == 2:
@@ -652,6 +659,8 @@ def apply_bgr_channel_jitter(img):
 
 
 def apply_hsv_jitter(img):
+    # The conversion flag names the source and destination color conventions. It transforms data
+    # values or channel order; simply naming a variable rgb would not convert a BGR image.
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.float32)
     h, s, v = cv2.split(hsv)
     h = (h + random.uniform(-8.0, 8.0)) % 180.0
@@ -666,6 +675,9 @@ def apply_clahe_to_bgr(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     clip_limit = random.uniform(1.5, 2.5)
+    # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram peaks
+    # and the grid size controls the tile layout. The constructor returns an operator; apply()
+    # performs the actual equalization.
     clahe = cv2.createCLAHE(clipLimit = clip_limit, tileGridSize = (8, 8))
     v = clahe.apply(v)
     return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
@@ -750,6 +762,9 @@ def apply_obstacle_occlusion(img):
                 random.randint(170, 230),
             ]
         )
+        # Allocate a new array of the requested shape with every element set to the fill value.
+        # Subsequent indexed writes replace selected entries; unselected entries retain that
+        # initial meaning.
         patch = np.full((occ_h, occ_w, 3), color, dtype = np.uint8)
 
         if random.random() < 0.45:
@@ -1235,6 +1250,9 @@ class SteeringDataset(Dataset):
     def __getitem__(self, idx):
         img_path, steer, throttle = self.samples[idx]
         source = self.sources[idx]
+        # Decode str(img_path) into an array. With default color loading OpenCV gives BGR channel
+        # order, not PIL's RGB; an unreadable path can return None rather than a valid empty
+        # image.
         img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
 
         if img is None:
@@ -1278,6 +1296,9 @@ class SidewalkPilotV3(nn.Module):
         # Series 3 is Jetson-only, so this backbone is intentionally heavier
         # than the 1.x/2.x Pi-friendly steering-only CNN.
         self.backbone = nn.Sequential(
+            # Construct a layer with learned spatial filters. in_channels describes the depth of
+            # each input patch; out_channels counts the feature maps produced. Constructing the
+            # layer registers weights; passing a tensor through it applies them.
             nn.Conv2d(3, 32, 5, stride = 2, padding = 2),
             nn.BatchNorm2d(32),
             nn.ELU(inplace = True),
@@ -1298,6 +1319,9 @@ class SidewalkPilotV3(nn.Module):
             nn.ELU(inplace = True),
         )
         self.head = nn.Sequential(
+            # Pool each channel down to the requested output grid. The output size is specified in
+            # cells, not as a fixed kernel width, so the following layer can receive a predictable
+            # spatial shape.
             nn.AdaptiveAvgPool2d((6, 10)),
             nn.Flatten(),
             nn.Linear(160 * 6 * 10, 512),
@@ -1306,6 +1330,9 @@ class SidewalkPilotV3(nn.Module):
             nn.Linear(512, 256),
             nn.ELU(inplace = True),
             nn.Dropout(p = 0.12),
+            # Register a learned weight matrix and optional bias. The last input dimension must
+            # match in_features; each output feature is a weighted sum across that dimension, not
+            # a separate copy of the input.
             nn.Linear(256, 64),
             nn.ELU(inplace = True),
             # Hybrid steering head: NUM_STEER_CLASSES class logits + NUM_STEER_CLASSES
@@ -1466,6 +1493,8 @@ def make_weighted_sampler(
         source_counts[base_dataset.sources[index]] += 1
 
     nonzero_counts = [count for count in bucket_counts if count > 0]
+    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
+    # outlier can shift the mean much more than it shifts this estimate.
     target_count = float(np.median(nonzero_counts)) if nonzero_counts else 1.0
 
     weights = []
@@ -1507,6 +1536,8 @@ def make_weighted_sampler(
         num_samples = len(weights)
 
     print(f"[sampler] samples_per_epoch={num_samples} base_train_samples={len(weights)}")
+    # Give dataset indices different selection probabilities. These weights affect which examples
+    # enter a batch, not the labels stored in those examples or the class weights inside the loss.
     return WeightedRandomSampler(weights, num_samples = num_samples, replacement = True)
 
 
@@ -1524,6 +1555,9 @@ def build_loader(dataset, batch_size, num_workers, shuffle = False, sampler = No
         kwargs["persistent_workers"] = True
         kwargs["prefetch_factor"] = 2
 
+    # Wrap a dataset in a batch iterator. The dataset defines one example; batching and sampling
+    # determine which examples are returned together. A loader does not decide which photos are
+    # legally in the test partition.
     return DataLoader(dataset, **kwargs)
 
 
@@ -1572,6 +1606,8 @@ def evaluate(
     throttle_loss_weight = 0.0,
     focal_gamma = 1.5,
 ):
+    # eval() switches modules such as dropout and batch normalization into evaluation behavior. It
+    # returns the same module; it neither computes a prediction nor disables gradient tracking.
     model.eval()
     val_total = 0.0
     steering_mae_total = 0.0
@@ -1584,6 +1620,9 @@ def evaluate(
     pred_throttle_values = []
     target_throttle_values = []
 
+    # Inside this block PyTorch does not build the gradient graph for normal tensor operations.
+    # The forward calculation still runs; disabling gradients and changing dropout or
+    # normalization behavior are separate choices.
     with torch.no_grad():
         for imgs, targets in loader:
             imgs = imgs.to(DEVICE, non_blocking = True)
@@ -1681,6 +1720,9 @@ def export_onnx(checkpoint_path, output_path, width = 320, height = 180, opset =
     output_path.parent.mkdir(parents = True, exist_ok = True)
 
     model = SidewalkPilotV3().to(DEVICE)
+    # A state_dict maps parameter and buffer names to tensors. Copy the saved values from
+    # load_state_dict_for_model(checkpoint_path, DEVICE) into the layers of the model already
+    # constructed here. This restores learned numbers, not the Python implementation of forward().
     model.load_state_dict(load_state_dict_for_model(checkpoint_path, DEVICE), strict = True)
     model.eval()
     dummy = torch.zeros(1, 3, int(height), int(width), dtype = torch.float32, device = DEVICE)
@@ -1870,6 +1912,9 @@ def train(roots, args):
     )
 
     model = SidewalkPilotV3().to(DEVICE)
+    # Construct an optimizer around the supplied parameters. AdamW tracks gradient statistics for
+    # adaptive updates and applies weight decay separately from the loss gradient. Creating it
+    # does not take a training step.
     optimizer = optim.AdamW(model.parameters(), lr = args.lr, weight_decay = args.weight_decay)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max = max(1, args.epochs))
 
@@ -2000,6 +2045,9 @@ def train(roots, args):
             )
 
             optimizer.zero_grad(set_to_none = True)
+            # Differentiate this scalar loss with respect to the trainable tensors used to compute
+            # it. PyTorch accumulates the results in each parameter's .grad; this call does not
+            # itself change a weight.
             loss.backward()
             grad_norm = float(
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
@@ -2140,6 +2188,9 @@ def train(roots, args):
         if metrics["steering_mae"] < best_mae:
             best_mae = metrics["steering_mae"]
             best_epoch = epoch
+            # PyTorch collects named parameters and persistent buffers (such as normalization
+            # statistics) into a mapping. That describes the model's numeric state, not its
+            # optimizer history or input photos.
             torch.save(model.state_dict(), best_path)
             print(f"Saved best (SteerMAE {best_mae:.3f} deg):", best_path)
 

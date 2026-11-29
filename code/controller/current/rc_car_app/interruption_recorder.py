@@ -62,6 +62,9 @@ class InterruptionClipRecorder:
         if not self.enabled:
             return
 
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         now = time.monotonic()
 
         if is_autonomous and not self._prev_auto:  # rising edge -> segment starts

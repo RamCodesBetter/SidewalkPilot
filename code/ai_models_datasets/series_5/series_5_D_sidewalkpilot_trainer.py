@@ -1,5 +1,8 @@
 """Train the unfrozen Series 5.D model on the expanded, frozen campaign split."""
 
+# This import binds a name to the shared trainer function; importing does not run the recipe. When
+# Python executes this file directly, __name__ is "__main__", so the call below passes the string
+# "5.D" to the dispatcher. Follow that function to run_convnext("5.D") for the implementation.
 from series_5_sidewalkpilot_trainer import run_fixed_experiment
 
 if __name__ == "__main__":

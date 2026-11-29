@@ -117,6 +117,9 @@ fieldset {
 .segments .icon {
   border-radius: 3px;
 }
+/* This selector means a button inside .segments with aria-pressed set to the string "true". */
+/* The same state is available to assistive technology and to this styling rule; the rule does */
+/* not change the selected model. */
 .segments button[aria-pressed="true"] {
   border-color: var(--accent);
   background: #dcefe9;

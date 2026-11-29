@@ -39,6 +39,9 @@ def check_one(path):
 
     # 1) header parse / corruption
     try:
+        # Pillow can identify a file and read its header before decompressing all the pixels.
+        # Opening successfully therefore isn't the same as proving the whole frame can be decoded;
+        # the context closes the file handle afterward.
         with Image.open(path) as im:
             im.verify()
     except Exception:

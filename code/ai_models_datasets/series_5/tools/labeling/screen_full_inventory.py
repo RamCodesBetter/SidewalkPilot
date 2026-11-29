@@ -83,6 +83,8 @@ def run(history, output, batch_size):
             identity = identity,
         )
         write_json(output / "progress.json", summary)
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         print(json.dumps(summary), flush = True)
 
     for path in sorted((previous / "loops").glob("*.json")):
@@ -110,6 +112,9 @@ def run(history, output, batch_size):
             register(entry, output)
 
     pending = sorted(frames.keys() - known)
+    # Construct a separate pseudorandom generator initialized from 20261123. Repeating its seed
+    # and input order reproduces its choices without having to reset the process-wide random
+    # stream.
     random.Random(20261123).shuffle(pending)
     write_json(
         output / "sources.json",

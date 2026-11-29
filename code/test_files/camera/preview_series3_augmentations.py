@@ -36,6 +36,9 @@ def make_grid(images, columns):
     columns = max(1, int(columns))
     rows = int(math.ceil(len(images) / columns))
     height, width = images[0].shape[:2]
+    # Allocate a new array of the requested shape with every element set to the fill value.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
+    # meaning.
     grid = np.full((rows * height, columns * width, 3), 32, dtype = np.uint8)
 
     for index, image in enumerate(images):
@@ -75,6 +78,8 @@ def main():
         random.seed(args.seed)
         np.random.seed(args.seed)
 
+    # Decode str(args.image) into an array. With default color loading OpenCV gives BGR channel
+    # order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     image = cv2.imread(str(args.image), cv2.IMREAD_COLOR)
 
     if image is None:

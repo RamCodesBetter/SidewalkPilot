@@ -41,6 +41,8 @@ from jetson_client import JetsonSteeringClient  # noqa: E402
 
 
 def _version_key(version: str) -> tuple[int, int, str]:
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
+    # leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
 
     if match is None:
@@ -50,6 +52,8 @@ def _version_key(version: str) -> tuple[int, int, str]:
 
 
 def _sha256(path: Path) -> str:
+    # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not visual
+    # similarity: re-encoding the same photograph can change the hash.
     digest = hashlib.sha256()
 
     with path.open("rb") as handle:
@@ -87,6 +91,9 @@ def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
 
 
 def _load_frames(image_dir: Path) -> tuple[list[np.ndarray], str]:
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     manifest = json.loads((image_dir / "manifest.json").read_text(encoding = "utf-8"))
     records = manifest.get("records", [])
 
@@ -101,6 +108,9 @@ def _load_frames(image_dir: Path) -> tuple[list[np.ndarray], str]:
         if frame is None:
             raise SystemExit(f"Could not decode mini test dataset image {record['file']}")
 
+        # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
+        # whereas image.shape starts with (height, width). Swapping them changes which geometry
+        # the model sees.
         frames.append(cv2.resize(frame, (1280, 720), interpolation = cv2.INTER_CUBIC))
 
     return frames, _mini_dataset_hash(records, image_dir)
@@ -111,6 +121,9 @@ def _wait_for_server(port: int, process: subprocess.Popen[Any], timeout: float) 
     # per-frame latency.
     deadline = time.monotonic() + timeout
 
+    # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+    # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+    # timestamp.
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Inference server exited with code {process.returncode}")
@@ -285,6 +298,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     }
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents = True, exist_ok = True)
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     output.write_text(json.dumps(report, indent = 2, sort_keys = True) + "\n", encoding = "utf-8")
     print(f"Saved runtime-path report: {output}")
     return report

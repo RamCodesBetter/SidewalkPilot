@@ -48,6 +48,8 @@ def refinement_seed(masks, qualities, points, labels):
         sum(bool(mask[y, x]) != bool(label) for (x, y), label in zip(points, labels))
         for mask in masks
     ]
+    # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A finite
+    # value can still be outside the valid range, so this does not replace range checks.
     eligible = [i for i, q in enumerate(qualities) if np.isfinite(q)]
     best = min(eligible, key = lambda i: (violations[i], -qualities[i], i)) if eligible else None
     return best, violations
@@ -68,6 +70,9 @@ def load_annotations(directory, count):
     annotations = {}
 
     for path in sorted(directory.glob("annotations-*.json")):
+        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
+        # A filename string inside the result is still just a string; parsing the manifest does
+        # not open the referenced file.
         batch = json.loads(path.read_text(), object_pairs_hook = unique_object)
 
         if not isinstance(batch, dict) or set(batch) & set(annotations):
@@ -195,6 +200,8 @@ def main():
     selection["annotation_batch_sha256"] = {
         p.name: sha256(p) for p in sorted(args.annotations.glob("annotations-*.json"))
     }
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     selection_bytes = (json.dumps(selection, indent = 2) + "\n").encode()
     taxonomy = json.loads(args.taxonomy.read_text())
     validate_taxonomy(taxonomy)
@@ -242,6 +249,8 @@ def main():
         "count": len(names),
         "config": config,
         "taxonomy": taxonomy,
+        # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not
+        # visual similarity: re-encoding the same photograph can change the hash.
         "selection_sha256": hashlib.sha256(selection_bytes).hexdigest(),
         "runner_file": Path(__file__).name,
         "runner_sha256": sha256(Path(__file__)),
@@ -332,6 +341,10 @@ def main():
                 MODEL, revision = REVISION, local_files_only = True
             )
             model = (
+                # Sam2Model names the network architecture; from_pretrained reads its
+                # configuration and learned tensors from MODEL. The returned object can predict
+                # masks once it has image features and spatial prompts. Loading it alone does not
+                # produce a prediction.
                 Sam2Model.from_pretrained(MODEL, revision = REVISION, local_files_only = True)
                 .to("cuda")
                 .eval()
@@ -429,6 +442,9 @@ def main():
                     "labeled_fraction": float(pixels.mean()),
                     "review_status": "unreviewed",
                     "created_utc": utc_now(),
+                    # This clock is for elapsed intervals: subtract two readings to get seconds.
+                    # Its origin is unspecified, so do not interpret a reading as a date or
+                    # compare it to a wall-clock timestamp.
                     "seconds": round(time.monotonic() - started, 3),
                     "qa_flags": flags,
                     "annotation": annotation,

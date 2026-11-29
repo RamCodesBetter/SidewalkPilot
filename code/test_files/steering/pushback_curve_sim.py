@@ -56,6 +56,9 @@ DEFAULT_COEFFS = [160.0, -0.64]  # c0=intercept, c1=slope -> your starting line
 
 # ---------------------------------------------------------------- polynomial
 def poly_eval(coeffs, r):
+    # enumerate supplies k=0,1,2,... and the corresponding coefficient c. For [a,b,c] this is a +
+    # b*r + c*r*r; the constant term comes first, unlike polynomial APIs that expect highest
+    # degree first.
     return sum(c * (r**k) for k, c in enumerate(coeffs))
 
 

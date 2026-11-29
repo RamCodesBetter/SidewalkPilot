@@ -197,6 +197,9 @@ def main():
     labels, protos = class_prototypes(model, proc, device)
     sims = embs @ protos.T  # cosine [N,C]
     assign = sims.argmax(axis = 1)
+    # Treat each nonnegative integer in assign as a bin index. The output at index k counts
+    # occurrences of k, so a connected-component ID grid can be reduced to component areas without
+    # one loop per region.
     counts = np.bincount(assign, minlength = len(labels))
 
     print("\n=== SHADOW-TYPE COUNTS (" + args.dataset.name + f", {len(names):,} imgs) ===")

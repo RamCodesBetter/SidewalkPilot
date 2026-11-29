@@ -33,6 +33,8 @@ class PseudoTrainerTests(unittest.TestCase):
         torch.set_num_threads(2)
 
     def setUp(self):
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -57,6 +59,9 @@ class PseudoTrainerTests(unittest.TestCase):
                 labels[labels == 0] = 255
 
             image_name, mask_name = f"{i}.png", f"{i}-mask.png"
+            # Allocate a new array of the requested shape with every element set to the fill
+            # value. Subsequent indexed writes replace selected entries; unselected entries retain
+            # that initial meaning.
             Image.fromarray(np.full((2, 3, 3), i * 40, dtype = np.uint8)).save(self.data / image_name)
             Image.fromarray(labels).save(self.data / mask_name)
             identifier = sha256(self.data / image_name)
@@ -128,6 +133,9 @@ class PseudoTrainerTests(unittest.TestCase):
         loss, binary, weak = conservative_loss(logits, targets, torch.tensor([True]))
         self.assertAlmostEqual(loss.item(), np.log(2), places = 6)
         self.assertEqual(weak.item(), 0)
+        # Differentiate this scalar loss with respect to the trainable tensors used to compute it.
+        # PyTorch accumulates the results in each parameter's .grad; this call does not itself
+        # change a weight.
         loss.backward()
         gradient = logits.grad.abs().sum(1)[0, 0]
         self.assertAlmostEqual(gradient[0].item(), 2 * gradient[1].item())
@@ -139,6 +147,9 @@ class PseudoTrainerTests(unittest.TestCase):
         loss, binary, weak = conservative_loss(logits, target, torch.tensor([True, False]))
         torch.testing.assert_close(loss, binary + 0.5 * weak)
         repeated = conservative_loss(
+            # Join tensors along an existing dimension. The dimension of concatenation grows by
+            # the sum of their sizes; all other dimensions must agree. This differs from stacking,
+            # which creates a new dimension.
             torch.cat((logits[:1], logits[1:].repeat(8, 1, 1, 1))),
             torch.cat((target[:1], target[1:].repeat(8, 1, 1))),
             torch.tensor([True] + [False] * 8),
@@ -164,6 +175,9 @@ class PseudoTrainerTests(unittest.TestCase):
         labels[95:] = 255
         original = labels.copy()
         target, detail = prepare_target(labels)
+        # Require the computed entries to match the expected array exactly. For discrete class
+        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
+        # here.
         np.testing.assert_array_equal(labels, original)
         np.testing.assert_array_equal(target == 1, labels == 1)
         self.assertTrue((target[:20] == 0).all())
@@ -207,6 +221,9 @@ class PseudoTrainerTests(unittest.TestCase):
         write_json(self.data / "provenance/base-split.json", base)
         self.refresh()
 
+        # The test succeeds only if the block raises the requested exception and its message
+        # matches the pattern. Raising some other error is not evidence that the intended guard
+        # worked.
         with self.assertRaisesRegex(ValueError, "Evaluation split changed"):
             load_mixed_partition(self.data, self.root / "split.json")
 
@@ -263,6 +280,9 @@ class PseudoTrainerTests(unittest.TestCase):
         for i in range(105):
             name = f"2026_07_02_run_1__new_{i}.png"
             pixels = np.arange(18, dtype = np.uint8).reshape(2, 3, 3) + i
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
+            # look almost black when displayed as grayscale, even though those IDs are distinct
+            # and valid.
             Image.fromarray(pixels).save(source / name)
             identifier = sha256(source / name)
             frames.append(
@@ -332,6 +352,9 @@ class PseudoTrainerTests(unittest.TestCase):
     def test_export_retains_only_accepted_training_labels_and_preserves_references(self):
         args = self.export_fixture()
 
+        # Temporarily replace the object at the named lookup path and restore it on context exit.
+        # Patch the name the code under test actually reads, not merely the original definition
+        # elsewhere.
         with mock.patch("prepare_series5_pseudo_dataset.verify_dataset"):
             result = build(args)
 
@@ -370,6 +393,9 @@ class PseudoTrainerTests(unittest.TestCase):
 
     def test_visual_exclusion_is_preserved_and_kept_out_of_training(self):
         args = self.export_fixture(101)
+        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
+        # A filename string inside the result is still just a string; parsing the manifest does
+        # not open the referenced file.
         first = json.loads(args.selection.read_text())["frames"][0]
         contract = json.loads((args.run / "manifest.json").read_text())["contract_sha256"]
         args.visual_exclusions = self.root / "exclusions.json"

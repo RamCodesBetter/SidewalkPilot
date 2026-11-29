@@ -7,6 +7,9 @@ const { chromium } = require("playwright");
 (async () => {
   const root = path.resolve(process.argv[2]);
   const data = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
+  // Object.keys reads the model identifiers stored as properties in the manifest. It does not
+  // load checkpoints. The browser test uses those IDs to address the packaged prediction for each
+  // model.
   const keys = Object.keys(data.models);
   assert.equal(data.count, 50);
   assert.equal(new Set(data.frames.map((f) => f.id)).size, 50);

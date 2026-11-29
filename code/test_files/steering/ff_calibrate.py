@@ -99,6 +99,8 @@ def _abort_requested():
     if pygame is None:
         return False
 
+    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
+    # they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.JOYBUTTONDOWN:
             return True

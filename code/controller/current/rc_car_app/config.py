@@ -69,6 +69,9 @@ def absolute_throttle_to_reference(absolute_pwm: float) -> float:
         return 0.0
 
     usable_span = 1.0 - LIDAR_MIN_MOVE_PWM
+    # Subtract the minimum moving PWM before dividing by the usable span. The resulting value
+    # measures a fraction of the usable throttle range, not a fraction of wheel speed or a
+    # distance measured by LiDAR.
     return (absolute - LIDAR_MIN_MOVE_PWM) / usable_span
 
 

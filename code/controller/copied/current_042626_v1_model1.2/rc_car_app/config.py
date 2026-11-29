@@ -174,6 +174,9 @@ QUIT_BUTTON = 15
 def create_state():
     # Build fresh mutable state for each controller session so a previous run's steering or mode
     # does not carry over.
+    # This dictionary is constructed inside create_state, so separate calls get separate state
+    # containers. Later code indexes named fields such as steering; the returned dict is mutable,
+    # not a snapshot protected from changes.
     return {
         "steer": 0.0,
         "steering_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,

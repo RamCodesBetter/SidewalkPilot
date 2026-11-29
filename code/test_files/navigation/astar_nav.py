@@ -76,6 +76,8 @@ def effective_edge_cost(edge, nodes):
 
 def haversine(a, b):
     radius_m = 6371000
+    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
+    # degrees becomes pi/2; the physical angle has not changed.
     lat1, lon1 = math.radians(a["lat"]), math.radians(a["lon"])
     lat2, lon2 = math.radians(b["lat"]), math.radians(b["lon"])
 
@@ -249,6 +251,8 @@ def bearing(a, b):
 
     x = math.sin(dlon) * math.cos(lat2)
     y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+    # atan2 takes two components and preserves their signs to recover the quadrant. Its result is
+    # an angle in radians, not a distance; argument order matters.
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
 
@@ -769,6 +773,8 @@ def main():
         print("\n".join(segment_plan_summary(segments)))
 
     if args.robot:
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         print(json.dumps(payload, indent = 2))
 
     if selected_output:

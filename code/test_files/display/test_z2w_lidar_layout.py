@@ -142,6 +142,9 @@ class LidarDashboardLayoutTest(unittest.TestCase):
             {
                 "lidar_points": [
                     [
+                        # atan2 takes two components and preserves their signs to recover the
+                        # quadrant. Its result is an angle in radians, not a distance; argument
+                        # order matters.
                         math.degrees(math.atan2(lateral_m, forward_m)),
                         math.hypot(lateral_m, forward_m),
                     ]

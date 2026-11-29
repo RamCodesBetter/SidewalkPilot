@@ -34,6 +34,9 @@ def ema(values, alpha):
     out, prev = [], None
 
     for v in values:
+        # The first reading initializes the filter without inventing a previous angle. Later
+        # readings mix alpha times the new input with one minus alpha times the previous filtered
+        # output; those two weights sum to one.
         prev = v if prev is None else alpha * v + (1.0 - alpha) * prev
         out.append(prev)
 

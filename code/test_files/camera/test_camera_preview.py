@@ -25,6 +25,8 @@ def draw_camera_preview(screen, font, webcam_vision):
     if preview_frame is None:
         label = font.render("Waiting for camera frame...", True, (255, 255, 255))
         screen.blit(label, (20, 20))
+        # Present the newly drawn surface in the display window. Changing pixels on the drawing
+        # surface and making that frame visible are separate steps.
         pygame.display.flip()
         return
 
@@ -53,6 +55,8 @@ def main():
     screen = pygame.display.set_mode(PREVIEW_WINDOW_SIZE)
     pygame.display.set_caption("RC Car Camera Preview Test")
     font = pygame.font.SysFont(None, 28)
+    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+    # change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
 
     webcam_vision = WebcamVisionProcessor()
@@ -64,6 +68,8 @@ def main():
 
     try:
         while True:
+            # Remove pending input events from Pygame's queue. These are transitions since the
+            # last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return 0

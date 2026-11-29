@@ -39,6 +39,8 @@
   const notice = (text) => {
     $("message").textContent = text;
   };
+  // This arrow function builds a key from the current frame's ID and the model side. The colon
+  // separates the two components so reviewing A cannot overwrite B's decision for the same photo.
   const reviewKey = (side) => frame().id + ":" + side;
   const record = (f, side) =>
     side === "reference" ? f.comparison_reference || f.reference : f.predictions[side];

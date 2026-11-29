@@ -26,6 +26,8 @@ MODEL_RE = re.compile(r"^SidewalkPilot-v(?P<version>\d+\.\d+[a-z]?)\.onnx$")
 
 
 def _version_key(version: str) -> tuple[int, int, str]:
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
+    # leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
 
     if match is None:
@@ -63,6 +65,9 @@ def discover_models(model_dirs: list[Path]) -> list[tuple[str, Path]]:
 
 def _load_json(path: Path) -> dict[str, Any]:
     try:
+        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
+        # A filename string inside the result is still just a string; parsing the manifest does
+        # not open the referenced file.
         return json.loads(path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read {path}: {exc}") from exc
@@ -89,6 +94,8 @@ def run_suite(args: argparse.Namespace) -> dict[str, Any]:
 
     reports: list[dict[str, Any]] = []
 
+    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
+    # up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(prefix = "sidewalkpilot-model-suite-") as temp:
         temp_dir = Path(temp)
         for index, (version, model_path) in enumerate(models, start = 1):
@@ -149,6 +156,8 @@ def run_suite(args: argparse.Namespace) -> dict[str, Any]:
         "models": reports,
     }
     args.output.expanduser().resolve().write_text(
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         json.dumps(suite, indent = 2, sort_keys = True) + "\n", encoding = "utf-8"
     )
     print(f"Saved {len(reports)} model reports to {args.output}")

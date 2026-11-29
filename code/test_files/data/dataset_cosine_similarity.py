@@ -87,6 +87,9 @@ def build_backbone(model_version, device):
 
 
 def load_index(dataset_dir, limit):
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     labels = json.loads((dataset_dir / "labels.json").read_text())
     names = []
     steers = []
@@ -117,6 +120,9 @@ def embed_all(backbone, dataset_dir, names, device, batch_size):
         if not buf:
             return
 
+        # Wrap np.stack(buf) as a PyTorch tensor. When the NumPy array and tensor share CPU
+        # storage, changing one can change the other; wrapping an array does not transfer it to
+        # the GPU.
         x = torch.from_numpy(np.stack(buf)).to(device, non_blocking = True)
         v = backbone(x).mean(dim = (2, 3))  # GAP -> [B,160]
         v = torch.nn.functional.normalize(v, dim = 1)
@@ -125,6 +131,9 @@ def embed_all(backbone, dataset_dir, names, device, batch_size):
         idx.clear()
 
     for i, name in enumerate(names):
+        # Decode str(dataset_dir / name) into an array. With default color loading OpenCV gives
+        # BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid
+        # empty image.
         img = cv2.imread(str(dataset_dir / name), cv2.IMREAD_COLOR)
 
         if img is None:
@@ -133,6 +142,8 @@ def embed_all(backbone, dataset_dir, names, device, batch_size):
 
         img = cv2.resize(img, (W, H), interpolation = cv2.INTER_AREA).astype(np.float32) / 255.0
         img = (img - 0.5) / 0.5
+        # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to
+        # C,H,W changes where the channel index goes, not whether channel zero is red or blue.
         buf.append(np.transpose(img, (2, 0, 1)))
         idx.append(i)
 
@@ -184,6 +195,9 @@ def thumb_b64(dataset_dir, name, width):
         return ""
 
     h, w = img.shape[:2]
+    # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height), whereas
+    # image.shape starts with (height, width). Swapping them changes which geometry the model
+    # sees.
     img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation = cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
     return base64.b64encode(jpg.tobytes()).decode("ascii") if ok else ""
@@ -208,6 +222,8 @@ def build_html(
     dup_frac = float((top1 >= dup_thr).mean())
     # histogram of top-1 similarity
     edges = np.linspace(0.5, 1.0, 11)
+    # Limit values below and above the two supplied bounds. This is saturation, not rescaling:
+    # numbers already in range keep their original values.
     hist, _ = np.histogram(np.clip(top1, 0.5, 1.0), bins = edges)
     hmax = max(1, hist.max())
 

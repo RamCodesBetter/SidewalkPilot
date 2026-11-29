@@ -58,6 +58,8 @@ def save_prediction_preview(root, relative_prediction, labels):
     if labels.dtype != np.uint8 or labels.ndim != 2 or labels.max() > 1:
         raise ValueError("Expected a binary class-ID prediction, not a reference or preview")
 
+    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
+    # almost black when displayed as grayscale, even though those IDs are distinct and valid.
     Image.fromarray(labels * np.uint8(255)).save(preview)
 
 
@@ -66,6 +68,9 @@ def sample_rows(data, seed, count, blocked = ()):
     # model would confuse model error with scene difficulty.
     split_path, manifest_path = data / "split.json", data / "manifest.json"
     split = json.loads(split_path.read_text())
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     manifest = json.loads(manifest_path.read_text())
 
     if (
@@ -86,6 +91,8 @@ def sample_rows(data, seed, count, blocked = ()):
         raise ValueError("Wrong or overlapping test partition")
 
     rows = {r["id"]: r for r in manifest["records"]}
+    # Construct a separate pseudorandom generator initialized from seed. Repeating its seed and
+    # input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(seed)
     chosen = rng.sample(sorted(test), count)
     blocked = set(blocked)
@@ -150,6 +157,8 @@ def package(data, output, checkpoints, seed, count, device, df_split = None):
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
     output.parent.mkdir(parents = True, exist_ok = True)
 
+    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
+    # up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(dir = output.parent) as tmp:
         root = Path(tmp) / "viewer"
 
@@ -190,6 +199,8 @@ def package(data, output, checkpoints, seed, count, device, df_split = None):
         for name, path in checkpoints:
             key = name.removeprefix("5.").lower()
 
+            # Require the entire string to satisfy the pattern. A substring match would allow
+            # trailing or leading text that does not belong to the expected identifier.
             if not re.fullmatch(r"5\.[A-F](?:[bs])?", name) or key in manifest["models"]:
                 raise ValueError(f"Invalid or duplicate checkpoint label {name}")
 
@@ -255,6 +266,8 @@ def package(data, output, checkpoints, seed, count, device, df_split = None):
         manifest["package_id"] = digest_json(manifest)
         write_json(root / "manifest.json", manifest)
         (root / "data.js").write_text(
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             "window.BETA_COMPARISON_DATA=" + json.dumps(manifest, separators = (",", ":")) + ";\n"
         )
 

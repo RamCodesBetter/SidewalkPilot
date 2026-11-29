@@ -33,6 +33,9 @@ def source_path(name):
         TOOLS / "review/assets",
         *(TOOLS / part for part in CATEGORIES),
     )
+    # root / name constructs a candidate path; is_file() checks whether that candidate really
+    # exists. Collect all matches before choosing: zero means missing, and more than one means an
+    # ambiguous import.
     matches = [root / name for root in locations if (root / name).is_file()]
 
     if len(matches) != 1:

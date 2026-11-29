@@ -84,6 +84,9 @@ void loop() {
   float gz = imu.readFloatGyroZ() - bias_z;
 
   // stream to BOTH: USB (debug on the Mac) + GPIO UART (the Pi reads this one)
+  // For a floating-point value the second argument is the number of decimal places to print. This
+  // writes text, not a two-byte binary gyro value. The comma writes separate fields so the Pi can
+  // split a line into three axis readings.
   Serial.print(gx, 2);
   Serial.print(',');
   Serial.print(gy, 2);

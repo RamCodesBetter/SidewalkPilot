@@ -40,6 +40,8 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(q, {"a": 2, "b": 8, "c": 1})
 
     def test_hash_identical_image(self):
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
+        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
         image = Image.fromarray(np.arange(81, dtype = np.uint8).reshape(9, 9))
         self.assertEqual(dhash(image), dhash(image.copy()))
 

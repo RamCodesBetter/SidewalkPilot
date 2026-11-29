@@ -28,6 +28,8 @@ class ConvNeXtTests(unittest.TestCase):
         torch.set_num_threads(2)
 
     def setUp(self):
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -42,6 +44,9 @@ class ConvNeXtTests(unittest.TestCase):
         model = definition.make_model("none").eval()
         image = torch.randn(1, 3, 65, 97)
 
+        # This context tells PyTorch not to record an operation history for backward. It saves
+        # overhead on predictions, but it does not set a module to eval mode, load weights, or
+        # select the GPU.
         with torch.inference_mode():
             features = model.backbone(image)
             result = model(image)["out"]
@@ -58,6 +63,8 @@ class ConvNeXtTests(unittest.TestCase):
     def test_full_fp32_forward_and_backward_even_in_external_amp(self):
         model = definition.make_model("none").train()
 
+        # Let PyTorch select a computation dtype per eligible operation in this context. This is
+        # not the same as rewriting every saved weight in the checkpoint to a lower precision.
         with torch.autocast("cpu", dtype = torch.bfloat16):
             result = model(torch.randn(2, 3, 64, 96))["out"]
 
@@ -78,6 +85,9 @@ class ConvNeXtTests(unittest.TestCase):
     def test_reduced_precision_input_and_parameters_rejected(self):
         model = definition.make_model("none")
 
+        # The test succeeds only if the block raises the requested exception and its message
+        # matches the pattern. Raising some other error is not evidence that the intended guard
+        # worked.
         with self.assertRaisesRegex(ValueError, "Input must be FP32"):
             model(torch.randn(1, 3, 32, 32).half())
 
@@ -105,6 +115,9 @@ class ConvNeXtTests(unittest.TestCase):
         state = dict(
             schema = "sidewalkpilot-series5-binary-checkpoint-v1",
             config = self.config(),
+            # PyTorch collects named parameters and persistent buffers (such as normalization
+            # statistics) into a mapping. That describes the model's numeric state, not its
+            # optimizer history or input photos.
             model = model.state_dict(),
         )
         base.atomic_checkpoint(path, state)
@@ -113,6 +126,9 @@ class ConvNeXtTests(unittest.TestCase):
         image = torch.randn(1, 3, 32, 64)
 
         with torch.inference_mode():
+            # Compare tensor values using allowed numerical error. Matching dimensions alone would
+            # miss a wrong prediction, while exact bit equality can be too strict for
+            # floating-point implementations.
             torch.testing.assert_close(model(image)["out"], restored(image)["out"], rtol = 0, atol = 0)
 
         with self.assertRaisesRegex(ValueError, "supported Series 5"):
@@ -152,6 +168,8 @@ class ConvNeXtTests(unittest.TestCase):
         dataset.mkdir()
         labels = np.zeros((32, 64), dtype = np.uint8)
         labels[:, 32:] = 1
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
+        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(np.repeat(labels[:, :, None] * 255, 3, axis = 2)).save(dataset / "source.jpg")
         Image.fromarray(labels).save(dataset / "mask.png")
         (dataset / "manifest.json").write_text("{}")
@@ -222,6 +240,8 @@ class ConvNeXtTests(unittest.TestCase):
             row["loss"], row["binary_loss"] + 0.5 * row["partial_loss"], places = 6
         )
         self.assertEqual(state["scaler"], {})
+        # Yield parameter tensors registered by the network's layers. An optimizer needs the
+        # parameters themselves, not just their names or copies of their current values.
         self.assertTrue(all(p.dtype == torch.float32 for p in model.parameters()))
 
         for values in state["optimizer"]["state"].values():

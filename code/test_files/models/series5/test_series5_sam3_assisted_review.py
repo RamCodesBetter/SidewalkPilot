@@ -17,6 +17,8 @@ from sam3_assisted_review import load_selection
 
 class Sam3AssistedTests(unittest.TestCase):
     def setUp(self):
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -81,6 +83,8 @@ class Sam3AssistedTests(unittest.TestCase):
             if kind == "hash":
                 write_json(self.package / "manifest.json", dict(self.manifest, package_id = "bad"))
 
+            # Associate a case label with an individual trial inside one test. A failure
+            # identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(kind = kind), self.assertRaises((ValueError, FileNotFoundError)):
                 load_selection(self.package)
 

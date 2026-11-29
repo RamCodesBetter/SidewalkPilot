@@ -6,6 +6,9 @@ import datetime
 def init_csv_logger(csv_filename, csv_headers):
     try:
         csv_file = open(csv_filename, "a", newline = "")
+        # The writer encodes fields in CSV order; it does not infer their meaning from variable
+        # names. The file handle owns the stream, while writerow sends one sequence of fields to
+        # it.
         csv_writer = csv.writer(csv_file)
 
         if csv_file.tell() == 0:

@@ -33,6 +33,8 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def version_key(version: str) -> tuple[int, int, str]:
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
+    # leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]?)", version)
 
     if match is None:

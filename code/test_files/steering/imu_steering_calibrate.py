@@ -200,6 +200,9 @@ def main():
     hall.when_activated = lambda: pulse_count.__setitem__("n", pulse_count["n"] + 1)
     hall.when_deactivated = lambda: pulse_count.__setitem__("n", pulse_count["n"] + 1)
 
+    # Open a serial-port connection. The device identifies the endpoint and the baud rate sets the
+    # bit rate; a successful open does not prove that incoming bytes are complete, valid sensor
+    # packets.
     ser = serial.Serial(args.port, args.baud, timeout = 0.2)
     time.sleep(0.3)
     ser.reset_input_buffer()

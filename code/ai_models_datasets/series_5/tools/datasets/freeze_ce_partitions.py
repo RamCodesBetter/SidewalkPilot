@@ -19,6 +19,8 @@ def read(path):
 
 
 def digest(path):
+    # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not visual
+    # similarity: re-encoding the same photograph can change the hash.
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -40,6 +42,8 @@ def phash(path):
     low = cv2.dct(cv2.resize(gray, (32, 32), interpolation = cv2.INTER_AREA).astype("float32"))[
         :8, :8
     ]
+    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
+    # outlier can shift the mean much more than it shifts this estimate.
     bits = low > np.median(low.ravel()[1:])
     return int.from_bytes(np.packbits(bits).tobytes(), "big")
 
@@ -139,6 +143,8 @@ def freeze(root, dest, seed):
     for times in seen_times.values():
         times.sort()
 
+    # Construct a separate pseudorandom generator initialized from seed. Repeating its seed and
+    # input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(seed)
     excluded = Counter()
 
@@ -167,6 +173,8 @@ def freeze(root, dest, seed):
             if part == "test":
                 t = timestamp(r)
                 times = seen_times[r["recording_run"]]
+                # Find the first index where the search value could be inserted without breaking
+                # sorted order. It may point at a neighbor or the end rather than an exact match.
                 pos = bisect_left(times, t - 3)
 
                 if i in exposed or (pos < len(times) and times[pos] <= t + 3):
@@ -212,6 +220,8 @@ def freeze(root, dest, seed):
     )
     dest.parent.mkdir(parents = True, exist_ok = True)
 
+    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
+    # up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(dir = dest.parent) as tmp:
         out = Path(tmp) / "split"
         out.mkdir()
@@ -222,6 +232,8 @@ def freeze(root, dest, seed):
             path.write_text(json.dumps(v, indent = 2) + "\n")
             summary["partition_sha256"][k] = digest(path)
 
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         (out / "summary.json").write_text(json.dumps(summary, indent = 2) + "\n")
         out.rename(dest)
 

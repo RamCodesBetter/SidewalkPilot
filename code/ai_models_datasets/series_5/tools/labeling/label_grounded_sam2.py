@@ -36,6 +36,8 @@ def utc_now():
 
 
 def sha256(path):
+    # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence, not visual
+    # similarity: re-encoding the same photograph can change the hash.
     digest = hashlib.sha256()
 
     with Path(path).open("rb") as handle:
@@ -46,6 +48,8 @@ def sha256(path):
 
 
 def digest_json(value):
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     return hashlib.sha256(json.dumps(value, sort_keys = True).encode()).hexdigest()
 
 
@@ -93,6 +97,8 @@ def select_pilot(names, count, seed):
     for run in order[:remaining]:
         quotas[run] += 1
 
+    # Construct a separate pseudorandom generator initialized from seed. Repeating its seed and
+    # input order reproduces its choices without having to reset the process-wide random stream.
     rng = random.Random(seed)
     selected = []
 
@@ -166,6 +172,9 @@ def score_prompt_spans(probabilities, offsets, spans):
 
 
 def compose_mask(candidates, shape, taxonomy, margin, overlap_mode = "confidence"):
+    # Allocate a new array of the requested shape with every element set to the fill value.
+    # Subsequent indexed writes replace selected entries; unselected entries retain that initial
+    # meaning.
     scores = np.full((12, *shape), -1.0, dtype = np.float32)
 
     for candidate in candidates:
@@ -201,6 +210,8 @@ def compose_mask(candidates, shape, taxonomy, margin, overlap_mode = "confidence
 
 def save_mask(path, mask):
     temporary = path.with_suffix(".tmp")
+    # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
+    # almost black when displayed as grayscale, even though those IDs are distinct and valid.
     Image.fromarray(mask).save(temporary, format = "PNG")
     temporary.replace(path)
 
@@ -246,21 +257,49 @@ class GroundedSam2:
 
         torch.set_num_threads(4)
         self.torch, self.config, self.taxonomy = torch, config, taxonomy
+        # This is a dictionary of keyword arguments, not a model configuration.
+        # Passing **common below is exactly like writing local_files_only = True:
+        # look in the Hugging Face cache and fail if the requested files are absent.
         common = {"local_files_only": True}
+
+        # The processor is the translator, not the detector. It turns a photo and a
+        # caption into pixel tensors and token IDs in the format the detector learned.
+        # Load it from the same model revision so those conventions match the weights.
         self.detector_processor = GroundingDinoProcessor.from_pretrained(
             config["detector"], revision = config["detector_revision"], **common
         )
+
+        # GroundingDinoForObjectDetection is a Transformers class: it defines a
+        # neural network that compares candidate image regions to words in a caption.
+        # It predicts boxes and word-match scores, NOT per-pixel sidewalk masks.
+        #
+        # from_pretrained(...) is a class method. It reads the saved architecture
+        # settings, constructs an instance, and fills its parameters with learned
+        # weights. Loading weights here neither trains the model nor labels a photo.
+        # config["detector"] indexes our settings dictionary: label_config.json
+        # supplies "IDEA-Research/grounding-dino-base", the checkpoint repository ID.
+        # revision selects a snapshot *within* that repository (a Git commit hash in
+        # our config). It is not a SidewalkPilot version or a confidence threshold.
         self.detector = (
             GroundingDinoForObjectDetection.from_pretrained(
                 config["detector"], revision = config["detector_revision"], **common
             )
+            # Move the module's parameters and buffers to the CUDA GPU. This does not
+            # move future input photos; label() separately puts its input tensors there.
             .to("cuda")
+            # Switch the module to evaluation behavior (e.g. disable dropout). eval()
+            # returns the module, so self.detector holds a callable network, not scores.
+            # eval() does NOT turn off gradients; inference_mode() below handles that.
             .eval()
         )
         self.sam_processor = Sam2Processor.from_pretrained(
             config["segmenter"], revision = config["segmenter_revision"], **common
         )
         self.sam = (
+            # Sam2Model names the network architecture; from_pretrained reads its configuration
+            # and learned tensors from config['segmenter']. The returned object can predict masks
+            # once it has image features and spatial prompts. Loading it alone does not produce a
+            # prediction.
             Sam2Model.from_pretrained(
                 config["segmenter"], revision = config["segmenter_revision"], **common
             )
@@ -274,6 +313,9 @@ class GroundedSam2:
         torch, cfg = self.torch, self.config
         detections, rejected = [], []
 
+        # This context tells PyTorch not to record an operation history for backward. It saves
+        # overhead on predictions, but it does not set a module to eval mode, load weights, or
+        # select the GPU.
         with torch.inference_mode():
             for group in cfg.get("prompt_groups", self.taxonomy["prompt_groups"]):
                 classes = [self.taxonomy["classes"][cid] for cid in group]
@@ -292,6 +334,10 @@ class GroundedSam2:
                 if inputs["input_ids"].shape[-1] > 256:
                     raise ValueError("Grounding caption exceeds the detector token limit")
 
+                # This is the forward pass. **inputs unpacks the processor's mapping
+                # into named tensor arguments. raw.logits scores candidate regions
+                # against caption tokens; raw.pred_boxes gives normalized box geometry.
+                # SAM 2 receives selected boxes later to work out pixel boundaries.
                 raw = self.detector(**inputs)
 
                 if cfg.get("class_assignment") == "prompt_token_scores":
@@ -305,6 +351,9 @@ class GroundedSam2:
                     scores, class_ids, phrases = score_prompt_spans(
                         raw.logits[0].sigmoid().cpu().numpy(), tokens["offset_mapping"], spans
                     )
+                    # [0] selects the one photo in this batch, not proposal zero.
+                    # Convert (center x, center y, width, height) to opposite corners.
+                    # Multiplying by [W,H,W,H] then turns fractions into image pixels.
                     boxes = box_convert(raw.pred_boxes[0], in_fmt = "cxcywh", out_fmt = "xyxy")
                     boxes = (
                         (boxes * torch.tensor([image.width, image.height] * 2, device = "cuda"))
@@ -369,6 +418,10 @@ class GroundedSam2:
                         )
 
             if detections:
+                # Supply corner-coordinate boxes, scores, class IDs, then the overlap cutoff.
+                # Nonmaximum suppression keeps the higher-scoring box among sufficiently
+                # overlapping boxes of the same class. The output is indices into detections, not
+                # corrected boxes or a final pixel mask.
                 keep = batched_nms(
                     torch.tensor([d["box"] for d in detections]),
                     torch.tensor([d["detector_score"] for d in detections]),
@@ -383,6 +436,8 @@ class GroundedSam2:
 
             if detections:
                 sam_image = self.sam_processor(images = image, return_tensors = "pt").to("cuda")
+                # Encode the photo once. Every box describes a different possible
+                # object in these same pixels, so each mask query can reuse this tensor.
                 embeddings = self.sam.get_image_embeddings(sam_image.pixel_values)
                 batch_size = cfg["sam_box_batch"]
 
@@ -407,6 +462,9 @@ class GroundedSam2:
                     for detection, pixels, q in zip(batch, masks, quality):
                         detection["sam_quality"] = q
                         detection["accepted"] = bool(
+                            # Return a Boolean for each number indicating whether it is neither
+                            # NaN nor infinity. A finite value can still be outside the valid
+                            # range, so this does not replace range checks.
                             np.isfinite(q) and q >= cfg["sam_quality_threshold"] and pixels.any()
                         )
 
@@ -447,6 +505,9 @@ def verify_record(output, record, source):
 
 
 def run(args):
+    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A
+    # filename string inside the result is still just a string; parsing the manifest does not open
+    # the referenced file.
     taxonomy = json.loads(args.taxonomy.read_text())
     config = json.loads(args.config.read_text())
     validate_taxonomy(taxonomy)
@@ -558,6 +619,9 @@ def run(args):
                 print("Loading pinned Grounding DINO and SAM 2.1 weights on CUDA", flush = True)
                 labeler = GroundedSam2(config, taxonomy)
 
+            # This clock is for elapsed intervals: subtract two readings to get seconds. Its
+            # origin is unspecified, so do not interpret a reading as a date or compare it to a
+            # wall-clock timestamp.
             started = time.monotonic()
             before_hash = sha256(source / name)
 

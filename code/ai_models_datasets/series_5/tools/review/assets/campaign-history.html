@@ -316,6 +316,9 @@
       fmt = (n) => n.toLocaleString();
     const report = JSON.parse($("snapshot").textContent);
     function draw() {
+      // The spread operator makes a new array before reverse(), which otherwise changes its input
+      // in place. Reversing only the displayed order keeps the original loop chronology available
+      // for the next redraw.
       const rows = $("order").value === "asc" ? report.rows : [...report.rows].reverse();
       $("rows").replaceChildren(
         ...rows.map((values) => {

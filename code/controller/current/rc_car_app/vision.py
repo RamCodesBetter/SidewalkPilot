@@ -305,6 +305,9 @@ def _extract_yolo_component(frame, model):
         mask = (mask > 0.5).astype(np.uint8) * 255
 
         if mask.shape[:2] != (roi_height, roi_width):
+            # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height),
+            # whereas image.shape starts with (height, width). Swapping them changes which
+            # geometry the model sees.
             mask = cv2.resize(mask, (roi_width, roi_height), interpolation = cv2.INTER_NEAREST)
 
         component_mask, component_score = _find_sidewalk_component(mask, roi_width, roi_height)
@@ -326,6 +329,9 @@ def _extract_yolo_component(frame, model):
 
 
 def _find_sidewalk_component(mask, roi_width, roi_height):
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
+    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
+    # semantic classes like sidewalk.
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity = 8)
 
     if num_labels <= 1:
@@ -429,6 +435,8 @@ def _fit_edges_from_mask(component_mask):
     row_y = np.array([p[1] for p in left_points], dtype = np.float32)
     width_samples = np.array([p[0] for p in right_points]) - np.array([p[0] for p in left_points])
 
+    # The median is the middle ordered sample (or the mean of the two middle values). An extreme
+    # outlier can shift the mean much more than it shifts this estimate.
     left_edge_x = float(np.median(left_x))
     right_edge_x = float(np.median(right_x))
     corridor_center_x = (left_edge_x + right_edge_x) / 2.0
@@ -440,6 +448,9 @@ def _fit_edges_from_mask(component_mask):
     left_spread = float(np.std(left_x))
     right_spread = float(np.std(right_x))
     width_stability = float(np.std(width_samples))
+    # Sort conceptually by value and find the requested percentile of the sample, interpolating if
+    # needed. A percentile is in the same units as the original data, not a percentage of their
+    # sum.
     bottom_width = float(np.median(width_samples[row_y >= np.percentile(row_y, 65)]))
     top_width = float(np.median(width_samples[row_y <= np.percentile(row_y, 35)]))
     width_ratio_top_to_bottom = top_width / max(1.0, bottom_width)
@@ -487,6 +498,8 @@ def _edge_fallback(normalized):
     if left_band.size == 0 or right_band.size == 0:
         return None
 
+    # Return the index of a maximum, not the maximum score itself. The chosen axis determines
+    # whether that index identifies a class, a candidate, or a position in a flattened array.
     left_idx = int(np.argmax(left_band))
     right_idx = int(np.argmax(right_band) + int(roi_width * 0.52))
     left_peak = float(left_band[left_idx])
@@ -524,6 +537,8 @@ def estimate_path_bias_from_frame(frame):
     roi = frame[roi_top:roi_bottom_exclusive, :]
     roi_height, roi_width = roi.shape[:2]
 
+    # The conversion flag names the source and destination color conventions. It transforms data
+    # values or channel order; simply naming a variable rgb would not convert a BGR image.
     lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     normalized = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -732,6 +747,9 @@ class WebcamVisionProcessor:
 
     def __init__(self, model_choice = None):
         self.capture = None
+        # Create a lock shared by cooperating threads. Code holding the same lock can update
+        # related fields as one logical operation; the lock does not protect accesses that bypass
+        # it.
         self.lock = threading.Lock()
         self.running = False
         self.thread = None
@@ -938,6 +956,9 @@ class WebcamVisionProcessor:
             try:
                 ok, frame = self.capture.read()
             except Exception as exc:
+                # This clock is for elapsed intervals: subtract two readings to get seconds. Its
+                # origin is unspecified, so do not interpret a reading as a date or compare it to
+                # a wall-clock timestamp.
                 now = time.monotonic()
 
                 if now >= self._capture_error_next_log:

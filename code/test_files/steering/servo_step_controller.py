@@ -197,6 +197,8 @@ def main() -> int:
         Y_BUTTON: False,
         SHARE_BUTTON: False,
     }
+    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+    # change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
 
     try:

@@ -137,6 +137,8 @@ from .vision import (
     WebcamVisionProcessor,
 )
 
+# An Event is a thread-safe flag. One thread can set it while another waits or checks is_set();
+# unlike a data queue, it does not count how many times it was set.
 shutdown_flag = threading.Event()
 current_photo_run_dir: Path | None = None
 photo_status: str = "GOOD"
@@ -149,6 +151,9 @@ DASHBOARD_LIDAR_UPDATE_INTERVAL_SEC = HUB75_DASHBOARD_SEND_INTERVAL_SEC
 class AsyncDashboardSender:
     def __init__(self, sender: Hub75DashboardSender):
         self.sender = sender
+        # Create a lock shared by cooperating threads. Code holding the same lock can update
+        # related fields as one logical operation; the lock does not protect accesses that bypass
+        # it.
         self.lock = threading.Lock()
         self.sender_lock = threading.Lock()
         self.latest_args = None
@@ -618,6 +623,9 @@ def dashboard_axis_turn_ready(
         setattr(metrics, last_repeat_attr, 0.0)
         return 0
 
+    # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+    # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+    # timestamp.
     now = time.monotonic()
 
     if direction != getattr(metrics, direction_attr):
@@ -1398,6 +1406,8 @@ def finalize_photo_run(run_dir: Path | None) -> None:
             except ValueError:
                 continue
 
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         (run_dir / f"{run_dir.name}.json").write_text(json.dumps(labels, indent = 2) + "\n")
         print(f"Finalized photo run: {len(labels)} labels -> {run_dir.name}.json")
     except Exception as exc:
@@ -2415,6 +2425,8 @@ def run(model_choice = None, inference_host = None):
         f"Runtime rates: control/safety={CONTROL_LOOP_HZ} Hz, "
         f"camera target={CAMERA_FPS} FPS, dashboard={DASHBOARD_TELEMETRY_HZ} Hz."
     )
+    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+    # change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
     last_update_time = time.monotonic()
     last_log_time = time.monotonic()
@@ -2461,6 +2473,8 @@ def run(model_choice = None, inference_host = None):
                     flush = True,
                 )
 
+            # Remove pending input events from Pygame's queue. These are transitions since the
+            # last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if DEBUG_CONTROLLER_INPUTS and event.type in (
                     pygame.JOYAXISMOTION,

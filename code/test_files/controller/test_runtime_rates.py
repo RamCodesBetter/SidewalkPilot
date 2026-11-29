@@ -90,6 +90,9 @@ class RuntimeRateContractTest(unittest.TestCase):
             def __init__(self):
                 self.calls = []
                 self.last_payload_json = ""
+                # An Event is a thread-safe flag. One thread can set it while another waits or
+                # checks is_set(); unlike a data queue, it does not count how many times it was
+                # set.
                 self.sent = threading.Event()
 
             def send(self, *args, **kwargs):

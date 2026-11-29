@@ -111,6 +111,9 @@ def model_from_row(row: dict[str, str]) -> str:
         return ""
 
     try:
+        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
+        # A filename string inside the result is still just a string; parsing the manifest does
+        # not open the referenced file.
         payload = json.loads(raw)
     except (TypeError, ValueError):
         return ""

@@ -8,6 +8,9 @@ const { chromium } = require("playwright");
   const root = path.resolve(process.argv[2]);
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
   assert.equal(manifest.count, 30);
+  // The suffix added by mkdtempSync makes a new directory unique to this browser test. Keeping
+  // exports there lets the test inspect what the UI wrote without overwriting the input review
+  // bundle.
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "sidewalkpilot-visual-qa-"));
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   try {

@@ -39,6 +39,9 @@ class WandbLogger:
         try:
             import wandb
 
+            # init opens a tracking run and returns a Run object for later log calls. entity
+            # identifies the account or team, project is the collection inside it, and name is a
+            # display label. None of these arguments chooses the neural network weights.
             self.run = wandb.init(
                 entity = _ENTITY,
                 project = _PROJECT,

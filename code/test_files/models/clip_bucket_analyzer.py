@@ -101,6 +101,9 @@ def _raw_forward(model, frame_bgr):
         import torch
 
         with torch.no_grad():
+            # Wrap x as a PyTorch tensor. When the NumPy array and tensor share CPU storage,
+            # changing one can change the other; wrapping an array does not transfer it to the
+            # GPU.
             out = model.model(torch.from_numpy(x).to(model.device)).detach().cpu().numpy()
 
     steering, _throttle = jis.decode_output(out)
@@ -227,6 +230,8 @@ def analyze(clip_path, model_spec, use_clahe, every, max_frames, close_thresh, a
         # smoothed-picked bucket using the current frame's within-bucket offset. This is
         # what a per-frame prob-EMA in the runtime would do -- it kills argmax flips.
         ema = probs.copy() if ema is None else (alpha * probs + (1.0 - alpha) * ema)
+        # Return the index of a maximum, not the maximum score itself. The chosen axis determines
+        # whether that index identifies a class, a candidate, or a position in a flattened array.
         s_cls = int(np.argmax(ema))
         s_off = 1.0 / (1.0 + np.exp(-float(flat[k + s_cls])))
         s_steer = float(

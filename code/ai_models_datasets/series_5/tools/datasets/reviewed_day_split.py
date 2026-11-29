@@ -12,6 +12,9 @@ PARTITIONS = ("train", "validation", "test")
 def recording_day(row):
     # Grouping by date puts separate drives from that day on the same side of the split, unlike
     # grouping only by run ID.
+    # For "2026_07_02_run_2", rsplit("_run_", 1) splits once from the right into ["2026_07_02",
+    # "2"]. Index [0] keeps the date. That is why runs 1 and 2 on the same day produce the same
+    # grouping key.
     return row["recording_run"].rsplit("_run_", 1)[0]
 
 

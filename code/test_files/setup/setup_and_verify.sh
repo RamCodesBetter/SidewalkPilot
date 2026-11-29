@@ -10,6 +10,9 @@ print_section() {
     printf '\n== %s ==\n' "$1"
 }
 
+# Inside this shell function "$@" expands to one word per original argument and preserves embedded
+# spaces. Executing that expansion runs the command itself; printing it with printf is only the
+# diagnostic preview.
 run_cmd() {
     printf '\n$ %s\n' "$*"
     "$@"

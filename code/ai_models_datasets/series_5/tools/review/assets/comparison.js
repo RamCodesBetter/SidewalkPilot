@@ -16,6 +16,8 @@
     uncertain: "Uncertain",
   };
   const levels = { 1: "Minor fixes", 2: "Moderate fixes", 3: "Major fixes" };
+  // Prefix the package ID before using browser storage. Two review bundles might both contain an
+  // image numbered 01; the package-specific key keeps their saved verdicts separate.
   const storageKey = "sp-three-method:" + data.package_id;
   const state = {
     index: 0,

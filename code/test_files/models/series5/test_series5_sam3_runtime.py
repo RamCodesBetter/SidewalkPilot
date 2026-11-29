@@ -55,6 +55,9 @@ class Sam3RuntimeTests(unittest.TestCase):
         result = self.instances()
         self.assertEqual(tuple(result["masks"].shape), (1, 4, 6))
         self.assertTrue(union_instances(result["masks"].numpy(), (4, 6)).all())
+        # Compare tensor values using allowed numerical error. Matching dimensions alone would
+        # miss a wrong prediction, while exact bit equality can be too strict for floating-point
+        # implementations.
         torch.testing.assert_close(result["boxes"], torch.tensor([[1.5, 1.0, 4.5, 3.0]]))
         expected = torch.sigmoid(torch.tensor(10.0)) ** 2
         torch.testing.assert_close(result["scores"], expected.reshape(1))
@@ -65,6 +68,9 @@ class Sam3RuntimeTests(unittest.TestCase):
         self.outputs.presence_logits.fill_(-10.0)
         result = self.instances()
         self.assertEqual(len(result["masks"]), 0)
+        # Require the computed entries to match the expected array exactly. For discrete class
+        # IDs, even a one-pixel discrepancy is meaningful; there is no floating-point tolerance
+        # here.
         np.testing.assert_array_equal(
             union_instances(result["masks"].numpy(), (4, 6)),
             np.zeros((4, 6), bool),

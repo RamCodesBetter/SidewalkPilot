@@ -69,6 +69,9 @@ class Detector:
 
     def predict(self, im):
         torch = self.torch
+        # This context tells PyTorch not to record an operation history for backward. It saves
+        # overhead on predictions, but it does not set a module to eval mode, load weights, or
+        # select the GPU.
         with torch.inference_mode(), torch.autocast("cuda", dtype = torch.bfloat16):
             pixels = self.processor(images = im, return_tensors = "pt").pixel_values.to("cuda")
             backbone = self.model.backbone.forward_image(pixels)
@@ -126,6 +129,8 @@ class Detector:
             fg = labels == 1
             region = anchored(fg)
 
+            # Require equal shapes and corresponding values. This is an exact array comparison,
+            # not a tolerance-based floating-point comparison or a visual similarity score.
             if region is None or not np.array_equal(region, fg) or (labels == 0).mean() < 0.03:
                 return None, ["invalid_final_corridor"], {}
 
@@ -192,6 +197,8 @@ def work(args):
         and all(a["day"] in m["train_days"] for a in r["aliases"])
     ]
     assert len(rows) == len({r["id"] for r in rows})
+    # Construct a separate pseudorandom generator initialized from 220611. Repeating its seed and
+    # input order reproduces its choices without having to reset the process-wide random stream.
     random.Random(220611).shuffle(rows)
     source = Path(m["source"])
     contract = dict(
@@ -255,6 +262,8 @@ def work(args):
                 )
 
         tmp.replace(out / "STATUS.txt")
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         print(json.dumps(summary), flush = True)
 
         if args.mac:

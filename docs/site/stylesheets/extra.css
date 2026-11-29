@@ -35,6 +35,9 @@
   background: #fff;
 }
 
+/* The space is a descendant selector: this rule applies to images inside a project-diagram */
+/* container. It controls how the browser lays out the image, not the dimensions or contents of */
+/* the source diagram file. */
 .project-diagram img {
   display: block;
   width: 100%;

@@ -8,6 +8,9 @@ def init_csv_logger(csv_filename, csv_headers):
     # under the same column header.
     try:
         csv_file = open(csv_filename, "a", newline = "")
+        # csv_file is the open stream; writer is an adapter that quotes delimiters and emits
+        # columns to that stream when writerow is called. Returning both lets the caller write
+        # rows and close the underlying file separately.
         csv_writer = csv.writer(csv_file)
 
         if csv_file.tell() == 0:

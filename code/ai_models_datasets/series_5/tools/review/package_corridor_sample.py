@@ -29,6 +29,9 @@ def package(root, out):
 
     for r in pool:
         img = cv2.imread(str(source / r["image"]), cv2.IMREAD_REDUCED_COLOR_8)
+        # The conversion flag names the source and destination color conventions. It transforms
+        # data values or channel order; simply naming a variable rgb would not convert a BGR
+        # image.
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
         features.append(
             [
@@ -90,6 +93,9 @@ def package(root, out):
     for n, j in enumerate(chosen, 1):
         r = pool[j]
         path, mask = source / r["image"], root / r["candidates"]
+        # Decode str(mask) into an array. With default color loading OpenCV gives BGR channel
+        # order, not PIL's RGB; an unreadable path can return None rather than a valid empty
+        # image.
         a = cv2.imread(str(mask), cv2.IMREAD_UNCHANGED)
         assert (
             sha256(path) == r["source_sha256"]
@@ -124,6 +130,9 @@ def package(root, out):
         over = Image.composite(
             Image.blend(orig, Image.new("RGB", orig.size, "lime"), 0.45),
             orig,
+            # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will
+            # look almost black when displayed as grayscale, even though those IDs are distinct
+            # and valid.
             Image.fromarray(a == 1),
         )
 
@@ -153,6 +162,8 @@ def package(root, out):
         "lucide.min.js",
         "LUCIDE-LICENSE.txt",
     ):
+        # Copy file contents and attempt to preserve metadata such as modification time. The new
+        # path is a distinct file, not a reference that follows later changes to the source.
         shutil.copy2(
             Path(__file__).parent / "assets" / name,
             out / ("index.html" if name == "comparison.html" else name),

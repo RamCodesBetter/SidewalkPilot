@@ -75,6 +75,9 @@ def main():
             v = float(joy.get_axis(args.axis))
             t = time.time()
             dt = t - prev_t
+            # Subtract the previous axis position from the current one and divide the absolute
+            # displacement by dt seconds. The result is axis-units per second, not servo degrees
+            # per second; the dt guard avoids dividing by a nearly zero interval.
             speed = abs(v - prev_v) / dt if dt > 1e-4 else 0.0
 
             if speed > peak:

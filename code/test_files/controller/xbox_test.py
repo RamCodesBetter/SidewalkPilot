@@ -69,6 +69,8 @@ add_message("Look at the console for detailed output.", GREEN)
 add_message("Press ESC or close window to quit.", GREEN)
 
 while running:
+    # Remove pending input events from Pygame's queue. These are transitions since the last drain;
+    # they are different from asking a joystick for its current axis position.
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
@@ -123,6 +125,8 @@ while running:
         screen.blit(text_surface, (50, y_offset))
         y_offset += text_surface.get_height() + 5
 
+    # Present the newly drawn surface in the display window. Changing pixels on the drawing
+    # surface and making that frame visible are separate steps.
     pygame.display.flip()
     pygame.time.Clock().tick(30)  # Limit frame rate
 

@@ -45,6 +45,8 @@ def main():
     if not image_path.exists():
         raise SystemExit(f"Image not found: {image_path}")
 
+    # Decode str(image_path) into an array. With default color loading OpenCV gives BGR channel
+    # order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     frame = cv2.imread(str(image_path))
 
     if frame is None:
@@ -65,6 +67,8 @@ def main():
     print(f"Input image: {image_path}")
     print(f"Annotated image: {output_path}")
     print("Analysis:")
+    # Serialize Python values to JSON text. This returns a string; writing bytes to a file or a
+    # socket is a separate operation.
     print(json.dumps(analysis, indent = 2))
 
     if args.json_output:

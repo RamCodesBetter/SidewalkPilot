@@ -36,6 +36,9 @@ class FixedAdaptivePool4x8(nn.Module):
             end = ((index + 1) * input_width + output_width - 1) // output_width
             columns.append(inputs[:, :, :, start:end].mean(dim = 3, keepdim = True))
 
+        # Join tensors along an existing dimension. The dimension of concatenation grows by the
+        # sum of their sizes; all other dimensions must agree. This differs from stacking, which
+        # creates a new dimension.
         pooled_row = torch.cat(columns, dim = 3)
         return pooled_row.repeat(1, 1, 4, 1)
 
@@ -89,6 +92,9 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
         scale = 85.0 if version.startswith("2.") else 86.0
         model = SteeringAutonomyV2(output_scale_deg = scale)
         checkpoint = torch.load(source, map_location = "cpu", weights_only = False)
+        # A state_dict maps parameter and buffer names to tensors. Copy the saved values from
+        # _state_dict(checkpoint) into the layers of the model already constructed here. This
+        # restores learned numbers, not the Python implementation of forward().
         model.load_state_dict(_state_dict(checkpoint), strict = True)
         model.eval()
 
@@ -97,6 +103,9 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
 
         model.head[0] = FixedAdaptivePool4x8()
 
+        # Inside this block PyTorch does not build the gradient graph for normal tensor
+        # operations. The forward calculation still runs; disabling gradients and changing dropout
+        # or normalization behavior are separate choices.
         with torch.no_grad():
             replacement = model(example)
 
@@ -121,6 +130,8 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
             ort = None
 
         if ort is not None:
+            # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model;
+            # creating it is separate from supplying input arrays to session.run().
             session = ort.InferenceSession(str(destination), providers = ["CPUExecutionProvider"])
             actual = torch.from_numpy(
                 session.run(None, {session.get_inputs()[0].name: example.numpy()})[0]

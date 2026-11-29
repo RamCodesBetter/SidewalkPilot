@@ -27,6 +27,8 @@ class BlockingFakeClient:
     timeout = 0.4
 
     def __init__(self):
+        # An Event is a thread-safe flag. One thread can set it while another waits or checks
+        # is_set(); unlike a data queue, it does not count how many times it was set.
         self.status_started = threading.Event()
         self.release_status = threading.Event()
         self.inference_finished = threading.Event()
@@ -85,6 +87,9 @@ class RecordingFakeClient:
         return True
 
     def wait_for_inferences(self, count, timeout = 0.5):
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         deadline = time.monotonic() + timeout
         with self._condition:
             while len(self.infer_calls) < count and time.monotonic() < deadline:
@@ -108,6 +113,9 @@ class AsyncJetsonClientTest(unittest.TestCase):
         failed_socket.connect.side_effect = OSError("Jetson offline")
         client = JetsonSteeringClient("10.42.0.2")
 
+        # Temporarily replace the object at the named lookup path and restore it on context exit.
+        # Patch the name the code under test actually reads, not merely the original definition
+        # elsewhere.
         with mock.patch("rc_car_app.jetson_client.socket.socket", return_value = failed_socket):
             self.assertFalse(client.connect())
 
@@ -125,6 +133,9 @@ class AsyncJetsonClientTest(unittest.TestCase):
         try:
             self.assertTrue(fake.status_started.wait(timeout = 0.2))
 
+            # Read a high-resolution elapsed-time clock. Only the difference between two readings
+            # represents a duration; a GPU operation may require synchronization before its
+            # completion is actually timed.
             started = time.perf_counter()
             first_sequence = client.submit("old-frame", model_version = "3.3")
             second_sequence = client.submit("latest-frame", model_version = "3.4")

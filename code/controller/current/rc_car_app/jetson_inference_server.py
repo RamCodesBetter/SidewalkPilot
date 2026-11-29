@@ -65,6 +65,8 @@ _MAX_JPEG_BYTES = 16 * 1024 * 1024
 def _version_key(version):
     """Sort numeric versions first, then a release suffix (3.4 < 3.4b < 4.0a...)."""
     v = str(version).strip().lower()
+    # Require the entire string to satisfy the pattern. A substring match would allow trailing or
+    # leading text that does not belong to the expected identifier.
     match = re.fullmatch(r"(\d+)\.(\d+)([a-z]*)", v)
 
     if match is None:
@@ -209,6 +211,9 @@ if torch is not None:
             super().__init__()
             self.output_scale_deg = float(output_scale_deg)
             self.backbone = nn.Sequential(
+                # Construct a layer with learned spatial filters. in_channels describes the depth
+                # of each input patch; out_channels counts the feature maps produced. Constructing
+                # the layer registers weights; passing a tensor through it applies them.
                 nn.Conv2d(3, 24, 5, stride = 2),
                 nn.BatchNorm2d(24),
                 nn.ELU(inplace = True),
@@ -226,6 +231,9 @@ if torch is not None:
                 nn.ELU(inplace = True),
             )
             self.head = nn.Sequential(
+                # Pool each channel down to the requested output grid. The output size is
+                # specified in cells, not as a fixed kernel width, so the following layer can
+                # receive a predictable spatial shape.
                 nn.AdaptiveAvgPool2d((4, 8)),
                 nn.Flatten(),
                 nn.Linear(64 * 4 * 8, 256),
@@ -266,6 +274,9 @@ if torch is not None:
             self.head = nn.Sequential(
                 nn.AdaptiveAvgPool2d((6, 10)),
                 nn.Flatten(),
+                # Register a learned weight matrix and optional bias. The last input dimension
+                # must match in_features; each output feature is a weighted sum across that
+                # dimension, not a separate copy of the input.
                 nn.Linear(160 * 6 * 10, 512),
                 nn.ELU(inplace = True),
                 nn.Dropout(p = 0.18),
@@ -285,6 +296,9 @@ if torch is not None:
 def apply_clahe_bgr(frame):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
+    # Construct a contrast equalizer for local image tiles. The clip limit curbs histogram peaks
+    # and the grid size controls the tile layout. The constructor returns an operator; apply()
+    # performs the actual equalization.
     v = cv2.createCLAHE(clipLimit = 2.0, tileGridSize = (8, 8)).apply(v)
     return cv2.cvtColor(cv2.merge((h, s, v)), cv2.COLOR_HSV2BGR)
 
@@ -296,6 +310,8 @@ def preprocess(frame_bgr, width, height, use_clahe):
     img = cv2.resize(frame_bgr, (width, height), interpolation = cv2.INTER_AREA)
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5  # -> [-1, 1]  (matches vision.py)
+    # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to C,H,W
+    # changes where the channel index goes, not whether channel zero is red or blue.
     img = np.transpose(img, (2, 0, 1))  # HWC -> CHW
     return img[np.newaxis, ...].astype(np.float32)  # NCHW
 
@@ -329,6 +345,8 @@ def _softmax9(logits):
 def _decode_hybrid18(raw):
     logits = raw[:9]
     offset_raw = raw[9:18]
+    # Return the index of a maximum, not the maximum score itself. The chosen axis determines
+    # whether that index identifies a class, a candidate, or a position in a flattened array.
     cls = int(np.argmax(_softmax9(logits)))
     offset = float(1.0 / (1.0 + np.exp(-offset_raw[cls])))
     lo = float(_S3_HYBRID_LO[cls])
@@ -361,6 +379,8 @@ def decode_output(values):
         hi = float(_S3_HYBRID_HI[cls])
         steer = lo + float(offset[cls]) * (hi - lo)  # place inside the picked bucket
         throttle = float(1.0 / (1.0 + np.exp(-flat[2 * k])))  # throttle head (off in training)
+        # Limit values below and above the two supplied bounds. This is saturation, not rescaling:
+        # numbers already in range keep their original values.
         return float(np.clip(steer, 0.0, 180.0)), throttle
 
     if n >= 2:  # 2 -> Series 3.0 unit controls
@@ -422,6 +442,9 @@ class SteeringModel:
                 f"expected {self.history_steps} steering-history values, got {len(history)}"
             )
 
+        # Return a Boolean for each number indicating whether it is neither NaN nor infinity. A
+        # finite value can still be outside the valid range, so this does not replace range
+        # checks.
         if not all(np.isfinite(value) and 0.0 <= value <= 180.0 for value in history):
             raise ValueError("steering history must contain finite values in 0..180 degrees")
 
@@ -493,6 +516,8 @@ class SteeringModel:
                     flush = True,
                 )
 
+            # Open an ONNX graph in ONNX Runtime. The returned session holds an executable model;
+            # creating it is separate from supplying input arrays to session.run().
             self.session = ort.InferenceSession(model_path, providers = providers)
             inputs = self.session.get_inputs()
             image_input = next((item for item in inputs if len(item.shape) == 4), inputs[0])
@@ -527,6 +552,9 @@ class SteeringModel:
                 sd = obj.get("state_dict", obj)
                 try:
                     model = SidewalkPilotV3()
+                    # A state_dict maps parameter and buffer names to tensors. Copy the saved
+                    # values from sd into the layers of the model already constructed here. This
+                    # restores learned numbers, not the Python implementation of forward().
                     model.load_state_dict(sd)  # S3 (2-out)
                 except Exception:
                     model = SteeringAutonomyV2(steer_scale)
@@ -576,6 +604,9 @@ class SteeringModel:
             out = self.session.run(None, feeds)[0]
         else:
             with torch.no_grad():
+                # Wrap x as a PyTorch tensor. When the NumPy array and tensor share CPU storage,
+                # changing one can change the other; wrapping an array does not transfer it to the
+                # GPU.
                 out = self.model(torch.from_numpy(x).to(self.device)).detach().cpu().numpy()
 
         steer, throttle = decode_output(out)
@@ -646,6 +677,9 @@ def _recv_request(conn):
             if hpayload is None:
                 return None
 
+            # Decode packed bytes according to the format string. Byte order and field widths
+            # determine the numeric values; the return is a tuple even when the format describes
+            # one number.
             target_history = struct.unpack(f">{hcount}f", hpayload)
 
     hdr = _recv_exact(conn, 4)
@@ -787,6 +821,9 @@ def serve(model, host, port):
                         print(f"[jon] rejected steering history: {exc}", flush = True)
                         break
 
+                # Read a high-resolution elapsed-time clock. Only the difference between two
+                # readings represents a duration; a GPU operation may require synchronization
+                # before its completion is actually timed.
                 t_inf = time.perf_counter()
 
                 try:

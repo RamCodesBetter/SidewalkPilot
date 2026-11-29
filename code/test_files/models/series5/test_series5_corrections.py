@@ -41,6 +41,8 @@ class CorrectionTests(unittest.TestCase):
         pixels = decode_runs([0, 2, 1, 2, 255, 2], (2, 3))
         np.testing.assert_array_equal(pixels, [[0, 0, 1], [1, 255, 255]])
         self.assertEqual(
+            # Build a SHA-256 digest from bytes. The digest identifies the exact byte sequence,
+            # not visual similarity: re-encoding the same photograph can change the hash.
             hashlib.sha256(pixels.tobytes()).hexdigest(),
             hashlib.sha256(bytes([0, 0, 1, 1, 255, 255])).hexdigest(),
         )
@@ -78,6 +80,9 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(metrics(np.zeros_like(pred), ref)["fn"], 2)
 
     def test_empty_and_all_ignored_are_not_perfect_scores(self):
+        # Allocate a new array of the requested shape with every element set to the fill value.
+        # Subsequent indexed writes replace selected entries; unselected entries retain that
+        # initial meaning.
         for ref in (np.zeros((2, 2), np.uint8), np.full((2, 2), 255, np.uint8)):
             self.assertIsNone(metrics(np.zeros((2, 2), bool), ref)["iou"])
 
@@ -92,6 +97,8 @@ class CorrectionTests(unittest.TestCase):
             metric_counts(np.zeros((2, 2), bool), np.full((2, 2), 2))
 
     def test_asset_path_cannot_escape_input_tree(self):
+        # Create an isolated directory for the lifetime of the context. Files left inside are
+        # cleaned up at exit, so a result meant to survive must be moved or copied out first.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "inside").mkdir()
@@ -141,6 +148,9 @@ class CorrectionTests(unittest.TestCase):
             path = root / "export.json"
             path.write_text(json.dumps(export))
 
+            # The test succeeds only if the block raises the requested exception and its message
+            # matches the pattern. Raising some other error is not evidence that the intended
+            # guard worked.
             with self.assertRaisesRegex(ValueError, "drafts"):
                 load_references(path, selection, False)
 

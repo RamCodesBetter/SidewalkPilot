@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Train Series 4.1 CF with current-dominant future trajectory supervision."""
 
+# run_fixed_experiment is a function defined in series_4_common.py, not a model class. Read its
+# four positional arguments in order: "4.1fg" names the experiment, "cf" selects the input/output
+# contract, "4.1f" names the final checkpoint, and "4.1g" names the best checkpoint. They describe
+# one training run, not four different networks.
 from series_4_common import run_fixed_experiment
 
 

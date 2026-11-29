@@ -8,6 +8,9 @@ const { chromium } = require("playwright");
 // Compute the expected numbers from the fixture, rather than treating the text already
 // displayed by the page as the answer key.
 function expected(frame, side) {
+  // Read value/count pairs as runs, not as x/y coordinates. For example [1,3,0,2] represents five
+  // pixels: three sidewalk followed by two background. The scorer needs the expanded positions to
+  // compare predictions pixel for pixel.
   const decode = (rle) => {
     const out = [];
     for (let i = 0; i < rle.length; i += 2) for (let n = 0; n < rle[i + 1]; n++) out.push(rle[i]);

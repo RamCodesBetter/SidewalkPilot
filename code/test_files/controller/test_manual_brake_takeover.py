@@ -44,6 +44,9 @@ class FailingOutput:
 
     @value.setter
     def value(self, value):
+        # This fake output records the requested value even when the write fails. The list lets
+        # the test distinguish "the controller never tried to brake" from "it tried and the output
+        # rejected the write."
         self.attempts.append(value)
         raise OSError("output unavailable")
 

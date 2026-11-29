@@ -22,6 +22,9 @@ def geometry(fg):
     # A proposal score describes confidence, not whether the region is the near-camera path.
     # Geometry is evaluated separately.
     h, w = fg.shape
+    # OpenCV groups touching nonzero pixels and returns a count, a component-ID grid, statistics
+    # and centroids. Index 0 represents background. Component IDs describe connected shapes, not
+    # semantic classes like sidewalk.
     _, lab, stats, _ = cv2.connectedComponentsWithStats(fg.astype("uint8"), connectivity = 8)
     ids, hits = np.unique(lab[int(0.9 * h) :, int(0.35 * w) : int(0.65 * w)], return_counts = True)
     anchors = [i for i, n in zip(ids, hits) if i and n > 0.003 * h * w]
@@ -45,6 +48,8 @@ def replay(detector, photo, stem, out):
         img = rgb.copy()
         img[mask] = 0.55 * img[mask] + 0.45 * np.array([0, 210, 150])
         name = f"{stem}-{suffix}.jpg"
+        # Interpret the NumPy grid as image samples. A class-ID array containing 0 and 1 will look
+        # almost black when displayed as grayscale, even though those IDs are distinct and valid.
         Image.fromarray(img).save(out / name, quality = 92)
         return name
 
@@ -215,6 +220,8 @@ def run(history, out):
     detector = campaign.Detector()
     frames = []
 
+    # Create an isolated directory for the lifetime of the context. Files left inside are cleaned
+    # up at exit, so a result meant to survive must be moved or copied out first.
     with tempfile.TemporaryDirectory(dir = out.parent) as tmp:
         root = Path(tmp) / "viewer"
         root.mkdir()
@@ -250,6 +257,8 @@ def run(history, out):
             frames = frames,
         )
         campaign.write_json(root / "diagnostics.json", manifest)
+        # Serialize Python values to JSON text. This returns a string; writing bytes to a file or
+        # a socket is a separate operation.
         (root / "data.js").write_text("const frames=" + json.dumps(frames) + ";")
         shutil.copyfile(
             campaign.workspace.source_path("deferred-diagnostics.html"), root / "index.html"

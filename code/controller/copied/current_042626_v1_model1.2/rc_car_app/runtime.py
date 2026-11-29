@@ -85,6 +85,8 @@ from .logging_utils import init_csv_logger, log_data_to_csv
 from .hub75_dashboard import Hub75DashboardSender
 from .vision import WebcamVisionProcessor
 
+# An Event is a thread-safe flag. One thread can set it while another waits or checks is_set();
+# unlike a data queue, it does not count how many times it was set.
 shutdown_flag = threading.Event()
 current_photo_run_dir: Path | None = None
 
@@ -277,6 +279,9 @@ def update_dashboard_page_selection(state, metrics) -> None:
         metrics.dashboard_page_axis_latched = False
         return
 
+    # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+    # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+    # timestamp.
     now = time.monotonic()
 
     if direction != metrics.dashboard_page_axis_direction:
@@ -1019,6 +1024,8 @@ def run(model_choice = None):
             f"(idle exit {HUB75_DASHBOARD_IDLE_EXIT_SEC:.1f}s)."
         )
 
+    # Create a clock that can pace successive frames. Its tick rate is a loop timing tool, not a
+    # change to the display hardware's refresh setting.
     clock = pygame.time.Clock()
     last_update_time = time.time()
     last_log_time = time.time()
@@ -1029,6 +1036,8 @@ def run(model_choice = None):
             dt = current_loop_time - last_update_time
             last_update_time = current_loop_time
 
+            # Remove pending input events from Pygame's queue. These are transitions since the
+            # last drain; they are different from asking a joystick for its current axis position.
             for event in pygame.event.get():
                 if DEBUG_CONTROLLER_INPUTS and event.type in (
                     pygame.JOYAXISMOTION,

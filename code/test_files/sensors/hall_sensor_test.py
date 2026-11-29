@@ -39,6 +39,9 @@ print(f"Initializing Hall sensor on GPIO {HALL_SENSOR_GPIO_PIN}...")
 try:
     # Use pull_up=True if the sensor pulls the line low when active (common)
     # If your sensor is active-high, you might need pull_up=False or no pull_up
+    # The first argument identifies the BCM input pin. pull_up enables a resistor to bias an
+    # otherwise open input high; it does not provide a wheel speed. Counts come from the
+    # activation callbacks registered on the returned device.
     hall_sensor = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up = True)
     print(f"Hall sensor initialized. Current state: {hall_sensor.value}")
 

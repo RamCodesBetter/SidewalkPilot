@@ -46,6 +46,9 @@ class Hub75DashboardSender:
         ):
             return True
 
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         now = time.monotonic()
 
         if now - self.last_connect_attempt < self.connect_retry_sec:
@@ -93,6 +96,9 @@ class Hub75DashboardSender:
             return False
 
         try:
+            # Open a serial-port connection. The device identifies the endpoint and the baud rate
+            # sets the bit rate; a successful open does not prove that incoming bytes are
+            # complete, valid sensor packets.
             self.serial_handle = serial.Serial(
                 self.serial_port, self.baud_rate, timeout = 0, write_timeout = 0
             )
@@ -190,6 +196,8 @@ class Hub75DashboardSender:
 
     def _write_payload(self, payload, send_time_monotonic: float) -> bool:
         try:
+            # Serialize Python values to JSON text. This returns a string; writing bytes to a file
+            # or a socket is a separate operation.
             encoded = (json.dumps(payload) + "\n").encode("utf-8")
 
             if self.transport == "udp":

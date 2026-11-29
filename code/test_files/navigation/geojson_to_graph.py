@@ -87,6 +87,8 @@ def label(i):
 
 def haversine(a, b):
     radius_m = 6371000
+    # Convert an angle from degrees to radians before using trigonometric functions. Ninety
+    # degrees becomes pi/2; the physical angle has not changed.
     lat1, lon1 = math.radians(a[1]), math.radians(a[0])
     lat2, lon2 = math.radians(b[1]), math.radians(b[0])
     dlat = lat2 - lat1

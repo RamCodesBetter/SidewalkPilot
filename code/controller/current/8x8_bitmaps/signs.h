@@ -120,4 +120,8 @@ const uint8_t IMAGES[][8] = {{0b00000000, 0b00000000, 0b00001000, 0b00001000, 0b
                               0b01000001, 0b01000001, 0b01111111},
                              {0b00000000, 0b00100101, 0b01010101, 0b01110101, 0b01010101,
                               0b01010101, 0b01010101, 0b01010101}};
+// sizeof(IMAGES) counts bytes in this entire array, not the number of characters drawn. Each
+// uint8_t is one byte and exactly eight bytes form one glyph, so dividing by eight gives the
+// number of valid glyph indices. This calculation works on the array itself, not on a pointer to
+// it.
 const int IMAGES_LEN = sizeof(IMAGES) / 8;

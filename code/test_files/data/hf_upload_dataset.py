@@ -89,6 +89,9 @@ def main():
     if not args.folder and not args.tar:
         sys.exit("give either --tar (preferred for image sets) or --folder")
 
+    # HfApi constructs a client for the Hugging Face Hub. This line does not upload anything. The
+    # later upload call chooses the local artifact, destination repository and destination path;
+    # authentication determines whether the write is allowed.
     api = HfApi()
     api.create_repo(args.repo, repo_type = "dataset", exist_ok = True, private = args.private)
 

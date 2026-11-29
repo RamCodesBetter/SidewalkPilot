@@ -1484,6 +1484,9 @@
 
       // Invert the pan and zoom before hit-testing; a mouse coordinate is not a coordinate in
       // the graph.
+      // The browser reports x and y relative to its view. Undo the current pan and zoom to
+      // express that click in the same coordinate system as the graph; it is still not
+      // automatically a latitude/longitude pair.
       function screenToWorld(sx, sy) {
         return { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale };
       }

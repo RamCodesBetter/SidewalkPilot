@@ -75,6 +75,8 @@ def preprocess(img_bgr):
         cv2.resize(img_bgr, (224, 224), interpolation = cv2.INTER_AREA), cv2.COLOR_BGR2RGB
     )
     x = (rgb.astype(np.float32) / 255.0 - CLIP_MEAN) / CLIP_STD
+    # Reorder axes without reinterpreting channel values. For an image, changing H,W,C to C,H,W
+    # changes where the channel index goes, not whether channel zero is red or blue.
     return np.transpose(x, (2, 0, 1))
 
 
@@ -91,6 +93,9 @@ def embed_images(model, dataset_dir, names, device, batch_size):
         if not buf:
             return
 
+        # Wrap np.stack(buf) as a PyTorch tensor. When the NumPy array and tensor share CPU
+        # storage, changing one can change the other; wrapping an array does not transfer it to
+        # the GPU.
         px = torch.from_numpy(np.stack(buf)).to(device)
         f = model.get_image_features(pixel_values = px)
         f = torch.nn.functional.normalize(f, dim = 1)
@@ -99,6 +104,9 @@ def embed_images(model, dataset_dir, names, device, batch_size):
         idx.clear()
 
     for i, name in enumerate(names):
+        # Decode str(dataset_dir / name) into an array. With default color loading OpenCV gives
+        # BGR channel order, not PIL's RGB; an unreadable path can return None rather than a valid
+        # empty image.
         im = cv2.imread(str(dataset_dir / name), cv2.IMREAD_COLOR)
 
         if im is None:
@@ -138,6 +146,9 @@ def thumb_b64(dataset_dir, name, width = 150):
         return ""
 
     h, w = img.shape[:2]
+    # Resample pixels onto a new grid. OpenCV's explicit size tuple is (width, height), whereas
+    # image.shape starts with (height, width). Swapping them changes which geometry the model
+    # sees.
     img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation = cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
     return base64.b64encode(jpg.tobytes()).decode("ascii") if ok else ""

@@ -33,6 +33,8 @@ try:
 
     # Attempt to flip with OpenCV
     print(f"Attempting to flip photo: {original_filename}")
+    # Decode original_filename into an array. With default color loading OpenCV gives BGR channel
+    # order, not PIL's RGB; an unreadable path can return None rather than a valid empty image.
     img = cv2.imread(original_filename)
 
     if img is not None:

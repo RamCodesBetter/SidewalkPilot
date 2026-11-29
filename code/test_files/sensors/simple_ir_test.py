@@ -33,6 +33,9 @@ try:
     time.sleep(2)  # Give a moment before starting loop
 
     while True:
+        # value is gpiozero's logical activation state, not a voltage in volts. pull_up and
+        # active-state conventions matter when comparing that number to the sensor LED or a
+        # multimeter reading on the pin.
         sensor_value = ir_sensor.value
 
         if sensor_value == 0:

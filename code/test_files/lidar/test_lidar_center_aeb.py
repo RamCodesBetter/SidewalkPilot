@@ -37,6 +37,8 @@ def point(lateral_m, forward_m, confidence = 200):
         is_valid = True,
         confidence = confidence,
         distance_mm = int(round(distance_m * 1000.0)),
+        # atan2 takes two components and preserves their signs to recover the quadrant. Its result
+        # is an angle in radians, not a distance; argument order matters.
         angle_deg = math.degrees(math.atan2(lateral_m, forward_m)),
     )
 
@@ -46,6 +48,9 @@ class LidarCenterAebTest(unittest.TestCase):
         parser = LidarParser("unused", 230400)
         sample = point(0.0, 2.0)
         parser.last_full_scan_points = [sample]
+        # This clock is for elapsed intervals: subtract two readings to get seconds. Its origin is
+        # unspecified, so do not interpret a reading as a date or compare it to a wall-clock
+        # timestamp.
         parser.last_scan_time = time.monotonic()
 
         scan, fresh = parser.get_latest_scan_state()
@@ -85,6 +90,8 @@ class LidarCenterAebTest(unittest.TestCase):
             -0.70,
             0.70,
         ):
+            # Associate a case label with an individual trial inside one test. A failure
+            # identifies the particular inputs rather than only the enclosing test method.
             with self.subTest(lateral_m = lateral_m):
                 result = lidar_avoidance.evaluate([point(lateral_m, forward_m)])
                 self.assertFalse(result["stop"])
@@ -240,6 +247,9 @@ class LidarCenterAebTest(unittest.TestCase):
         jetson = LatestJetson()
         policy = lidar_avoidance.evaluate([], enabled = True)
 
+        # Read a high-resolution elapsed-time clock. Only the difference between two readings
+        # represents a duration; a GPU operation may require synchronization before its completion
+        # is actually timed.
         started = time.perf_counter()
         throttle, brake = runtime.apply_autonomous_controls(
             state,
