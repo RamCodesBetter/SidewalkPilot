@@ -82,7 +82,7 @@ def resolve_model_path(spec, extra_dir=None):
         for d in dirs:
             for ext in (".onnx", ".pt", ".pth"):
                 for cand in sorted(d.glob(f"SidewalkPilot-v*{ext}")):
-                    ver = cand.stem[len("SidewalkPilot-v"):]
+                    ver = cand.stem[len("SidewalkPilot-v") :]
                     found.setdefault(ver, str(cand))
         if not found:
             raise SystemExit(f"[jon] no SidewalkPilot-v* models in {[str(d) for d in dirs]}")
@@ -100,14 +100,16 @@ def resolve_model_path(spec, extra_dir=None):
             cand = d / f"SidewalkPilot-v{spec}{ext}"
             if cand.exists():
                 return str(cand)
-    raise SystemExit(f"[jon] model '{spec}' not found: no such file, and no "
-                     f"SidewalkPilot-v{spec}.(onnx|pt|pth) in {[str(d) for d in dirs]}")
+    raise SystemExit(
+        f"[jon] model '{spec}' not found: no such file, and no "
+        f"SidewalkPilot-v{spec}.(onnx|pt|pth) in {[str(d) for d in dirs]}"
+    )
 
 
 # Per-model preprocessing policy -- MIRRORS the Pi's vision.py (steering_uses_clahe /
 # steering_output_scale_deg). The Pi sends only a version string each frame, so Jon must
 # apply the SAME CLAHE + output-scale the model was trained with, not a fixed startup flag.
-_CLAHE_VERSIONS = {"2.0", "2.0b"}          # the only HSV-CLAHE-trained models (see vision.py)
+_CLAHE_VERSIONS = {"2.0", "2.0b"}  # the only HSV-CLAHE-trained models (see vision.py)
 
 # The filename is part of the deployed model contract. Validate it against the
 # ONNX graph so an accidentally renamed or incorrectly exported model cannot
@@ -132,7 +134,7 @@ def _version_from_path(model_path):
     """'.../SidewalkPilot-v2.0b.onnx' -> '2.0b'. None if the filename isn't a versioned model."""
     stem = Path(model_path).stem
     prefix = "SidewalkPilot-v"
-    return stem[len(prefix):] if stem.startswith(prefix) else None
+    return stem[len(prefix) :] if stem.startswith(prefix) else None
 
 
 def _preproc_policy_for_version(version):
@@ -185,22 +187,38 @@ except ImportError:
 
 # --- bundled model archs (so a raw .pth state-dict loads standalone on the Jetson) ---
 if torch is not None:
+
     class SteeringAutonomyV2(nn.Module):  # Series 1/2 — 1 output, degrees
         def __init__(self, output_scale_deg=86.0):
             super().__init__()
             self.output_scale_deg = float(output_scale_deg)
             self.backbone = nn.Sequential(
-                nn.Conv2d(3, 24, 5, stride=2), nn.BatchNorm2d(24), nn.ELU(inplace=True),
-                nn.Conv2d(24, 36, 5, stride=2), nn.BatchNorm2d(36), nn.ELU(inplace=True),
-                nn.Conv2d(36, 48, 5, stride=2), nn.BatchNorm2d(48), nn.ELU(inplace=True),
-                nn.Conv2d(48, 64, 3, stride=1), nn.BatchNorm2d(64), nn.ELU(inplace=True),
-                nn.Conv2d(64, 64, 3, stride=1), nn.BatchNorm2d(64), nn.ELU(inplace=True),
+                nn.Conv2d(3, 24, 5, stride=2),
+                nn.BatchNorm2d(24),
+                nn.ELU(inplace=True),
+                nn.Conv2d(24, 36, 5, stride=2),
+                nn.BatchNorm2d(36),
+                nn.ELU(inplace=True),
+                nn.Conv2d(36, 48, 5, stride=2),
+                nn.BatchNorm2d(48),
+                nn.ELU(inplace=True),
+                nn.Conv2d(48, 64, 3, stride=1),
+                nn.BatchNorm2d(64),
+                nn.ELU(inplace=True),
+                nn.Conv2d(64, 64, 3, stride=1),
+                nn.BatchNorm2d(64),
+                nn.ELU(inplace=True),
             )
             self.head = nn.Sequential(
-                nn.AdaptiveAvgPool2d((4, 8)), nn.Flatten(),
-                nn.Linear(64 * 4 * 8, 256), nn.ELU(inplace=True), nn.Dropout(p=0.10),
-                nn.Linear(256, 64), nn.ELU(inplace=True),
-                nn.Linear(64, 1), nn.Tanh(),
+                nn.AdaptiveAvgPool2d((4, 8)),
+                nn.Flatten(),
+                nn.Linear(64 * 4 * 8, 256),
+                nn.ELU(inplace=True),
+                nn.Dropout(p=0.10),
+                nn.Linear(256, 64),
+                nn.ELU(inplace=True),
+                nn.Linear(64, 1),
+                nn.Tanh(),
             )
 
         def forward(self, x):
@@ -210,19 +228,38 @@ if torch is not None:
         def __init__(self):
             super().__init__()
             self.backbone = nn.Sequential(
-                nn.Conv2d(3, 32, 5, stride=2, padding=2), nn.BatchNorm2d(32), nn.ELU(inplace=True),
-                nn.Conv2d(32, 48, 5, stride=2, padding=2), nn.BatchNorm2d(48), nn.ELU(inplace=True),
-                nn.Conv2d(48, 64, 5, stride=2, padding=2), nn.BatchNorm2d(64), nn.ELU(inplace=True),
-                nn.Conv2d(64, 96, 3, stride=2, padding=1), nn.BatchNorm2d(96), nn.ELU(inplace=True),
-                nn.Conv2d(96, 128, 3, stride=1, padding=1), nn.BatchNorm2d(128), nn.ELU(inplace=True),
-                nn.Conv2d(128, 160, 3, stride=1, padding=1), nn.BatchNorm2d(160), nn.ELU(inplace=True),
+                nn.Conv2d(3, 32, 5, stride=2, padding=2),
+                nn.BatchNorm2d(32),
+                nn.ELU(inplace=True),
+                nn.Conv2d(32, 48, 5, stride=2, padding=2),
+                nn.BatchNorm2d(48),
+                nn.ELU(inplace=True),
+                nn.Conv2d(48, 64, 5, stride=2, padding=2),
+                nn.BatchNorm2d(64),
+                nn.ELU(inplace=True),
+                nn.Conv2d(64, 96, 3, stride=2, padding=1),
+                nn.BatchNorm2d(96),
+                nn.ELU(inplace=True),
+                nn.Conv2d(96, 128, 3, stride=1, padding=1),
+                nn.BatchNorm2d(128),
+                nn.ELU(inplace=True),
+                nn.Conv2d(128, 160, 3, stride=1, padding=1),
+                nn.BatchNorm2d(160),
+                nn.ELU(inplace=True),
             )
             self.head = nn.Sequential(
-                nn.AdaptiveAvgPool2d((6, 10)), nn.Flatten(),
-                nn.Linear(160 * 6 * 10, 512), nn.ELU(inplace=True), nn.Dropout(p=0.18),
-                nn.Linear(512, 256), nn.ELU(inplace=True), nn.Dropout(p=0.12),
-                nn.Linear(256, 64), nn.ELU(inplace=True),
-                nn.Linear(64, 2), nn.Tanh(),
+                nn.AdaptiveAvgPool2d((6, 10)),
+                nn.Flatten(),
+                nn.Linear(160 * 6 * 10, 512),
+                nn.ELU(inplace=True),
+                nn.Dropout(p=0.18),
+                nn.Linear(512, 256),
+                nn.ELU(inplace=True),
+                nn.Dropout(p=0.12),
+                nn.Linear(256, 64),
+                nn.ELU(inplace=True),
+                nn.Linear(64, 2),
+                nn.Tanh(),
             )
 
         def forward(self, x):
@@ -241,8 +278,8 @@ def preprocess(frame_bgr, width, height, use_clahe):
         frame_bgr = apply_clahe_bgr(frame_bgr)
     img = cv2.resize(frame_bgr, (width, height), interpolation=cv2.INTER_AREA)
     img = img.astype(np.float32) / 255.0
-    img = (img - 0.5) / 0.5                       # -> [-1, 1]  (matches vision.py)
-    img = np.transpose(img, (2, 0, 1))            # HWC -> CHW
+    img = (img - 0.5) / 0.5  # -> [-1, 1]  (matches vision.py)
+    img = np.transpose(img, (2, 0, 1))  # HWC -> CHW
     return img[np.newaxis, ...].astype(np.float32)  # NCHW
 
 
@@ -280,31 +317,32 @@ def _decode_hybrid18(raw):
 
 def decode_output(values):
     """Model output -> (steering_deg 0..180, throttle 0..1), auto-detected:
-      * [...,18] -> Series 4: decode horizon 0; steering only, throttle=0.
-      * 19 -> Series 3.1+ hybrid: 9 class logits + 9 within-bucket offsets + 1 throttle.
-              softmax the logits, argmax the probabilities, sigmoid that bucket's offset,
-              steer = lo + off*(hi-lo).
-      * 2  -> Series 3.0 unit controls (steer,throttle in [-1,1]).
-      * 1  -> Series 1/2, already in degrees."""
+    * [...,18] -> Series 4: decode horizon 0; steering only, throttle=0.
+    * 19 -> Series 3.1+ hybrid: 9 class logits + 9 within-bucket offsets + 1 throttle.
+            softmax the logits, argmax the probabilities, sigmoid that bucket's offset,
+            steer = lo + off*(hi-lo).
+    * 2  -> Series 3.0 unit controls (steer,throttle in [-1,1]).
+    * 1  -> Series 1/2, already in degrees."""
     series4_raw = _series4_current_raw(values)
     if series4_raw is not None:
         return _decode_hybrid18(series4_raw), 0.0
     flat = np.asarray(values, dtype=np.float32).reshape(-1)
     n = flat.size
-    k = _S3_HYBRID_LO.size                                   # 9 steering classes
-    if n == 2 * k + 1:                                       # 19 -> hybrid head
+    k = _S3_HYBRID_LO.size  # 9 steering classes
+    if n == 2 * k + 1:  # 19 -> hybrid head
         logits = flat[0:k]
-        offset = 1.0 / (1.0 + np.exp(-flat[k:2 * k]))        # sigmoid -> 0..1 fraction
+        offset = 1.0 / (1.0 + np.exp(-flat[k : 2 * k]))  # sigmoid -> 0..1 fraction
         cls = int(np.argmax(_softmax9(logits)))
-        lo = float(_S3_HYBRID_LO[cls]); hi = float(_S3_HYBRID_HI[cls])
-        steer = lo + float(offset[cls]) * (hi - lo)          # place inside the picked bucket
-        throttle = float(1.0 / (1.0 + np.exp(-flat[2 * k]))) # throttle head (off in training)
+        lo = float(_S3_HYBRID_LO[cls])
+        hi = float(_S3_HYBRID_HI[cls])
+        steer = lo + float(offset[cls]) * (hi - lo)  # place inside the picked bucket
+        throttle = float(1.0 / (1.0 + np.exp(-flat[2 * k])))  # throttle head (off in training)
         return float(np.clip(steer, 0.0, 180.0)), throttle
-    if n >= 2:                                               # 2 -> Series 3.0 unit controls
+    if n >= 2:  # 2 -> Series 3.0 unit controls
         u0 = float(np.clip(flat[0], -1.0, 1.0))
         u1 = float(np.clip(flat[1], -1.0, 1.0))
         return 90.0 + 90.0 * u0, (u1 + 1.0) * 0.5
-    return float(flat[0]), 0.0                               # 1 -> Series 1/2 degrees
+    return float(flat[0]), 0.0  # 1 -> Series 1/2 degrees
 
 
 def decode_probs9(values):
@@ -314,7 +352,7 @@ def decode_probs9(values):
         return _softmax9(series4_raw[:9])
     flat = np.asarray(values, dtype=np.float32).reshape(-1)
     k = _S3_HYBRID_LO.size
-    if flat.size == 2 * k + 1:                               # hybrid: first k are class logits
+    if flat.size == 2 * k + 1:  # hybrid: first k are class logits
         return _softmax9(flat[0:k])
     return np.zeros(k, dtype=np.float32)
 
@@ -328,8 +366,8 @@ class SteeringModel:
         self.steer_scale = steer_scale
         self.force_size = force_size
         self.current_version = None
-        self.pinned = False          # True = ignore the Pi's per-frame model choice
-        self.backend = None          # "onnx" or "torch"
+        self.pinned = False  # True = ignore the Pi's per-frame model choice
+        self.backend = None  # "onnx" or "torch"
         self.width = self.height = None
         self.history_input_name = None
         self.history_steps = 0
@@ -402,9 +440,12 @@ class SteeringModel:
             else:
                 providers = ["CPUExecutionProvider"]
             if providers == ["CPUExecutionProvider"]:
-                print("[jon] WARNING: no GPU execution provider available -> running on CPU (slow). "
-                      "Install the JetPack-matched onnxruntime-gpu wheel to get CUDA/TensorRT. "
-                      f"(available: {available})", flush=True)
+                print(
+                    "[jon] WARNING: no GPU execution provider available -> running on CPU (slow). "
+                    "Install the JetPack-matched onnxruntime-gpu wheel to get CUDA/TensorRT. "
+                    f"(available: {available})",
+                    flush=True,
+                )
             self.session = ort.InferenceSession(model_path, providers=providers)
             inputs = self.session.get_inputs()
             image_input = next((item for item in inputs if len(item.shape) == 4), inputs[0])
@@ -424,7 +465,7 @@ class SteeringModel:
                 self.history_steps,
                 self.session.get_outputs()[0].shape,
             )
-            shape = image_input.shape   # [N,3,H,W]
+            shape = image_input.shape  # [N,3,H,W]
             self.height = shape[2] if isinstance(shape[2], int) else None
             self.width = shape[3] if isinstance(shape[3], int) else None
             self.backend = "onnx"
@@ -436,9 +477,11 @@ class SteeringModel:
             if isinstance(obj, dict) and not isinstance(obj, nn.Module):
                 sd = obj.get("state_dict", obj)
                 try:
-                    model = SidewalkPilotV3(); model.load_state_dict(sd)   # S3 (2-out)
+                    model = SidewalkPilotV3()
+                    model.load_state_dict(sd)  # S3 (2-out)
                 except Exception:
-                    model = SteeringAutonomyV2(steer_scale); model.load_state_dict(sd)  # S1/2
+                    model = SteeringAutonomyV2(steer_scale)
+                    model.load_state_dict(sd)  # S1/2
             else:
                 model = obj  # full nn.Module or TorchScript ScriptModule
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -460,18 +503,19 @@ class SteeringModel:
         self.current_version = str(version or spec)
         self.reset_temporal_state()
         contract = f" history={self.history_steps}" if self.history_steps else ""
-        print(f"[jon] model={model_path} (v{self.current_version}) backend={self.backend} "
-              f"input={self.width}x{self.height}{contract} clahe={self.use_clahe} "
-              f"on={providers_used}", flush=True)
+        print(
+            f"[jon] model={model_path} (v{self.current_version}) backend={self.backend} "
+            f"input={self.width}x{self.height}{contract} clahe={self.use_clahe} "
+            f"on={providers_used}",
+            flush=True,
+        )
 
     def infer(self, frame_bgr):
         x = preprocess(frame_bgr, self.width, self.height, self.use_clahe)
         if self.backend == "onnx":
             feeds = {self.input_name: x}
             if self.history_input_name is not None:
-                feeds[self.history_input_name] = np.asarray(
-                    [self.target_history], dtype=np.float32
-                )
+                feeds[self.history_input_name] = np.asarray([self.target_history], dtype=np.float32)
             out = self.session.run(None, feeds)[0]
         else:
             with torch.no_grad():
@@ -485,7 +529,7 @@ class SteeringModel:
         if not np.all(np.isfinite(probabilities)):
             raise RuntimeError("model produced non-finite steering probabilities")
         if self.history_steps:
-            self.target_history = (self.target_history + [float(steer)])[-self.history_steps:]
+            self.target_history = (self.target_history + [float(steer)])[-self.history_steps :]
         return steer, throttle, probabilities
 
 
@@ -561,6 +605,7 @@ _TEMP_CACHE = {"t": 0.0, "cpu": 0.0, "gpu": 0.0}
 def _read_tegra_temps():
     """(cpu_c, gpu_c) from the Jetson thermal zones, cached ~2s. 0.0 if unreadable."""
     import glob
+
     now = time.time()
     if now - _TEMP_CACHE["t"] < 2.0:
         return _TEMP_CACHE["cpu"], _TEMP_CACHE["gpu"]
@@ -612,7 +657,9 @@ def serve(model, host, port):
                     # status ping (no frame): report temps + current ifps, run no inference
                     model.reset_temporal_state()
                     jcpu, jgpu = _read_tegra_temps()
-                    conn.sendall(struct.pack(">15f", 90.0, 0.0, jcpu, jgpu, ifps, 0.0, *([0.0] * 9)))
+                    conn.sendall(
+                        struct.pack(">15f", 90.0, 0.0, jcpu, jgpu, ifps, 0.0, *([0.0] * 9))
+                    )
                     continue
                 # inference rate (EMA) + Jetson temps, reported back to the Pi dashboard
                 now = time.perf_counter()
@@ -634,14 +681,24 @@ def serve(model, host, port):
                         break
                 t_inf = time.perf_counter()
                 try:
-                    steering, throttle, probs9 = model.infer(frame)   # preprocess + session.run
+                    steering, throttle, probs9 = model.infer(frame)  # preprocess + session.run
                 except Exception as exc:
                     print(f"[jon] inference rejected: {exc}", flush=True)
                     break
                 infer_ms = (time.perf_counter() - t_inf) * 1000.0
                 # reply: steering, throttle, jcpu, jgpu, infer_fps, infer_ms + 9 bucket probs (15x f32)
-                conn.sendall(struct.pack(">15f", steering, throttle, jcpu, jgpu, ifps, infer_ms,
-                                         *[float(p) for p in probs9]))
+                conn.sendall(
+                    struct.pack(
+                        ">15f",
+                        steering,
+                        throttle,
+                        jcpu,
+                        jgpu,
+                        ifps,
+                        infer_ms,
+                        *[float(p) for p in probs9],
+                    )
+                )
                 frames += 1
         except (OSError, ValueError) as exc:
             if isinstance(exc, ValueError):
@@ -652,33 +709,52 @@ def serve(model, host, port):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default="highest",
-                    help="version (3.0b, 2.4 ...), a path to .onnx/.pt/.pth, or 'highest' "
-                         "(default). A concrete version PINS it (the Pi's per-frame model "
-                         "choice must match); 'highest' follows whatever the Pi requests.")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--model",
+        default="highest",
+        help="version (3.0b, 2.4 ...), a path to .onnx/.pt/.pth, or 'highest' "
+        "(default). A concrete version PINS it (the Pi's per-frame model "
+        "choice must match); 'highest' follows whatever the Pi requests.",
+    )
     ap.add_argument("--models-dir", default=None, help="extra dir to search for SidewalkPilot-v*.*")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8770)
-    ap.add_argument("--clahe", action="store_true",
-                    help="FALLBACK CLAHE for unrecognized model filenames. Recognized "
-                         "SidewalkPilot-v* models auto-select (2.0/2.0b on, rest off).")
-    ap.add_argument("--steer-scale", type=float, default=86.0,
-                    help="FALLBACK output_scale_deg for unrecognized S1/2 filenames "
-                         "(recognized: S2=85, S1=86 auto).")
+    ap.add_argument(
+        "--clahe",
+        action="store_true",
+        help="FALLBACK CLAHE for unrecognized model filenames. Recognized "
+        "SidewalkPilot-v* models auto-select (2.0/2.0b on, rest off).",
+    )
+    ap.add_argument(
+        "--steer-scale",
+        type=float,
+        default=86.0,
+        help="FALLBACK output_scale_deg for unrecognized S1/2 filenames "
+        "(recognized: S2=85, S1=86 auto).",
+    )
     ap.add_argument("--width", type=int, default=None)
     ap.add_argument("--height", type=int, default=None)
     args = ap.parse_args()
 
     force = (args.width, args.height) if (args.width and args.height) else None
-    model = SteeringModel(args.model, models_dir=args.models_dir, use_clahe=args.clahe,
-                          steer_scale=args.steer_scale, force_size=force)
+    model = SteeringModel(
+        args.model,
+        models_dir=args.models_dir,
+        use_clahe=args.clahe,
+        steer_scale=args.steer_scale,
+        force_size=force,
+    )
 
     # An explicit concrete version (or path) pins the model and rejects mismatched Pi
     # requests. 'highest'/'latest' (the default) follows whatever the Pi requests.
     model.pinned = str(args.model).strip().lower() not in ("highest", "latest", "newest", "max")
-    print(f"[jon] model {'PINNED to v' + str(model.current_version) + ' (rejecting mismatched Pi choices)' if model.pinned else 'FOLLOWS the Pi per-frame choice'}.",
-          flush=True)
+    print(
+        f"[jon] model {'PINNED to v' + str(model.current_version) + ' (rejecting mismatched Pi choices)' if model.pinned else 'FOLLOWS the Pi per-frame choice'}.",
+        flush=True,
+    )
 
     serve(model, args.host, args.port)
 

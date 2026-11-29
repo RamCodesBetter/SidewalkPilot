@@ -40,10 +40,7 @@ def version_key(version: str) -> tuple[int, int, str]:
 
 
 def reports_by_version(suite: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        str(report["model"]["version"]): report
-        for report in suite.get("models", [])
-    }
+    return {str(report["model"]["version"]): report for report in suite.get("models", [])}
 
 
 def percent_gain(baseline: float, comparison: float) -> float:
@@ -62,9 +59,7 @@ def style_header(row: tuple[Any, ...]) -> None:
     for cell in row:
         cell.fill = PatternFill("solid", fgColor=BLUE)
         cell.font = Font(color=WHITE, bold=True)
-        cell.alignment = Alignment(
-            horizontal="center", vertical="center", wrap_text=True
-        )
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = Border(bottom=THIN_GRAY)
 
 
@@ -138,17 +133,12 @@ def validate_suites(
         right = comparison_reports[version]
         if left["model"]["sha256"] != right["model"]["sha256"]:
             raise SystemExit(f"Model hash mismatch for v{version}")
-        if (
-            left["mini_test_dataset"]["set_sha256"]
-            != right["mini_test_dataset"]["set_sha256"]
-        ):
+        if left["mini_test_dataset"]["set_sha256"] != right["mini_test_dataset"]["set_sha256"]:
             raise SystemExit(f"Mini test dataset hash mismatch for v{version}")
     return versions, baseline_reports, comparison_reports
 
 
-def model_row(
-    version: str, baseline: dict[str, Any], comparison: dict[str, Any]
-) -> list[Any]:
+def model_row(version: str, baseline: dict[str, Any], comparison: dict[str, Any]) -> list[Any]:
     bp = baseline["performance"]
     cp = comparison["performance"]
     bm = baseline["memory"]
@@ -290,9 +280,7 @@ FAMILY_HEADERS = [
 
 
 def add_number_formats(sheet: Any) -> None:
-    percent_headers = {
-        header for header in MODEL_HEADERS if header.endswith("%")
-    }
+    percent_headers = {header for header in MODEL_HEADERS if header.endswith("%")}
     speed_headers = {"Speedup x", "Pipeline speedup x"}
     for cell in sheet[1]:
         if cell.value in percent_headers:
@@ -315,14 +303,10 @@ def add_number_formats(sheet: Any) -> None:
                     item.number_format = '0.000"x"'
 
 
-def build_workbook(
-    baseline_path: Path, comparison_path: Path, output_path: Path
-) -> None:
+def build_workbook(baseline_path: Path, comparison_path: Path, output_path: Path) -> None:
     baseline = load_json(baseline_path)
     comparison = load_json(comparison_path)
-    versions, baseline_reports, comparison_reports = validate_suites(
-        baseline, comparison
-    )
+    versions, baseline_reports, comparison_reports = validate_suites(baseline, comparison)
     rows = [
         model_row(version, baseline_reports[version], comparison_reports[version])
         for version in versions
@@ -355,9 +339,7 @@ def build_workbook(
     summary["A5"] = "Models"
     summary["B5"] = len(rows)
     summary["A6"] = "Images per model"
-    summary["B6"] = baseline_reports[versions[0]]["mini_test_dataset"][
-        "image_count"
-    ]
+    summary["B6"] = baseline_reports[versions[0]]["mini_test_dataset"]["image_count"]
     summary["A7"] = "Warmup / measured runs"
     summary["B7"] = (
         f"{baseline_reports[versions[0]]['performance']['warmup_runs']} / "
@@ -453,9 +435,7 @@ def build_workbook(
     current_versions = ("3.4", "3.4b", "4.0f", "4.1a", "4.1g")
     for version in current_versions:
         row = next(item for item in rows if item[0] == f"v{version}")
-        presentation.append(
-            [row[0], row[3], row[4], row[5], row[6], row[7], row[8], row[9]]
-        )
+        presentation.append([row[0], row[3], row[4], row[5], row[6], row[7], row[8], row[9]])
     style_header(presentation[15])
     for row in presentation.iter_rows(min_row=16, max_row=20):
         row[3].number_format = '0.000"x"'
@@ -573,9 +553,7 @@ def build_workbook(
         Reference(models_sheet, min_col=4, max_col=5, min_row=1, max_row=53),
         titles_from_data=True,
     )
-    throughput_chart.set_categories(
-        Reference(models_sheet, min_col=1, min_row=2, max_row=53)
-    )
+    throughput_chart.set_categories(Reference(models_sheet, min_col=1, min_row=2, max_row=53))
     charts.add_chart(throughput_chart, "A1")
 
     latency_chart = LineChart()
@@ -588,9 +566,7 @@ def build_workbook(
         Reference(models_sheet, min_col=8, max_col=9, min_row=1, max_row=53),
         titles_from_data=True,
     )
-    latency_chart.set_categories(
-        Reference(models_sheet, min_col=1, min_row=2, max_row=53)
-    )
+    latency_chart.set_categories(Reference(models_sheet, min_col=1, min_row=2, max_row=53))
     charts.add_chart(latency_chart, "A21")
 
     family_chart = BarChart()
@@ -602,9 +578,7 @@ def build_workbook(
         Reference(family_sheet, min_col=5, min_row=1, max_row=8),
         titles_from_data=True,
     )
-    family_chart.set_categories(
-        Reference(family_sheet, min_col=1, min_row=2, max_row=8)
-    )
+    family_chart.set_categories(Reference(family_sheet, min_col=1, min_row=2, max_row=8))
     charts.add_chart(family_chart, "Y1")
 
     definitions = workbook.create_sheet("Definitions")
@@ -742,20 +716,12 @@ def build_workbook(
         "benchmark": "SidewalkPilot-device-comparison-workbook-v1",
         "baseline": baseline["label"],
         "comparison": comparison["label"],
-        "family_summaries": [
-            dict(zip(FAMILY_HEADERS, family, strict=True)) for family in families
-        ],
-        "models": [
-            dict(zip(MODEL_HEADERS, row, strict=True)) for row in rows
-        ],
+        "family_summaries": [dict(zip(FAMILY_HEADERS, family, strict=True)) for family in families],
+        "models": [dict(zip(MODEL_HEADERS, row, strict=True)) for row in rows],
     }
     add_raw_json_sheet(workbook, "Raw Pi JSON", baseline, "RawPiJson")
-    add_raw_json_sheet(
-        workbook, "Raw Jetson JSON", comparison, "RawJetsonJson"
-    )
-    add_raw_json_sheet(
-        workbook, "Raw Derived JSON", derived_payload, "RawDerivedJson"
-    )
+    add_raw_json_sheet(workbook, "Raw Jetson JSON", comparison, "RawJetsonJson")
+    add_raw_json_sheet(workbook, "Raw Derived JSON", derived_payload, "RawDerivedJson")
 
     for sheet in workbook.worksheets:
         sheet.sheet_properties.pageSetUpPr.fitToPage = True

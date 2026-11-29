@@ -42,13 +42,13 @@ class ImuReader:
         self.port = port
         self.baud = baud
         self.axis = axis
-        self.sign = float(sign)   # flips raw gyro so the controller sees + = LEFT
+        self.sign = float(sign)  # flips raw gyro so the controller sees + = LEFT
         self._median_n = max(1, int(median))
         self._ema_a = float(ema)
         self._med = collections.deque(maxlen=self._median_n)
         self._ema = 0.0
         self._yaw = 0.0
-        self._bias = 0.0          # residual gyro zero-offset, learned while stopped
+        self._bias = 0.0  # residual gyro zero-offset, learned while stopped
         self._ok = False
         self._last_rx = 0.0
         self.lock = threading.Lock()
@@ -132,24 +132,39 @@ class ImuReader:
 class YawController:
     """PID on yaw rate. compute() returns the logical servo angle to actually send."""
 
-    def __init__(self, mode="off", kp=0.0, ki=0.0, kd=0.0,
-                 curvature_coeffs=(0.0,), lff_deg=None, rff_deg=None,
-                 straight_band_deg=5.0, min_speed_mps=0.2,
-                 center_deg=90.0, actuation_range_deg=180.0,
-                 side_dwell_sec=0.12,
-                 ref_speed_mps=1.0, max_correction_deg=30.0):
+    def __init__(
+        self,
+        mode="off",
+        kp=0.0,
+        ki=0.0,
+        kd=0.0,
+        curvature_coeffs=(0.0,),
+        lff_deg=None,
+        rff_deg=None,
+        straight_band_deg=5.0,
+        min_speed_mps=0.2,
+        center_deg=90.0,
+        actuation_range_deg=180.0,
+        side_dwell_sec=0.12,
+        ref_speed_mps=1.0,
+        max_correction_deg=30.0,
+    ):
         self.mode = mode
         self.kp = kp
         self.ki = ki
         self.kd = kd
-        self.curv_coeffs = tuple(curvature_coeffs)   # curvature(x) quartic, ascending powers
-        self.lff = lff_deg                           # measured straight FF, last steer LEFT
-        self.rff = rff_deg                           # measured straight FF, last steer RIGHT
-        self.side_dwell_sec = side_dwell_sec         # stick must dwell on a side this long to count (anti-flick)
-        self.ref_speed = max(0.1, float(ref_speed_mps))            # speed the gains are tuned at
-        self.max_correction = max(1.0, float(max_correction_deg))  # clamp on the PID correction (deg)
-        self._speed_norm_floor = 0.3                 # don't divide by tiny speeds
-        self._speed_norm_min = 0.3                   # clamp the speed-scale factor
+        self.curv_coeffs = tuple(curvature_coeffs)  # curvature(x) quartic, ascending powers
+        self.lff = lff_deg  # measured straight FF, last steer LEFT
+        self.rff = rff_deg  # measured straight FF, last steer RIGHT
+        self.side_dwell_sec = (
+            side_dwell_sec  # stick must dwell on a side this long to count (anti-flick)
+        )
+        self.ref_speed = max(0.1, float(ref_speed_mps))  # speed the gains are tuned at
+        self.max_correction = max(
+            1.0, float(max_correction_deg)
+        )  # clamp on the PID correction (deg)
+        self._speed_norm_floor = 0.3  # don't divide by tiny speeds
+        self._speed_norm_min = 0.3  # clamp the speed-scale factor
         self._speed_norm_max = 2.0
         self.straight_band = straight_band_deg
         self.min_speed = min_speed_mps
@@ -157,15 +172,15 @@ class YawController:
         self.range = actuation_range_deg
         self._integral = 0.0
         self._prev_error = None
-        self._last_side = 1           # +1 = last steered right, -1 = left (wheel seating)
-        self._cand_side = 0           # side currently being held, pending the dwell
-        self._cand_dwell = 0.0        # seconds the candidate side has persisted
-        self.engaged = False          # for telemetry / dashboard
+        self._last_side = 1  # +1 = last steered right, -1 = left (wheel seating)
+        self._cand_side = 0  # side currently being held, pending the dwell
+        self._cand_dwell = 0.0  # seconds the candidate side has persisted
+        self.engaged = False  # for telemetry / dashboard
         self.last_target_yaw = 0.0
         self.last_correction = 0.0
         # F = the open-loop straight angle = where curvature(x) crosses 0 (~109).
         self.ff_center = self._solve_center()
-        if self.lff is None:                         # unmeasured -> fall back to the curvature root
+        if self.lff is None:  # unmeasured -> fall back to the curvature root
             self.lff = self.ff_center
         if self.rff is None:
             self.rff = self.ff_center
@@ -174,7 +189,7 @@ class YawController:
         """Predicted curvature (deg/m) at servo angle x, from the calib quartic."""
         y = 0.0
         for i, c in enumerate(self.curv_coeffs):
-            y += c * (x ** i)
+            y += c * (x**i)
         return y
 
     def _solve_center(self):
@@ -186,10 +201,12 @@ class YawController:
         while x <= self.range:
             y = self._curvature(x)
             if (prev_y <= 0.0 <= y) or (y <= 0.0 <= prev_y):
-                return prev_x if y == prev_y else prev_x + (0.0 - prev_y) * (x - prev_x) / (y - prev_y)
+                return (
+                    prev_x if y == prev_y else prev_x + (0.0 - prev_y) * (x - prev_x) / (y - prev_y)
+                )
             prev_x, prev_y = x, y
             x += step
-        return self.center   # no root in range -> fall back to geometric center
+        return self.center  # no root in range -> fall back to geometric center
 
     def reset(self):
         self._integral = 0.0
@@ -213,11 +230,11 @@ class YawController:
         # that briefly overshoots center to the far side can't flip _last_side (which
         # would apply the wrong F and read 109<->119 backwards on release).
         if commanded_deg > self.center + self.straight_band:
-            side = 1                # right
+            side = 1  # right
         elif commanded_deg < self.center - self.straight_band:
-            side = -1               # left
+            side = -1  # left
         else:
-            side = 0                # near center: keep whatever we last committed
+            side = 0  # near center: keep whatever we last committed
         if side == 0:
             self._cand_side = 0
             self._cand_dwell = 0.0
@@ -242,7 +259,7 @@ class YawController:
             ff_servo = self.lff if self._last_side < 0 else self.rff
         else:  # "full" -- shift the stick into the calibrated frame, read target off curvature(x)
             ff_servo = _clamp(commanded_deg + (self.ff_center - self.center), 0.0, self.range)
-            target_yaw = self._curvature(ff_servo) * speed_mps          # deg/s the car should rotate
+            target_yaw = self._curvature(ff_servo) * speed_mps  # deg/s the car should rotate
 
         # Below the engage speed: PRE-POSITION the wheels at F (so there's no left
         # lurch on launch) but DON'T run the PID -- yaw is meaningless near-standstill,
@@ -252,7 +269,9 @@ class YawController:
             self.last_target_yaw = target_yaw
             return _clamp(ff_servo, 0.0, self.range)
 
-        error = target_yaw - measured_yaw_dps          # + = yawing left of target -> raise servo (steer right)
+        error = (
+            target_yaw - measured_yaw_dps
+        )  # + = yawing left of target -> raise servo (steer right)
 
         # (B) anti-windup: cap the integral so ki*integral alone can't exceed the
         # correction clamp -- no unbounded windup, behaviour stays repeatable.
@@ -269,11 +288,14 @@ class YawController:
 
         # (A) speed-normalize: servo->yaw gain grows with speed, so scale the
         # correction by ref_speed/speed (clamped) -> one gain holds across speeds.
-        speed_norm = _clamp(self.ref_speed / max(speed_mps, self._speed_norm_floor),
-                            self._speed_norm_min, self._speed_norm_max)
+        speed_norm = _clamp(
+            self.ref_speed / max(speed_mps, self._speed_norm_floor),
+            self._speed_norm_min,
+            self._speed_norm_max,
+        )
 
         out = (self.kp * error + self.ki * self._integral + self.kd * deriv) * speed_norm
-        out = _clamp(out, -self.max_correction, self.max_correction)   # (B) correction clamp
+        out = _clamp(out, -self.max_correction, self.max_correction)  # (B) correction clamp
         self.engaged = True
         self.last_target_yaw = target_yaw
         self.last_correction = out

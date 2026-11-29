@@ -3,8 +3,10 @@
 
 import sys as _sys
 from pathlib import Path as _Path
+
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 import workspace as _workspace
+
 _workspace.activate()
 
 import argparse
@@ -127,27 +129,42 @@ def candidate_pixels(candidate, inputs):
             pixels = np.array(image)
     else:
         export = read_json(evidence)
-        if (export.get("schema") != "sidewalkpilot-class1-corrections-v1"
-                or export.get("dataset_key") != candidate["package_id"]
-                or export.get("annotation_scope") != {
-                    "kind": "binary_class_reference", "positive_class_id": 1, "not_a_12_class_mask": True}):
+        if (
+            export.get("schema") != "sidewalkpilot-class1-corrections-v1"
+            or export.get("dataset_key") != candidate["package_id"]
+            or export.get("annotation_scope")
+            != {
+                "kind": "binary_class_reference",
+                "positive_class_id": 1,
+                "not_a_12_class_mask": True,
+            }
+        ):
             raise ValueError("Wrong correction export identity/scope")
-        matches = [entry for entry in export["entries"]
-                   if entry.get("source_sha256") == candidate["source_sha256"]
-                   and entry.get("image") == candidate["source_name"]]
+        matches = [
+            entry
+            for entry in export["entries"]
+            if entry.get("source_sha256") == candidate["source_sha256"]
+            and entry.get("image") == candidate["source_name"]
+        ]
         if len(matches) != 1:
             raise ValueError("Expected exactly one matching correction")
         entry = matches[0]
-        if (entry["status"] != "reviewed" or entry["size"] != candidate["size"]
-                or entry["pixels_sha256"] != candidate["pixels_sha256"]
-                or timestamp(entry["updated_utc"]) != timestamp(candidate["timestamp"])
-                or candidate["scope"] != "binary-class1-reference"
-                or candidate["mask_identity"] != "pixels:" + candidate["pixels_sha256"]):
+        if (
+            entry["status"] != "reviewed"
+            or entry["size"] != candidate["size"]
+            or entry["pixels_sha256"] != candidate["pixels_sha256"]
+            or timestamp(entry["updated_utc"]) != timestamp(candidate["timestamp"])
+            or candidate["scope"] != "binary-class1-reference"
+            or candidate["mask_identity"] != "pixels:" + candidate["pixels_sha256"]
+        ):
             raise ValueError("Correction is not the accepted reviewed version")
         pixels = decode_runs(entry["pixels_rle"], tuple(reversed(candidate["size"])))
-    if (pixels.dtype != np.uint8 or pixels.shape != tuple(reversed(candidate["size"]))
-            or pixel_hash(pixels) != candidate["pixels_sha256"]
-            or pixel_counts(pixels) != candidate["pixel_counts"]):
+    if (
+        pixels.dtype != np.uint8
+        or pixels.shape != tuple(reversed(candidate["size"]))
+        or pixel_hash(pixels) != candidate["pixels_sha256"]
+        or pixel_counts(pixels) != candidate["pixel_counts"]
+    ):
         raise ValueError("Accepted mask pixels/dimensions/counts changed")
     return pixels
 
@@ -159,8 +176,10 @@ def summarize(records):
         "usable_images": len(included),
         "excluded_all_ignore": len(records) - len(included),
         "supervision": dict(sorted(Counter(row["supervision"] for row in included).items())),
-        "binary_references_with_ignore": sum(row["supervision"] == "binary-reference"
-                                             and row["pixel_counts"].get("255", 0) > 0 for row in included),
+        "binary_references_with_ignore": sum(
+            row["supervision"] == "binary-reference" and row["pixel_counts"].get("255", 0) > 0
+            for row in included
+        ),
         "recording_runs": dict(sorted(Counter(row["recording_run"] for row in included).items())),
     }
 
@@ -190,16 +209,21 @@ def verify_dataset(root):
                 raise ValueError("Image dimensions changed")
         with Image.open(mask) as image:
             pixels = np.array(image)
-        if (pixels.dtype != np.uint8 or pixels.shape != tuple(reversed(row["size"]))
-                or not np.isin(pixels, (0, 1, 255)).all()
-                or pixel_hash(pixels) != row["pixels_sha256"]
-                or pixel_counts(pixels) != row["pixel_counts"]
-                or bool(np.any(pixels != 255)) != row["included"]):
+        if (
+            pixels.dtype != np.uint8
+            or pixels.shape != tuple(reversed(row["size"]))
+            or not np.isin(pixels, (0, 1, 255)).all()
+            or pixel_hash(pixels) != row["pixels_sha256"]
+            or pixel_counts(pixels) != row["pixel_counts"]
+            or bool(np.any(pixels != 255)) != row["included"]
+        ):
             raise ValueError("Exported supervision mismatch")
         if row["supervision"] == "sidewalk-positive-only" and np.any(pixels == 0):
             raise ValueError("Partial mask contains invented negatives")
-    expected_ids = {"usable": [row["id"] for row in records if row["included"]],
-                    "excluded": [row["id"] for row in records if not row["included"]]}
+    expected_ids = {
+        "usable": [row["id"] for row in records if row["included"]],
+        "excluded": [row["id"] for row in records if not row["included"]],
+    }
     if read_json(root / "index.json") != expected_ids or summarize(records) != manifest["summary"]:
         raise ValueError("Dataset index or summary mismatch")
     return manifest["summary"]
@@ -213,31 +237,47 @@ def prepare(inventory_path, output):
     inputs.verify(inventory_path)
     inventory = read_json(inventory_path)
     images = sorted(inventory["images"], key=lambda row: row["source_name"])
-    if (not images or len({row["source_sha256"] for row in images}) != len(images)
-            or len({row["source_name"] for row in images}) != len(images)
-            or inventory["summary"]["unique_accepted_images"] != len(images)):
+    if (
+        not images
+        or len({row["source_sha256"] for row in images}) != len(images)
+        or len({row["source_name"] for row in images}) != len(images)
+        or inventory["summary"]["unique_accepted_images"] != len(images)
+    ):
         raise ValueError("Empty, duplicate, or inconsistent inventory")
     selected, evidence_files = [], {}
     for row in images:
         selected.append((row, select_candidate(row)))
         for candidate in row["candidates"]:
-            history = [{"path": candidate["evidence_path"], "sha256": candidate["evidence_sha256"]},
-                       *candidate.get("evidence_history", [])]
+            history = [
+                {"path": candidate["evidence_path"], "sha256": candidate["evidence_sha256"]},
+                *candidate.get("evidence_history", []),
+            ]
             for evidence in history:
                 path = inputs.verify(evidence["path"], evidence["sha256"])
                 evidence_files[evidence["sha256"]] = path
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=output.name + ".building-", dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix=output.name + ".building-", dir=output.parent
+    ) as temporary:
         staging = Path(temporary) / "dataset"
-        for folder in ("images", "masks", "excluded/images", "excluded/masks", "provenance/evidence"):
+        for folder in (
+            "images",
+            "masks",
+            "excluded/images",
+            "excluded/masks",
+            "provenance/evidence",
+        ):
             (staging / folder).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(inventory_path, staging / "provenance/inventory.json")
         for digest, path in evidence_files.items():
             shutil.copyfile(path, staging / "provenance/evidence" / (digest + ".json"))
         records = []
         for row, candidate in selected:
-            match = re.fullmatch(r"(\d{4}_\d{2}_\d{2}_run_\d+)__photo_(\d{8}_\d{6}_\d{6})\.(?:jpg|jpeg|png)",
-                                 row["source_name"], re.IGNORECASE)
+            match = re.fullmatch(
+                r"(\d{4}_\d{2}_\d{2}_run_\d+)__photo_(\d{8}_\d{6}_\d{6})\.(?:jpg|jpeg|png)",
+                row["source_name"],
+                re.IGNORECASE,
+            )
             if match is None:
                 raise ValueError(f"Cannot identify recording run: {row['source_name']}")
             pixels = candidate_pixels(candidate, inputs)
@@ -248,37 +288,75 @@ def prepare(inventory_path, output):
             mask_relative = prefix + "masks/" + Path(row["source_name"]).with_suffix(".png").name
             shutil.copyfile(candidate["source_path"], staging / image_relative)
             Image.fromarray(labels).save(staging / mask_relative)
-            records.append({
-                "id": row["source_sha256"], "source_sha256": row["source_sha256"],
-                "source_name": row["source_name"], "recording_run": match[1], "frame_timestamp": match[2],
-                "image": image_relative, "mask": mask_relative, "size": candidate["size"],
-                "mask_sha256": sha256(staging / mask_relative), "pixels_sha256": pixel_hash(labels),
-                "pixel_counts": pixel_counts(labels), "supervision": supervision, "included": included,
-                "exclusion_reason": None if included else "all-ignore: no supervised pixels",
-                "pixels_changed_to_ignore": int(np.count_nonzero((pixels != 255) & (labels == 255))),
-                "accepted_candidate_count": len(row["candidates"]), "selected_candidate": candidate,
-                "archived_evidence": "provenance/evidence/" + candidate["evidence_sha256"] + ".json",
-            })
+            records.append(
+                {
+                    "id": row["source_sha256"],
+                    "source_sha256": row["source_sha256"],
+                    "source_name": row["source_name"],
+                    "recording_run": match[1],
+                    "frame_timestamp": match[2],
+                    "image": image_relative,
+                    "mask": mask_relative,
+                    "size": candidate["size"],
+                    "mask_sha256": sha256(staging / mask_relative),
+                    "pixels_sha256": pixel_hash(labels),
+                    "pixel_counts": pixel_counts(labels),
+                    "supervision": supervision,
+                    "included": included,
+                    "exclusion_reason": None if included else "all-ignore: no supervised pixels",
+                    "pixels_changed_to_ignore": int(
+                        np.count_nonzero((pixels != 255) & (labels == 255))
+                    ),
+                    "accepted_candidate_count": len(row["candidates"]),
+                    "selected_candidate": candidate,
+                    "archived_evidence": "provenance/evidence/"
+                    + candidate["evidence_sha256"]
+                    + ".json",
+                }
+            )
         inputs.recheck()
-        manifest = {"schema": "sidewalkpilot-reviewed-class1-pool-v1", "created_utc": utc_now(),
-                    "inventory_path": str(inventory_path), "inventory_sha256": inputs.hashes[inventory_path],
-                    "exporter_sha256": sha256(Path(__file__)), "policy": POLICY,
-                    "summary": summarize(records), "records": records}
+        manifest = {
+            "schema": "sidewalkpilot-reviewed-class1-pool-v1",
+            "created_utc": utc_now(),
+            "inventory_path": str(inventory_path),
+            "inventory_sha256": inputs.hashes[inventory_path],
+            "exporter_sha256": sha256(Path(__file__)),
+            "policy": POLICY,
+            "summary": summarize(records),
+            "records": records,
+        }
         write_json(staging / "manifest.json", manifest)
-        write_json(staging / "index.json", {
-            "usable": [row["id"] for row in records if row["included"]],
-            "excluded": [row["id"] for row in records if not row["included"]]})
-        write_json(staging / "provenance/input-integrity.json", {
-            "all_verified_unchanged": True, "files": {str(path): digest for path, digest in inputs.hashes.items()}})
+        write_json(
+            staging / "index.json",
+            {
+                "usable": [row["id"] for row in records if row["included"]],
+                "excluded": [row["id"] for row in records if not row["included"]],
+            },
+        )
+        write_json(
+            staging / "provenance/input-integrity.json",
+            {
+                "all_verified_unchanged": True,
+                "files": {str(path): digest for path, digest in inputs.hashes.items()},
+            },
+        )
         (staging / "READ-ME.txt").write_text(
             "SidewalkPilot reviewed class-1 development pool\n\n"
-            + json.dumps(manifest["summary"], indent=2) + "\n\n"
+            + json.dumps(manifest["summary"], indent=2)
+            + "\n\n"
             + "\n".join(f"{key}: {value}" for key, value in POLICY.items())
             + "\n\nUse manifest.json and index.json, not a recursive glob. Excluded all-ignore examples are archived separately.\n"
             + "No train/validation/test partition has been assigned, no model has been trained, and nothing has been uploaded.\n"
-            + "Original files are unchanged. provenance/inventory.json retains all accepted alternatives and their evidence.\n")
-        write_json(staging / "checksums.json", {
-            str(path.relative_to(staging)): sha256(path) for path in sorted(staging.rglob("*")) if path.is_file()})
+            + "Original files are unchanged. provenance/inventory.json retains all accepted alternatives and their evidence.\n"
+        )
+        write_json(
+            staging / "checksums.json",
+            {
+                str(path.relative_to(staging)): sha256(path)
+                for path in sorted(staging.rglob("*"))
+                if path.is_file()
+            },
+        )
         verify_dataset(staging)
         if output.exists():
             raise FileExistsError(f"Output appeared during export: {output}")
@@ -295,7 +373,11 @@ def main():
     verify = commands.add_parser("verify")
     verify.add_argument("dataset", type=Path)
     args = parser.parse_args()
-    result = prepare(args.inventory, args.output) if args.command == "build" else verify_dataset(args.dataset)
+    result = (
+        prepare(args.inventory, args.output)
+        if args.command == "build"
+        else verify_dataset(args.dataset)
+    )
     print(json.dumps(result, indent=2))
 
 

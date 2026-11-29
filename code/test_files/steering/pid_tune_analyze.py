@@ -17,6 +17,7 @@ Usage (on Jon):
   python3 code/test_files/steering/pid_tune_analyze.py
   python3 code/test_files/steering/pid_tune_analyze.py --logs-dir /nvme/logs --output /nvme/logs/pid_tune_report.json
 """
+
 import argparse
 import csv
 import glob
@@ -28,7 +29,7 @@ MPH_TO_MPS = 0.44704
 COL_TIME = "Time Since Program Started (s)"
 COL_SPEED = "Current Speed (MPH)"
 COL_JSON = "Dashboard JSON Payload"
-MAX_DT_S = 1.0                       # a gap larger than this breaks a contiguous segment
+MAX_DT_S = 1.0  # a gap larger than this breaks a contiguous segment
 SPEED_BINS = [(0.3, 0.7), (0.7, 1.1), (1.1, 1.5), (1.5, 9.9)]
 
 
@@ -64,13 +65,15 @@ def collect(path, min_speed_mps, band_deg):
                 speed = _f(row.get(COL_SPEED)) * MPH_TO_MPS
                 cmd = _f(payload.get("steering_cmd_deg", 90.0), 90.0)
                 if speed < min_speed_mps or abs(cmd - 90.0) > band_deg:
-                    continue                       # only moving, straight-hold samples
-                samples.append((
-                    _f(row.get(COL_TIME)),
-                    speed,
-                    _f(payload.get("yaw_rate_dps")),
-                    _f(payload.get("yaw_pid_correction_deg")),
-                ))
+                    continue  # only moving, straight-hold samples
+                samples.append(
+                    (
+                        _f(row.get(COL_TIME)),
+                        speed,
+                        _f(payload.get("yaw_rate_dps")),
+                        _f(payload.get("yaw_pid_correction_deg")),
+                    )
+                )
     except Exception as exc:
         print(f"  ! skipped {os.path.basename(path)}: {exc}")
     return samples
@@ -87,7 +90,7 @@ def _zero_cross_hz(samples):
     prev_t = prev_yaw = None
     for t, _speed, yaw, _corr in samples:
         if prev_t is not None and (t - prev_t) <= MAX_DT_S:
-            duration += (t - prev_t)
+            duration += t - prev_t
             if prev_yaw is not None and ((prev_yaw < 0) != (yaw < 0)):
                 crossings += 1
         prev_t, prev_yaw = t, yaw
@@ -111,19 +114,34 @@ def stats(samples):
 def main():
     ap = argparse.ArgumentParser(description="Analyze yaw-PID hold quality from run logs")
     ap.add_argument("--logs-dir", default="/nvme/logs")
-    ap.add_argument("--log", default=None,
-                    help="analyze ONE log (name or path, .csv optional); overrides the --logs-dir sweep")
-    ap.add_argument("--latest-log", action="store_true",
-                    help="analyze only the most recently modified log in --logs-dir")
+    ap.add_argument(
+        "--log",
+        default=None,
+        help="analyze ONE log (name or path, .csv optional); overrides the --logs-dir sweep",
+    )
+    ap.add_argument(
+        "--latest-log",
+        action="store_true",
+        help="analyze only the most recently modified log in --logs-dir",
+    )
     ap.add_argument("--output", default="/nvme/logs/pid_tune_report.json")
-    ap.add_argument("--min-speed", type=float, default=0.3, help="m/s; ignore near-stationary samples")
-    ap.add_argument("--straight-band", type=float, default=8.0, help="deg; |cmd-90| within this = straight-hold")
+    ap.add_argument(
+        "--min-speed", type=float, default=0.3, help="m/s; ignore near-stationary samples"
+    )
+    ap.add_argument(
+        "--straight-band", type=float, default=8.0, help="deg; |cmd-90| within this = straight-hold"
+    )
     args = ap.parse_args()
 
     logs_dir = os.path.expanduser(args.logs_dir)
     if args.log:
         cand = os.path.expanduser(args.log)
-        tries = [cand, cand + ".csv", os.path.join(logs_dir, cand), os.path.join(logs_dir, cand + ".csv")]
+        tries = [
+            cand,
+            cand + ".csv",
+            os.path.join(logs_dir, cand),
+            os.path.join(logs_dir, cand + ".csv"),
+        ]
         match = next((p for p in tries if os.path.isfile(p)), None)
         if not match:
             raise SystemExit(f"Log not found: {args.log} (looked as-is and in {logs_dir})")
@@ -157,18 +175,27 @@ def main():
         if seg:
             st = stats(seg)
             by_speed[f"{lo:.1f}-{hi:.1f} m/s"] = {
-                "yaw_rms_dps": st["yaw_rms_dps"], "osc_hz": st["osc_hz"], "samples": st["samples"]}
+                "yaw_rms_dps": st["yaw_rms_dps"],
+                "osc_hz": st["osc_hz"],
+                "samples": st["samples"],
+            }
 
     hints = []
     if overall["osc_hz"] >= 1.0 and overall["yaw_rms_dps"] >= 8.0:
-        hints.append("Weaving (high oscillation + jitter) -> kP too high; lower it, or add a little kD.")
+        hints.append(
+            "Weaving (high oscillation + jitter) -> kP too high; lower it, or add a little kD."
+        )
     if abs(overall["yaw_bias_dps"]) >= 5.0:
         side = "left" if overall["yaw_bias_dps"] > 0 else "right"
-        hints.append(f"Steady {side} lean ({overall['yaw_bias_dps']:+} dps) -> FF slightly off or add a small kI.")
+        hints.append(
+            f"Steady {side} lean ({overall['yaw_bias_dps']:+} dps) -> FF slightly off or add a small kI."
+        )
     if by_speed:
         rmses = [v["yaw_rms_dps"] for v in by_speed.values()]
         if max(rmses) >= 2.0 * max(0.1, min(rmses)):
-            hints.append("Jitter varies strongly with speed -> speed-norm (A) not flat; check REF_SPEED.")
+            hints.append(
+                "Jitter varies strongly with speed -> speed-norm (A) not flat; check REF_SPEED."
+            )
     if overall["yaw_rms_dps"] < 4.0 and overall["osc_hz"] < 1.0:
         hints.append("Holds straight well (low jitter, low oscillation) -- good gains.")
     if not hints:
@@ -176,8 +203,11 @@ def main():
 
     report = {
         "logs_dir": os.path.abspath(os.path.expanduser(args.logs_dir)),
-        "files": len(per_file), "overall": overall, "by_speed": by_speed,
-        "per_file": per_file, "hints": hints,
+        "files": len(per_file),
+        "overall": overall,
+        "by_speed": by_speed,
+        "per_file": per_file,
+        "hints": hints,
     }
     out = os.path.abspath(os.path.expanduser(args.output))
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -193,7 +223,9 @@ def main():
     if by_speed:
         print("  by speed (jitter should be ~flat across bins after speed-norm):")
         for k, v in by_speed.items():
-            print(f"    {k:>12}: RMS {v['yaw_rms_dps']:5.2f} dps, osc {v['osc_hz']:.2f} Hz, n={v['samples']}")
+            print(
+                f"    {k:>12}: RMS {v['yaw_rms_dps']:5.2f} dps, osc {v['osc_hz']:.2f} Hz, n={v['samples']}"
+            )
     print("  ---")
     for h in hints:
         print(f"  * {h}")

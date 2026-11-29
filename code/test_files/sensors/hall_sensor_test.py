@@ -6,10 +6,11 @@ import signal
 import sys
 
 # --- Configuration ---
-HALL_SENSOR_GPIO_PIN = 24 # The GPIO pin you connected E1A to
+HALL_SENSOR_GPIO_PIN = 24  # The GPIO pin you connected E1A to
 
 pulse_count = 0
-last_state = 0 # To detect rising/falling edge, depending on sensor behavior
+last_state = 0  # To detect rising/falling edge, depending on sensor behavior
+
 
 def sensor_changed_state():
     """Callback function for when the sensor state changes."""
@@ -17,13 +18,15 @@ def sensor_changed_state():
     pulse_count += 1
     # print(f"Pulse detected! Total pulses: {pulse_count}") # Uncomment for verbose debugging
 
+
 def cleanup_gpio(signum, frame):
     """Graceful shutdown for GPIO."""
     print("\nCleaning up GPIO...")
-    if 'hall_sensor' in globals() and hasattr(hall_sensor, 'close'):
+    if "hall_sensor" in globals() and hasattr(hall_sensor, "close"):
         hall_sensor.close()
     print("GPIO cleaned up. Exiting.")
     sys.exit(0)
+
 
 # Register signal handler for graceful exit on Ctrl+C
 signal.signal(signal.SIGINT, cleanup_gpio)
@@ -37,8 +40,12 @@ try:
 
     # Attach the callback function to both rising and falling edges
     # Some sensors give one pulse per change, others multiple. We'll count all.
-    hall_sensor.when_activated = sensor_changed_state # Detects change from high to low (if pull_up)
-    hall_sensor.when_deactivated = sensor_changed_state # Detects change from low to high (if pull_up)
+    hall_sensor.when_activated = (
+        sensor_changed_state  # Detects change from high to low (if pull_up)
+    )
+    hall_sensor.when_deactivated = (
+        sensor_changed_state  # Detects change from low to high (if pull_up)
+    )
 
     print("\n--- Calibration Instructions ---")
     print("MODE 1 - Pulses per revolution:")
@@ -52,9 +59,12 @@ try:
 
     if mode == "2":
         import math
+
         diameter = input("Wheel diameter in cm (default 7.0): ").strip()
         diameter = float(diameter) if diameter else 7.0
-        input("Position car at start mark. Press Enter, roll EXACTLY 1 meter, then press Enter again...")
+        input(
+            "Position car at start mark. Press Enter, roll EXACTLY 1 meter, then press Enter again..."
+        )
         pulse_count = 0
         input("Rolling... press Enter when at 1 meter mark.")
         pulses_per_rev = pulse_count / (100.0 / (math.pi * diameter))
@@ -73,11 +83,10 @@ try:
     # Keep the script running until interrupted
     while True:
         print(f"\rCurrent pulses: {pulse_count} ", end="", flush=True)
-        time.sleep(0.1) # Small delay to prevent high CPU usage
+        time.sleep(0.1)  # Small delay to prevent high CPU usage
 
 except Exception as e:
     print(f"Error initializing Hall sensor: {e}")
     print("Please ensure the sensor is correctly wired to GPIO 24 and gpiozero is installed.")
     print("Exiting.")
     sys.exit(1)
-

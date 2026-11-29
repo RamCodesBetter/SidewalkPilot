@@ -6,11 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-SERIES4_DIR = (
-    Path(__file__).resolve().parents[2]
-    / "ai_models_datasets"
-    / "series_3_and_4"
-)
+SERIES4_DIR = Path(__file__).resolve().parents[2] / "ai_models_datasets" / "series_3_and_4"
 sys.path.insert(0, str(SERIES4_DIR))
 
 import series_4_common as s4  # noqa: E402
@@ -39,28 +35,32 @@ class Series4TemporalTests(unittest.TestCase):
         frames = []
         for run_index, run_name in enumerate(("run_train", "run_val")):
             for offset in range(8):
-                frames.append(frame(len(frames), run_name, run_index * 100 + offset * 0.1, 80 + offset))
-        split = {
-            item.index: ("train" if item.run_key == "run_train" else "val")
-            for item in frames
-        }
+                frames.append(
+                    frame(len(frames), run_name, run_index * 100 + offset * 0.1, 80 + offset)
+                )
+        split = {item.index: ("train" if item.run_key == "run_train" else "val") for item in frames}
         samples, stats = s4.build_temporal_samples(frames, split, 2, 2, max_gap_sec=0.25)
         self.assertEqual(stats["train"], 4)
         self.assertEqual(stats["val"], 4)
         for sample in samples:
             self.assertEqual(len(sample.history), 2)
             self.assertEqual(len(sample.targets), 3)
-            self.assertEqual(sample.anchor.run_key, "run_train" if sample.split == "train" else "run_val")
+            self.assertEqual(
+                sample.anchor.run_key, "run_train" if sample.split == "train" else "run_val"
+            )
 
     def test_temporal_samples_reject_split_crossing_and_timestamp_gap(self):
         frames = [frame(i, "mixed_run", i * 0.1, 90 + i) for i in range(10)]
         frames += [frame(10 + i, "clean_val_run", 20 + i * 0.1, 80 + i) for i in range(6)]
         gap_times = (30.0, 30.1, 31.0, 31.1, 31.2, 31.3)
-        frames += [frame(16 + i, "gap_train_run", stamp, 70 + i) for i, stamp in enumerate(gap_times)]
+        frames += [
+            frame(16 + i, "gap_train_run", stamp, 70 + i) for i, stamp in enumerate(gap_times)
+        ]
         split = {
             item.index: (
                 "val"
-                if item.run_key == "clean_val_run" or (item.run_key == "mixed_run" and item.index >= 5)
+                if item.run_key == "clean_val_run"
+                or (item.run_key == "mixed_run" and item.index >= 5)
                 else "train"
             )
             for item in frames
@@ -124,9 +124,7 @@ class Series4TemporalTests(unittest.TestCase):
             history_fusion_mode="bounded_residual",
         )
         args = type("Args", (), {"width": 320, "height": 180})()
-        config = s4.checkpoint_payload(model, "4.1pr", "pc", args)[
-            "series4_config"
-        ]
+        config = s4.checkpoint_payload(model, "4.1pr", "pc", args)["series4_config"]
         self.assertEqual(config["history_representation"], "delta_motion")
         self.assertEqual(config["history_fusion_mode"], "bounded_residual")
         self.assertEqual(config["history_steps"], 3)
@@ -184,13 +182,9 @@ class Series4TemporalTests(unittest.TestCase):
         class FixedModel(torch.nn.Module):
             def forward(self, images, history):
                 batch_size = images.shape[0]
-                output = torch.full(
-                    (batch_size, 1, 18), -20.0, device=images.device
-                )
+                output = torch.full((batch_size, 1, 18), -20.0, device=images.device)
                 classes = images[:, 0, 0, 0].to(torch.long)
-                output[
-                    torch.arange(batch_size, device=images.device), 0, classes
-                ] = 20.0
+                output[torch.arange(batch_size, device=images.device), 0, classes] = 20.0
                 return output
 
         classes = torch.arange(s4.NUM_STEER_CLASSES, dtype=torch.float32)
@@ -208,9 +202,7 @@ class Series4TemporalTests(unittest.TestCase):
             {"offset_loss_weight": 1.0, "focal_gamma": 1.5, "horizon_decay": 0.7},
         )()
 
-        metrics = s4.evaluate(
-            FixedModel(), loader, torch.ones(9, device=s4.DEVICE), args
-        )
+        metrics = s4.evaluate(FixedModel(), loader, torch.ones(9, device=s4.DEVICE), args)
 
         self.assertEqual(metrics["predicted_bucket_counts"], [1] * 9)
         self.assertEqual(metrics["target_bucket_counts"], [1] * 9)

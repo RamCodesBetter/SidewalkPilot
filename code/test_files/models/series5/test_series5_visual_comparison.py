@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools"))
 from workspace import activate
+
 activate()
 from mask_encoding import encode_labels
 from prepare_random_comparison import random_names
@@ -25,13 +26,21 @@ class VisualComparisonTests(unittest.TestCase):
         self.assertNotEqual(selected, random_names(names, 30, 1))
 
     def test_invalid_samples_rejected(self):
-        for names, count in ((["a", "a"], 1), (["a"], 0), (["a"], 2), (list(map(str, range(201))), 201)):
+        for names, count in (
+            (["a", "a"], 1),
+            (["a"], 0),
+            (["a"], 2),
+            (list(map(str, range(201))), 201),
+        ):
             with self.assertRaises(ValueError):
                 random_names(names, count, 1)
 
     def test_rle_round_trip_retains_uncertainty(self):
-        for mask in (np.array([[0, 0, 1], [255, 255, 0]], dtype=np.uint8),
-                     np.ones((8, 8), dtype=np.uint8), np.zeros((2, 3), dtype=np.uint8)):
+        for mask in (
+            np.array([[0, 0, 1], [255, 255, 0]], dtype=np.uint8),
+            np.ones((8, 8), dtype=np.uint8),
+            np.zeros((2, 3), dtype=np.uint8),
+        ):
             rle = encode_labels(mask)
             decoded = np.repeat(rle[::2], rle[1::2]).reshape(mask.shape)
             np.testing.assert_array_equal(decoded, mask)

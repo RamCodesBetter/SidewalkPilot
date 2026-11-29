@@ -10,6 +10,7 @@ Config from ~/.influxdb.json (not in git):
 Missing/invalid -> disabled no-op. The run id (YYYYMMDD_HHMMSS) is a tag on every point.
 View at http://raspberrypi.local:8086.
 """
+
 import json
 import os
 import queue
@@ -21,7 +22,7 @@ _CFG = os.path.expanduser("~/.influxdb.json")
 _MEASUREMENT = "drive"
 
 
-def _esc_tag(s):                                            # tag keys/values: escape , space =
+def _esc_tag(s):  # tag keys/values: escape , space =
     return str(s).replace("\\", "\\\\").replace(" ", "\\ ").replace(",", "\\,").replace("=", "\\=")
 
 
@@ -29,7 +30,7 @@ def _fmt_field(key, val):
     if isinstance(val, bool):
         return f"{key}={'true' if val else 'false'}"
     if isinstance(val, int):
-        return f"{key}={val}i"                              # integer field
+        return f"{key}={val}i"  # integer field
     if isinstance(val, float):
         return f"{key}={val:.5g}"
     return f'{key}="{str(val).replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}"'
@@ -59,10 +60,14 @@ class InfluxLogger:
                 flush=True,
             )
             return
-        self._url = (f"{cfg['url'].rstrip('/')}/api/v2/write?org={cfg['org']}"
-                     f"&bucket={cfg['bucket']}&precision=ms")
-        self._headers = {"Authorization": f"Token {cfg['token']}",
-                         "Content-Type": "text/plain; charset=utf-8"}
+        self._url = (
+            f"{cfg['url'].rstrip('/')}/api/v2/write?org={cfg['org']}"
+            f"&bucket={cfg['bucket']}&precision=ms"
+        )
+        self._headers = {
+            "Authorization": f"Token {cfg['token']}",
+            "Content-Type": "text/plain; charset=utf-8",
+        }
         self.enabled = True
         self._t = threading.Thread(target=self._loop, daemon=True)
         self._t.start()
@@ -81,7 +86,7 @@ class InfluxLogger:
         try:
             self._q.put_nowait(f"{_MEASUREMENT}{tagstr} {fieldstr} {ts}")
         except queue.Full:
-            pass                                            # drop rather than stall the loop
+            pass  # drop rather than stall the loop
 
     def _loop(self):
         buf, last = [], time.time()

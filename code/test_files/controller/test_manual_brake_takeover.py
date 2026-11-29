@@ -158,13 +158,15 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
                 return True
 
         state = C.create_state()
-        state.update({
-            "dashboard_page": 3,
-            "autonomous_mode": True,
-            "steering_servo_deg": 121.0,
-            "steer_smoothed_deg": 45.0,
-            "throttle": 1.0,
-        })
+        state.update(
+            {
+                "dashboard_page": 3,
+                "autonomous_mode": True,
+                "steering_servo_deg": 121.0,
+                "steer_smoothed_deg": 45.0,
+                "throttle": 1.0,
+            }
+        )
         navigation = NavigationStub()
         navigation.active = False
 
@@ -185,13 +187,15 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_gear_shift_cancels_autonomy_and_preserves_held_brake(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "gear_mode": "D",
-            "brake": True,
-            "brake_force": 0.8,
-            "manual_brake_force": 0.8,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "gear_mode": "D",
+                "brake": True,
+                "brake_force": 0.8,
+                "manual_brake_force": 0.8,
+            }
+        )
 
         runtime.shift_gear(state, C.Metrics(), -1)
 
@@ -209,12 +213,14 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
                 self.seeds.append(steering)
 
         state = C.create_state()
-        state.update({
-            "steering_servo_deg": 73.0,
-            "steer_smoothed_deg": 140.0,
-            "_jon_result_sequence": 99,
-            "gear_mode": "P",
-        })
+        state.update(
+            {
+                "steering_servo_deg": 73.0,
+                "steer_smoothed_deg": 140.0,
+                "_jon_result_sequence": 99,
+                "gear_mode": "P",
+            }
+        )
         jetson = JetsonStub()
 
         self.assertTrue(runtime.engage_autonomous_mode(state, C.Metrics(), jetson_client=jetson))
@@ -235,12 +241,14 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_ordinary_autonomy_cancel_still_clears_brake_state(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "brake": True,
-            "brake_force": 1.0,
-            "manual_brake_force": 1.0,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "brake": True,
+                "brake_force": 1.0,
+                "manual_brake_force": 1.0,
+            }
+        )
 
         runtime.cancel_autonomous_mode(state, C.Metrics(), "button")
 
@@ -251,11 +259,13 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_throttle_takeover_preserves_current_operator_command(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "throttle": 0.82,
-            "current_motor_pwm": 1.0,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "throttle": 0.82,
+                "current_motor_pwm": 1.0,
+            }
+        )
 
         runtime.cancel_autonomous_mode(
             state,
@@ -270,11 +280,13 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_navigation_throttle_takeover_preserves_current_operator_command(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "throttle": 0.73,
-            "current_motor_pwm": 0.91,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "throttle": 0.73,
+                "current_motor_pwm": 0.91,
+            }
+        )
         navigation = NavigationStub()
 
         runtime.cancel_navigation_route(
@@ -292,13 +304,15 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_brake_takeover_retains_full_analog_brake(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "brake": True,
-            "brake_force": 1.0,
-            "manual_brake_force": 1.0,
-            "current_motor_pwm": 1.0,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "brake": True,
+                "brake_force": 1.0,
+                "manual_brake_force": 1.0,
+                "current_motor_pwm": 1.0,
+            }
+        )
 
         runtime.cancel_autonomous_mode(
             state,
@@ -314,12 +328,14 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_navigation_brake_takeover_retains_full_analog_brake(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": True,
-            "brake": True,
-            "brake_force": 1.0,
-            "manual_brake_force": 1.0,
-        })
+        state.update(
+            {
+                "autonomous_mode": True,
+                "brake": True,
+                "brake_force": 1.0,
+                "manual_brake_force": 1.0,
+            }
+        )
         navigation = NavigationStub()
 
         runtime.cancel_navigation_route(
@@ -338,14 +354,16 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
 
     def test_retained_full_brake_commands_at8236_hard_brake(self):
         state = C.create_state()
-        state.update({
-            "autonomous_mode": False,
-            "gear_mode": "D",
-            "brake": True,
-            "brake_force": 1.0,
-            "manual_brake_force": 1.0,
-            "current_motor_pwm": 1.0,
-        })
+        state.update(
+            {
+                "autonomous_mode": False,
+                "gear_mode": "D",
+                "brake": True,
+                "brake_force": 1.0,
+                "manual_brake_force": 1.0,
+                "current_motor_pwm": 1.0,
+            }
+        )
         hardware = hardware_stub()
 
         runtime.update_gpio(
@@ -374,12 +392,14 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             )
 
         state = C.create_state()
-        state.update({
-            "gear_mode": "D",
-            "throttle": 1.0,
-            "manual_brake_force": 0.0,
-            "lidar_scan_fresh": True,
-        })
+        state.update(
+            {
+                "gear_mode": "D",
+                "throttle": 1.0,
+                "manual_brake_force": 0.0,
+                "lidar_scan_fresh": True,
+            }
+        )
         metrics = C.Metrics()
         hardware = hardware_stub()
 

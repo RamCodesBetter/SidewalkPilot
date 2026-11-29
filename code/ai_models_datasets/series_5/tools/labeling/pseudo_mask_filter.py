@@ -1,22 +1,35 @@
 """Conservative SAM prompt-agreement filter for explicitly unverified pseudo-labels."""
+
 import sys as _sys
 from pathlib import Path as _Path
+
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 import workspace as _workspace
+
 _workspace.activate()
 
 import numpy as np
 from scipy import ndimage
 
 POLICY = {
-    "version": "sam3-agreement-pseudo-v1", "prompts": ["concrete sidewalk", "sidewalk"],
-    "score_threshold": 0.4, "mask_threshold": 0.5,
-    "minimum_top_scores": [0.65, 0.55], "minimum_prompt_iou": 0.90,
-    "maximum_speck_pixels_at_720p": 128, "boundary_ignore_pixels_at_720p": 2,
-    "minimum_positive_fraction": 0.15, "maximum_positive_fraction": 0.94,
+    "version": "sam3-agreement-pseudo-v1",
+    "prompts": ["concrete sidewalk", "sidewalk"],
+    "score_threshold": 0.4,
+    "mask_threshold": 0.5,
+    "minimum_top_scores": [0.65, 0.55],
+    "minimum_prompt_iou": 0.90,
+    "maximum_speck_pixels_at_720p": 128,
+    "boundary_ignore_pixels_at_720p": 2,
+    "minimum_positive_fraction": 0.15,
+    "maximum_positive_fraction": 0.94,
     "minimum_negative_fraction": 0.03,
-    "labels": {"0": "pseudo background, NOT human verified", "1": "pseudo sidewalk", "255": "ignore/disagreement"},
-    "no_hole_filling": True, "no_blanket_largest_component": True,
+    "labels": {
+        "0": "pseudo background, NOT human verified",
+        "1": "pseudo sidewalk",
+        "255": "ignore/disagreement",
+    },
+    "no_hole_filling": True,
+    "no_blanket_largest_component": True,
     "limitation": "Prompt agreement and confidence are screening signals, not proof of accurate labels.",
 }
 
@@ -63,9 +76,16 @@ def filter_masks(main, alternative, scores, policy=POLICY):
         reasons.append("insufficient_background")
     if large_a > 1 or large_b > 1:
         reasons.append("multiple_substantial_components")
-    return result, {"accepted_for_pseudo_training": not reasons, "reasons": reasons,
-        "prompt_iou": iou, "positive_fraction": fraction, "negative_fraction": float(negative.mean()),
-        "ignored_fraction": float((result == 255).mean()), "top_scores": list(map(float, scores)),
+    return result, {
+        "accepted_for_pseudo_training": not reasons,
+        "reasons": reasons,
+        "prompt_iou": iou,
+        "positive_fraction": fraction,
+        "negative_fraction": float(negative.mean()),
+        "ignored_fraction": float((result == 255).mean()),
+        "top_scores": list(map(float, scores)),
         "removed_speck_pixels": int((removed_a | removed_b).sum()),
-        "components_before": [components_a, components_b], "substantial_components": [large_a, large_b],
-        "review_status": "unreviewed pseudo-label, not a human reference"}
+        "components_before": [components_a, components_b],
+        "substantial_components": [large_a, large_b],
+        "review_status": "unreviewed pseudo-label, not a human reference",
+    }

@@ -1,4 +1,5 @@
 """The unified viewer must export exact class IDs, including ignored pixels."""
+
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools"))
 from workspace import activate
+
 activate()
 import package_model_lab as review
 

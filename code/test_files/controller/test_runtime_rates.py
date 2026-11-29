@@ -114,10 +114,7 @@ class RuntimeRateContractTest(unittest.TestCase):
             self.assertEqual(len(sender.calls), calls_after_send)
             self.assertGreaterEqual(calls_after_send, 2)
             self.assertTrue(
-                all(
-                    call.get("dashboard_page_transition") == "left"
-                    for call in sender.calls
-                )
+                all(call.get("dashboard_page_transition") == "left" for call in sender.calls)
             )
         finally:
             async_sender.close()

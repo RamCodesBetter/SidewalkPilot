@@ -15,6 +15,7 @@ Usage:
     python3 code/test_files/data/dataset_clusters.py                       # all images, min-cluster-size 50
     python3 code/test_files/data/dataset_clusters.py --min-cluster-size 30 --limit 5000
 """
+
 import argparse
 import base64
 from collections import Counter
@@ -25,18 +26,25 @@ import numpy as np
 import torch
 from sklearn.cluster import HDBSCAN
 
-import dataset_cosine_similarity as cos                        # reuse embed/backbone/index
+import dataset_cosine_similarity as cos  # reuse embed/backbone/index
 
 CACHE = Path(__file__).resolve().parent / "dataset_embeddings.npz"
-BUCKETS = [("HL", 0, 45), ("L", 45, 75), ("SL", 75, 85), ("ST", 85, 95),
-           ("SR", 95, 105), ("R", 105, 135), ("HR", 135, 180)]
+BUCKETS = [
+    ("HL", 0, 45),
+    ("L", 45, 75),
+    ("SL", 75, 85),
+    ("ST", 85, 95),
+    ("SR", 95, 105),
+    ("R", 105, 135),
+    ("HR", 135, 180),
+]
 
 
 def get_embeddings(args, device):
-    names, steers = cos.load_index(args.dataset, args.limit)       # cheap json read
+    names, steers = cos.load_index(args.dataset, args.limit)  # cheap json read
     if CACHE.is_file() and not args.no_cache:
         z = np.load(CACHE, allow_pickle=True)
-        if len(z["names"]) == len(names):                          # cache matches this request
+        if len(z["names"]) == len(names):  # cache matches this request
             print(f"[clu] loaded cached embeddings: {z['embs'].shape}", flush=True)
             return z["embs"], list(z["names"]), z["steers"]
     backbone = cos.build_backbone(args.model, device)
@@ -77,41 +85,60 @@ def main():
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--no-cache", action="store_true")
-    ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "dataset_clusters.html")
+    ap.add_argument(
+        "--out", type=Path, default=Path(__file__).resolve().parent / "dataset_clusters.html"
+    )
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
     device = torch.device(args.device)
 
     embs, names, steers = get_embeddings(args, device)
-    print(f"[clu] clustering {len(names)} points with HDBSCAN(min_cluster_size={args.min_cluster_size})...", flush=True)
+    print(
+        f"[clu] clustering {len(names)} points with HDBSCAN(min_cluster_size={args.min_cluster_size})...",
+        flush=True,
+    )
     # embeddings are L2-normalized -> euclidean distance is monotonic in cosine distance
-    labels = HDBSCAN(min_cluster_size=args.min_cluster_size, min_samples=args.min_samples,
-                     metric="euclidean").fit_predict(embs)
+    labels = HDBSCAN(
+        min_cluster_size=args.min_cluster_size, min_samples=args.min_samples, metric="euclidean"
+    ).fit_predict(embs)
 
     names = np.array(names)
     cluster_ids = sorted(set(labels) - {-1})
     noise = int((labels == -1).sum())
-    print(f"\n[clu] {len(cluster_ids)} clusters found  |  {noise} noise (diffuse) points  "
-          f"|  {len(names)} total\n", flush=True)
+    print(
+        f"\n[clu] {len(cluster_ids)} clusters found  |  {noise} noise (diffuse) points  "
+        f"|  {len(names)} total\n",
+        flush=True,
+    )
 
     rows = []
     for cid in cluster_ids:
         m = labels == cid
         idx = np.where(m)[0]
         centroid = embs[idx].mean(0)
-        centroid /= (np.linalg.norm(centroid) + 1e-9)
-        rep = idx[np.argmax(embs[idx] @ centroid)]                # medoid-ish = nearest to centroid
+        centroid /= np.linalg.norm(centroid) + 1e-9
+        rep = idx[np.argmax(embs[idx] @ centroid)]  # medoid-ish = nearest to centroid
         bstr, size = bucket_str(steers[idx])
         top_runs = Counter(n.split("__")[0] for n in names[idx]).most_common(3)
-        rows.append({"cid": cid, "size": size, "mean": float(steers[idx].mean()),
-                     "buckets": bstr, "runs": top_runs, "rep": names[rep]})
+        rows.append(
+            {
+                "cid": cid,
+                "size": size,
+                "mean": float(steers[idx].mean()),
+                "buckets": bstr,
+                "runs": top_runs,
+                "rep": names[rep],
+            }
+        )
     rows.sort(key=lambda r: -r["size"])
 
     print(f"{'#':>4} {'size':>6}  {'mean°':>6}  {'top run (n)':<20} steering buckets")
     print("-" * 78)
     for r in rows:
         run = f"{r['runs'][0][0]}({r['runs'][0][1]})" if r["runs"] else "-"
-        print(f"{r['cid']:>4} {r['size']:>6}  {r['mean']:>6.1f}  {run:<20} {r['buckets']}", flush=True)
+        print(
+            f"{r['cid']:>4} {r['size']:>6}  {r['mean']:>6.1f}  {run:<20} {r['buckets']}", flush=True
+        )
     print(f"\nnoise/diffuse (no cluster): {noise}", flush=True)
 
     # HTML
@@ -122,7 +149,8 @@ def main():
             f'<div class="card"><img src="data:image/jpeg;base64,{thumb_b64(args.dataset, r["rep"])}"/>'
             f'<div class="meta"><b>cluster {r["cid"]}</b> &middot; <span class="sz">{r["size"]:,} imgs</span>'
             f'<div>mean steer {r["mean"]:.0f}&deg;</div><div class="bk">{r["buckets"]}</div>'
-            f'<div class="run">{runs}</div></div></div>')
+            f'<div class="run">{runs}</div></div></div>'
+        )
     html = f"""<!doctype html><html><head><meta charset="utf-8"><title>SidewalkPilot dataset clusters</title>
 <style>
  body{{background:#0e1116;color:#e6e6e6;font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px}}
@@ -139,7 +167,7 @@ def main():
  sorted by size · thumbnail = image nearest each cluster's centroid</p>
 <div class="grid">{"".join(cards)}</div></body></html>"""
     args.out.write_text(html)
-    print(f"[clu] wrote {args.out}  ({args.out.stat().st_size/1e6:.1f} MB)", flush=True)
+    print(f"[clu] wrote {args.out}  ({args.out.stat().st_size / 1e6:.1f} MB)", flush=True)
 
 
 if __name__ == "__main__":

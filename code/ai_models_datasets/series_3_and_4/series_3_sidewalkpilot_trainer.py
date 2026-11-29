@@ -191,8 +191,8 @@ def gpu_status():
         return "gpu=none"
 
     name = torch.cuda.get_device_name(0)
-    allocated = torch.cuda.memory_allocated(0) / (1024 ** 3)
-    reserved = torch.cuda.memory_reserved(0) / (1024 ** 3)
+    allocated = torch.cuda.memory_allocated(0) / (1024**3)
+    reserved = torch.cuda.memory_reserved(0) / (1024**3)
     return f"gpu={name} mem_alloc={allocated:.2f}GB mem_reserved={reserved:.2f}GB"
 
 
@@ -549,8 +549,12 @@ def apply_sidewalk_road_edge_shadow(img):
 def apply_patchy_concrete_texture(img):
     height, width = img.shape[:2]
     out = img.astype(np.float32)
-    noise_small = np.random.normal(0.0, random.uniform(3.0, 12.0), (height, width, 1)).astype(np.float32)
-    noise_large = np.random.normal(0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)).astype(np.float32)
+    noise_small = np.random.normal(0.0, random.uniform(3.0, 12.0), (height, width, 1)).astype(
+        np.float32
+    )
+    noise_large = np.random.normal(
+        0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)
+    ).astype(np.float32)
     noise_large = cv2.resize(noise_large, (width, height), interpolation=cv2.INTER_CUBIC)
     if noise_large.ndim == 2:
         noise_large = noise_large[:, :, None]
@@ -764,9 +768,13 @@ def apply_raindrops_on_lens(img):
         highlight = np.full_like(roi, random.randint(190, 245), dtype=np.uint8)
         drop = cv2.addWeighted(blurred, 0.78, highlight, 0.22, 0)
         out[y0:y1, x0:x1] = (
-            roi.astype(np.float32) * (1.0 - mask[:, :, None] * 0.72)
-            + drop.astype(np.float32) * (mask[:, :, None] * 0.72)
-        ).clip(0, 255).astype(np.uint8)
+            (
+                roi.astype(np.float32) * (1.0 - mask[:, :, None] * 0.72)
+                + drop.astype(np.float32) * (mask[:, :, None] * 0.72)
+            )
+            .clip(0, 255)
+            .astype(np.uint8)
+        )
 
     return out
 
@@ -835,10 +843,16 @@ def augment_image(
     if "correction" in source_lower or source_lower == "real":
         shadow_prob = min(1.0, shadow_prob * 1.25)
     if random.random() < shadow_prob:
-        img = apply_shadow_stress_augmentation(np.clip(img, 0, 255).astype(np.uint8)).astype(np.float32)
+        img = apply_shadow_stress_augmentation(np.clip(img, 0, 255).astype(np.uint8)).astype(
+            np.float32
+        )
 
-    if "carla" in source_lower and random.random() < max(0.0, min(1.0, float(carla_domain_randomize_probability))):
-        img = apply_carla_domain_randomization(np.clip(img, 0, 255).astype(np.uint8)).astype(np.float32)
+    if "carla" in source_lower and random.random() < max(
+        0.0, min(1.0, float(carla_domain_randomize_probability))
+    ):
+        img = apply_carla_domain_randomization(np.clip(img, 0, 255).astype(np.uint8)).astype(
+            np.float32
+        )
 
     if random.random() < 0.35:
         noise = np.random.normal(0.0, random.uniform(2.0, 11.0), img.shape).astype(np.float32)
@@ -916,7 +930,9 @@ class SteeringDataset(Dataset):
         self.augment = augment
         self.flip_aug_probability = max(0.0, min(1.0, float(flip_aug_probability)))
         self.shadow_aug_probability = max(0.0, min(1.0, float(shadow_aug_probability)))
-        self.carla_domain_randomize_probability = max(0.0, min(1.0, float(carla_domain_randomize_probability)))
+        self.carla_domain_randomize_probability = max(
+            0.0, min(1.0, float(carla_domain_randomize_probability))
+        )
         self.hsv_aug_probability = max(0.0, min(1.0, float(hsv_aug_probability)))
         self.clahe_aug_probability = max(0.0, min(1.0, float(clahe_aug_probability)))
         self.scan_log_every = max(1, int(scan_log_every))
@@ -1068,7 +1084,9 @@ class SteeringDataset(Dataset):
         print(f"[{self.stage_name}] loaded samples: {len(self.samples)}")
         print(f"[{self.stage_name}] skipped missing images: {skipped_missing}")
         print(f"[{self.stage_name}] skipped bad labels: {skipped_bad}")
-        print(f"[{self.stage_name}] skipped base labels overridden by corrections: {skipped_overridden}")
+        print(
+            f"[{self.stage_name}] skipped base labels overridden by corrections: {skipped_overridden}"
+        )
         print(f"[{self.stage_name}] normalized labels converted to servo degrees: {clipped_labels}")
         print(
             f"[{self.stage_name}] target range: min={t.min():.6f} max={t.max():.6f} "
@@ -1080,7 +1098,9 @@ class SteeringDataset(Dataset):
             f"mean={th.mean():.6f} std={th.std():.6f}",
             flush=True,
         )
-        print(f"[{self.stage_name}] target straight 85..95: {int(((t >= 85.0) & (t <= 95.0)).sum())}")
+        print(
+            f"[{self.stage_name}] target straight 85..95: {int(((t >= 85.0) & (t <= 95.0)).sum())}"
+        )
         print_bucket_distribution(f"{self.stage_name} target buckets", t)
         source_counts = Counter(self.sources)
         print(f"[{self.stage_name}] source counts:")
@@ -1094,6 +1114,7 @@ class SteeringDataset(Dataset):
         neighbouring bin, so re-balance until every pair is off by <=1. Deterministic; disables
         the random turn-flip. Sampler + class weights must read self.targets AFTER this."""
         from collections import defaultdict
+
         moved_total = 0
         passes = 0
         while passes < max_passes:
@@ -1102,7 +1123,7 @@ class SteeringDataset(Dataset):
             for i in indices:
                 by_bucket[steer_class_index(self.targets[i])].append(i)
             moved = 0
-            for a, b in [(0, 8), (1, 7), (2, 6), (3, 5)]:   # class 4 (straight) self-mirrors
+            for a, b in [(0, 8), (1, 7), (2, 6), (3, 5)]:  # class 4 (straight) self-mirrors
                 A, B = by_bucket[a], by_bucket[b]
                 diff = len(A) - len(B)
                 if abs(diff) <= 1:
@@ -1119,8 +1140,11 @@ class SteeringDataset(Dataset):
             moved_total += moved
             if moved == 0:
                 break
-        self.flip_aug_probability = 0.0   # deterministic balance replaces the random turn-flip
-        print(f"[{self.stage_name}] balance-flip: {passes} passes, net {moved_total} flips -> L/R pairs even (off by <=1); random flip disabled", flush=True)
+        self.flip_aug_probability = 0.0  # deterministic balance replaces the random turn-flip
+        print(
+            f"[{self.stage_name}] balance-flip: {passes} passes, net {moved_total} flips -> L/R pairs even (off by <=1); random flip disabled",
+            flush=True,
+        )
 
     def __len__(self):
         return len(self.samples)
@@ -1234,14 +1258,14 @@ SERVO_BUCKETS = [
 # edge buckets). 9 bins: fine (10 deg) near center where precision + data are dense,
 # coarser at the edges where exact angle matters less and data is thin.
 STEER_CLASS_BINS = [
-    ("hard_left_0_45",      0.0,  45.0),
-    ("left_45_60",         45.0,  60.0),
-    ("left_60_75",         60.0,  75.0),
-    ("soft_left_75_85",    75.0,  85.0),
-    ("straight_85_95",     85.0,  95.0),
-    ("soft_right_95_105",  95.0, 105.0),
-    ("right_105_120",     105.0, 120.0),
-    ("right_120_135",     120.0, 135.0),
+    ("hard_left_0_45", 0.0, 45.0),
+    ("left_45_60", 45.0, 60.0),
+    ("left_60_75", 60.0, 75.0),
+    ("soft_left_75_85", 75.0, 85.0),
+    ("straight_85_95", 85.0, 95.0),
+    ("soft_right_95_105", 95.0, 105.0),
+    ("right_105_120", 105.0, 120.0),
+    ("right_120_135", 120.0, 135.0),
     ("hard_right_135_180", 135.0, 180.0),
 ]
 NUM_STEER_CLASSES = len(STEER_CLASS_BINS)
@@ -1283,13 +1307,15 @@ def steer_target_class_offset(steer_deg):
 def split_hybrid_output(out):
     """Slice the raw [N, 2*K+1] head output into (class_logits, offset_raw, throttle_raw)."""
     k = NUM_STEER_CLASSES
-    return out[:, 0:k], out[:, k:2 * k], out[:, 2 * k:2 * k + 1]
+    return out[:, 0:k], out[:, k : 2 * k], out[:, 2 * k : 2 * k + 1]
 
 
 def decode_hybrid(out):
     """Raw head output [N, 2*K+1] -> (steering_deg [N,1], throttle [N,1])."""
     class_logits, offset_raw, throttle_raw = split_hybrid_output(out)
     cls = torch.argmax(class_logits, dim=1)
+    # Each steering bin predicts its own fractional offset. Only the winning
+    # bin's offset is in the coordinate system used by lo[cls] and hi[cls].
     offset = torch.sigmoid(offset_raw).gather(1, cls.view(-1, 1)).squeeze(1)
     _, lo, hi = _steer_bins_on(out.device, out.dtype)
     steering = lo[cls] + offset * (hi[cls] - lo[cls])
@@ -1397,8 +1423,14 @@ def build_loader(dataset, batch_size, num_workers, shuffle=False, sampler=None, 
     return DataLoader(dataset, **kwargs)
 
 
-def hybrid_loss(out, targets, class_weights=None, offset_loss_weight=1.0,
-                throttle_loss_weight=0.0, focal_gamma=1.5):
+def hybrid_loss(
+    out,
+    targets,
+    class_weights=None,
+    offset_loss_weight=1.0,
+    throttle_loss_weight=0.0,
+    focal_gamma=1.5,
+):
     """Hybrid steering loss: focal class-weighted CE (which bucket) + SmoothL1 offset
     (where inside it, true bucket only) + optional throttle SmoothL1. Returns
     (total, class_loss, offset_loss, throttle_loss)."""
@@ -1420,14 +1452,22 @@ def hybrid_loss(out, targets, class_weights=None, offset_loss_weight=1.0,
     thr_pred = torch.sigmoid(throttle_raw).squeeze(1)
     throttle_loss = F.smooth_l1_loss(thr_pred, throttle_t)
 
-    total = (class_loss
-             + float(offset_loss_weight) * offset_loss
-             + float(throttle_loss_weight) * throttle_loss)
+    total = (
+        class_loss
+        + float(offset_loss_weight) * offset_loss
+        + float(throttle_loss_weight) * throttle_loss
+    )
     return total, class_loss, offset_loss, throttle_loss
 
 
-def evaluate(model, loader, class_weights=None, offset_loss_weight=1.0,
-             throttle_loss_weight=0.0, focal_gamma=1.5):
+def evaluate(
+    model,
+    loader,
+    class_weights=None,
+    offset_loss_weight=1.0,
+    throttle_loss_weight=0.0,
+    focal_gamma=1.5,
+):
     model.eval()
     val_total = 0.0
     steering_mae_total = 0.0
@@ -1446,8 +1486,9 @@ def evaluate(model, loader, class_weights=None, offset_loss_weight=1.0,
             targets = targets.to(DEVICE, non_blocking=True)
 
             out = model(imgs)
-            vloss, _, _, _ = hybrid_loss(out, targets, class_weights,
-                                         offset_loss_weight, throttle_loss_weight, focal_gamma)
+            vloss, _, _, _ = hybrid_loss(
+                out, targets, class_weights, offset_loss_weight, throttle_loss_weight, focal_gamma
+            )
             pred_steering, pred_throttle = decode_hybrid(out)
             target_steering = targets[:, 0:1]
             target_throttle = targets[:, 1:2]
@@ -1466,10 +1507,26 @@ def evaluate(model, loader, class_weights=None, offset_loss_weight=1.0,
             pred_throttle_values.append(pred_throttle.detach().cpu().numpy().reshape(-1))
             target_throttle_values.append(target_throttle.detach().cpu().numpy().reshape(-1))
 
-    pred_steering_values = np.concatenate(pred_steering_values) if pred_steering_values else np.array([0.0], dtype=np.float32)
-    target_steering_values = np.concatenate(target_steering_values) if target_steering_values else np.array([0.0], dtype=np.float32)
-    pred_throttle_values = np.concatenate(pred_throttle_values) if pred_throttle_values else np.array([0.0], dtype=np.float32)
-    target_throttle_values = np.concatenate(target_throttle_values) if target_throttle_values else np.array([0.0], dtype=np.float32)
+    pred_steering_values = (
+        np.concatenate(pred_steering_values)
+        if pred_steering_values
+        else np.array([0.0], dtype=np.float32)
+    )
+    target_steering_values = (
+        np.concatenate(target_steering_values)
+        if target_steering_values
+        else np.array([0.0], dtype=np.float32)
+    )
+    pred_throttle_values = (
+        np.concatenate(pred_throttle_values)
+        if pred_throttle_values
+        else np.array([0.0], dtype=np.float32)
+    )
+    target_throttle_values = (
+        np.concatenate(target_throttle_values)
+        if target_throttle_values
+        else np.array([0.0], dtype=np.float32)
+    )
 
     return {
         "loss": val_total / max(1, count),
@@ -1479,7 +1536,9 @@ def evaluate(model, loader, class_weights=None, offset_loss_weight=1.0,
         "pred_steering_min": float(pred_steering_values.min()),
         "pred_steering_max": float(pred_steering_values.max()),
         "pred_steering_mean": float(pred_steering_values.mean()),
-        "pred_straight_85_95": int(((pred_steering_values >= 85.0) & (pred_steering_values <= 95.0)).sum()),
+        "pred_straight_85_95": int(
+            ((pred_steering_values >= 85.0) & (pred_steering_values <= 95.0)).sum()
+        ),
         "pred_values": pred_steering_values,
         "target_steering_min": float(target_steering_values.min()),
         "target_steering_max": float(target_steering_values.max()),
@@ -1507,7 +1566,9 @@ def load_state_dict_for_model(checkpoint_path, device=DEVICE):
 
 def export_onnx(checkpoint_path, output_path, width=320, height=180, opset=17):
     if importlib.util.find_spec("onnx") is None:
-        raise RuntimeError("ONNX export requires the Python package 'onnx' to be installed in this environment.")
+        raise RuntimeError(
+            "ONNX export requires the Python package 'onnx' to be installed in this environment."
+        )
 
     checkpoint_path = Path(checkpoint_path).expanduser()
     output_path = Path(output_path).expanduser()
@@ -1542,7 +1603,9 @@ def build_tensorrt_engine(
 ):
     trtexec_path = shutil.which(trtexec) or trtexec
     if shutil.which(trtexec) is None and "/" not in str(trtexec):
-        raise FileNotFoundError("trtexec was not found. Run this on the Jetson with TensorRT installed.")
+        raise FileNotFoundError(
+            "trtexec was not found. Run this on the Jetson with TensorRT installed."
+        )
 
     precision = str(precision).lower()
     command = [
@@ -1579,7 +1642,10 @@ def train(roots, args):
     print(f"[start] roots={[str(r) for r in roots]}", flush=True)
     correction_items = load_correction_items(args.corrections)
     if correction_items:
-        print(f"[start] correction samples={len(correction_items)} files={args.corrections}", flush=True)
+        print(
+            f"[start] correction samples={len(correction_items)} files={args.corrections}",
+            flush=True,
+        )
     print(
         f"[start] epochs={args.epochs} batch_size={args.batch_size} workers={args.workers} "
         f"lr={args.lr} weight_decay={args.weight_decay} grad_clip={args.grad_clip} "
@@ -1630,15 +1696,18 @@ def train(roots, args):
     stride = max(1, num_windows // val_windows)
     train_indices, val_indices = [], []
     for w in range(num_windows):
-        block = order[w * window:(w + 1) * window]
+        block = order[w * window : (w + 1) * window]
         (val_indices if w % stride == 0 else train_indices).extend(block)
     if not val_indices or not train_indices:  # tiny-dataset fallback
         cut = max(1, int(val_frac * n))
         val_indices, train_indices = order[-cut:], order[:-cut]
     train_base_subset = Subset(base_dataset, train_indices)
     val_subset = Subset(base_dataset, val_indices)
-    print(f"[split] time-window split: {len(train_indices)} train / {len(val_indices)} val "
-          f"({num_windows} windows x{window}, every {stride}th -> val; anti-leakage)", flush=True)
+    print(
+        f"[split] time-window split: {len(train_indices)} train / {len(val_indices)} val "
+        f"({num_windows} windows x{window}, every {stride}th -> val; anti-leakage)",
+        flush=True,
+    )
 
     augmented_dataset = SteeringDataset(
         roots,
@@ -1696,18 +1765,25 @@ def train(roots, args):
         train_class_counts[steer_class_index(augmented_dataset.targets[i])] += 1
     _nonzero = [c for c in train_class_counts if c > 0]
     _mean_count = float(np.mean(_nonzero)) if _nonzero else 1.0
-    class_weight_list = [(_mean_count / max(1, c)) ** float(args.class_weight_power)
-                         for c in train_class_counts]
+    class_weight_list = [
+        (_mean_count / max(1, c)) ** float(args.class_weight_power) for c in train_class_counts
+    ]
     class_weights = torch.tensor(class_weight_list, dtype=torch.float32, device=DEVICE)
-    print(f"[hybrid] {NUM_STEER_CLASSES}-class steering head | class-weight-power="
-          f"{args.class_weight_power:.2f} focal-gamma={args.focal_gamma:.2f} "
-          f"offset-loss-weight={args.offset_loss_weight:.2f} "
-          f"throttle-loss-weight={args.throttle_loss_weight:.2f}", flush=True)
+    print(
+        f"[hybrid] {NUM_STEER_CLASSES}-class steering head | class-weight-power="
+        f"{args.class_weight_power:.2f} focal-gamma={args.focal_gamma:.2f} "
+        f"offset-loss-weight={args.offset_loss_weight:.2f} "
+        f"throttle-loss-weight={args.throttle_loss_weight:.2f}",
+        flush=True,
+    )
     print("[hybrid] train class counts / CE weights:", flush=True)
     for (name, _, _), c, w in zip(STEER_CLASS_BINS, train_class_counts, class_weight_list):
         print(f"  {name}: n={c} weight={w:.3f}", flush=True)
     if getattr(args, "dry_run", False):
-        print("[dry-run] datasets + balance-flip + sampler/class weights built; exiting before training.", flush=True)
+        print(
+            "[dry-run] datasets + balance-flip + sampler/class weights built; exiting before training.",
+            flush=True,
+        )
         return
 
     # Checkpoints (+ their ONNX) land in code/ai_models/, not the CWD.
@@ -1727,8 +1803,8 @@ def train(roots, args):
     final_path.parent.mkdir(parents=True, exist_ok=True)
     best_path.parent.mkdir(parents=True, exist_ok=True)
 
-    best_val = float("inf")     # tracked for the retrain-epochs recommendation
-    best_mae = float("inf")     # the checkpoint is saved on best STEERING MAE, not val loss
+    best_val = float("inf")  # tracked for the retrain-epochs recommendation
+    best_mae = float("inf")  # the checkpoint is saved on best STEERING MAE, not val loss
     best_epoch = 0
     val_history = []
     loss_ema = None
@@ -1748,18 +1824,37 @@ def train(roots, args):
     # `wandb login`; fails safe). Replaces the old Grafana Cloud stream.
     try:
         from wandb_logger import WandbLogger
-        _wb_config = {k: getattr(args, k) for k in (
-            "epochs", "batch_size", "lr", "weight_decay", "workers", "samples_per_epoch",
-            "sampler_balance_power", "class_weight_power", "steer_magnitude_weight",
-            "focal_gamma", "flip_aug_probability", "hsv_aug_probability",
-        ) if hasattr(args, k)}
-        _wb_config.update({"architecture": "SidewalkPilotV3", "input": "320x180",
-                           "num_steer_classes": NUM_STEER_CLASSES})
+
+        _wb_config = {
+            k: getattr(args, k)
+            for k in (
+                "epochs",
+                "batch_size",
+                "lr",
+                "weight_decay",
+                "workers",
+                "samples_per_epoch",
+                "sampler_balance_power",
+                "class_weight_power",
+                "steer_magnitude_weight",
+                "focal_gamma",
+                "flip_aug_probability",
+                "hsv_aug_probability",
+            )
+            if hasattr(args, k)
+        }
+        _wb_config.update(
+            {
+                "architecture": "SidewalkPilotV3",
+                "input": "320x180",
+                "num_steer_classes": NUM_STEER_CLASSES,
+            }
+        )
         streamer = WandbLogger(args.model_version, config=_wb_config)
     except Exception as _exc:
         print(f"[wandb] tracking unavailable: {_exc}", flush=True)
         streamer = None
-    last_stream_push = 0.0            # throttle live step-metric pushes to W&B (every ~5s)
+    last_stream_push = 0.0  # throttle live step-metric pushes to W&B (every ~5s)
 
     for epoch in range(1, args.epochs + 1):
         epoch_start = time.time()
@@ -1783,7 +1878,9 @@ def train(roots, args):
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
-            grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item())
+            grad_norm = float(
+                torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
+            )
             optimizer.step()
 
             global_step += 1
@@ -1796,14 +1893,19 @@ def train(roots, args):
             # training signals.
             if streamer is not None and streamer.enabled and time.time() - last_stream_push >= 5.0:
                 last_stream_push = time.time()
-                streamer.push(epoch, {
-                    "train_loss_live": loss_ema,
-                    "lr": float(optimizer.param_groups[0]["lr"]),
-                    "grad_norm": grad_norm,
-                    "epoch": epoch,
-                    "global_step": global_step,
-                    "gpu_mem_gb": (torch.cuda.memory_reserved() / 1e9) if torch.cuda.is_available() else 0.0,
-                })
+                streamer.push(
+                    epoch,
+                    {
+                        "train_loss_live": loss_ema,
+                        "lr": float(optimizer.param_groups[0]["lr"]),
+                        "grad_norm": grad_norm,
+                        "epoch": epoch,
+                        "global_step": global_step,
+                        "gpu_mem_gb": (torch.cuda.memory_reserved() / 1e9)
+                        if torch.cuda.is_available()
+                        else 0.0,
+                    },
+                )
 
             if step % args.log_every == 0:
                 batch_sec = time.time() - batch_start
@@ -1872,35 +1974,42 @@ def train(roots, args):
 
         if streamer is not None and streamer.enabled:
             pv = np.asarray(metrics["pred_values"], dtype=np.float64)
+
             def _cnt(lo, hi):
                 return int(((pv >= lo) & (pv < hi)).sum())
-            streamer.push(epoch, {
-                "epoch": epoch,
-                "train_loss": avg_train,
-                "val_loss": metrics["loss"],
-                "steer_mae_deg": metrics["steering_mae"],
-                "throttle_mae": metrics["throttle_mae"],
-                "class_acc": metrics["class_acc"],
-                "straight_preds": metrics["pred_straight_85_95"],
-                "pred_deg_mean": metrics["pred_steering_mean"],
-                "lr": current_lr,
-                "epoch_time_s": epoch_elapsed,
-                "gpu_mem_gb": (torch.cuda.memory_reserved() / 1e9) if torch.cuda.is_available() else 0.0,
-                # the model's 9 hybrid classes (match STEER_CLASS_BINS)
-                "bucket_hard_left_0_45": _cnt(0, 45),
-                "bucket_left_45_60": _cnt(45, 60),
-                "bucket_left_60_75": _cnt(60, 75),
-                "bucket_soft_left_75_85": _cnt(75, 85),
-                "bucket_straight_85_95": _cnt(85, 95),
-                "bucket_soft_right_95_105": _cnt(95, 105),
-                "bucket_right_105_120": _cnt(105, 120),
-                "bucket_right_120_135": _cnt(120, 135),
-                "bucket_hard_right_135_180": _cnt(135, 181),
-            })
+
+            streamer.push(
+                epoch,
+                {
+                    "epoch": epoch,
+                    "train_loss": avg_train,
+                    "val_loss": metrics["loss"],
+                    "steer_mae_deg": metrics["steering_mae"],
+                    "throttle_mae": metrics["throttle_mae"],
+                    "class_acc": metrics["class_acc"],
+                    "straight_preds": metrics["pred_straight_85_95"],
+                    "pred_deg_mean": metrics["pred_steering_mean"],
+                    "lr": current_lr,
+                    "epoch_time_s": epoch_elapsed,
+                    "gpu_mem_gb": (torch.cuda.memory_reserved() / 1e9)
+                    if torch.cuda.is_available()
+                    else 0.0,
+                    # the model's 9 hybrid classes (match STEER_CLASS_BINS)
+                    "bucket_hard_left_0_45": _cnt(0, 45),
+                    "bucket_left_45_60": _cnt(45, 60),
+                    "bucket_left_60_75": _cnt(60, 75),
+                    "bucket_soft_left_75_85": _cnt(75, 85),
+                    "bucket_straight_85_95": _cnt(85, 95),
+                    "bucket_soft_right_95_105": _cnt(95, 105),
+                    "bucket_right_105_120": _cnt(105, 120),
+                    "bucket_right_120_135": _cnt(120, 135),
+                    "bucket_hard_right_135_180": _cnt(135, 181),
+                },
+            )
 
         val_history.append(float(metrics["loss"]))
         if metrics["loss"] < best_val:
-            best_val = metrics["loss"]                      # for the recommendation only
+            best_val = metrics["loss"]  # for the recommendation only
         # Save "best" by STEERING MAE (what we drive on), not val loss -- they diverge:
         # a lower-loss epoch can steer worse. This keeps the tightest-steering checkpoint.
         if metrics["steering_mae"] < best_mae:
@@ -1919,15 +2028,21 @@ def train(roots, args):
     if val_history:
         if best_epoch >= args.epochs:
             rec = args.epochs + max(5, args.epochs // 3)
-            print(f"[recommend] Val loss was STILL IMPROVING at the final epoch "
-                  f"({best_epoch}/{args.epochs}, best={best_val:.6f}). "
-                  f"Retrain LONGER: try --epochs {rec}.", flush=True)
+            print(
+                f"[recommend] Val loss was STILL IMPROVING at the final epoch "
+                f"({best_epoch}/{args.epochs}, best={best_val:.6f}). "
+                f"Retrain LONGER: try --epochs {rec}.",
+                flush=True,
+            )
         else:
-            print(f"[recommend] Best val loss at epoch {best_epoch}/{args.epochs} "
-                  f"(best={best_val:.6f}); val flattened/worsened after that (overfitting). "
-                  f"Retrain with --epochs {best_epoch} for the same model faster; "
-                  f"add data/augmentation before going higher.", flush=True)
-        tail = val_history[-min(5, len(val_history)):]
+            print(
+                f"[recommend] Best val loss at epoch {best_epoch}/{args.epochs} "
+                f"(best={best_val:.6f}); val flattened/worsened after that (overfitting). "
+                f"Retrain with --epochs {best_epoch} for the same model faster; "
+                f"add data/augmentation before going higher.",
+                flush=True,
+            )
+        tail = val_history[-min(5, len(val_history)) :]
         print("[recommend] last val losses: " + ", ".join(f"{v:.6f}" for v in tail), flush=True)
 
     if streamer is not None:
@@ -1944,14 +2059,19 @@ def train(roots, args):
     onnx_available = importlib.util.find_spec("onnx") is not None
     if onnx_available:
         for ckpt in checkpoints:
-            out = (Path(args.onnx_output).expanduser()
-                   if args.onnx_output and ckpt == export_checkpoint
-                   else ckpt.with_suffix(".onnx"))
+            out = (
+                Path(args.onnx_output).expanduser()
+                if args.onnx_output and ckpt == export_checkpoint
+                else ckpt.with_suffix(".onnx")
+            )
             export_onnx(ckpt, out, args.width, args.height, args.onnx_opset)
             onnx_by_ckpt[ckpt] = out
     else:
-        print("[export] WARNING: 'onnx' package not installed; skipping ONNX export "
-              "and KEEPING .pth files.", flush=True)
+        print(
+            "[export] WARNING: 'onnx' package not installed; skipping ONNX export "
+            "and KEEPING .pth files.",
+            flush=True,
+        )
 
     onnx_path = onnx_by_ckpt.get(export_checkpoint)
 
@@ -1979,7 +2099,10 @@ def train(roots, args):
                 ckpt.unlink()
                 print(f"[cleanup] removed {ckpt.name} (kept {out.name})", flush=True)
 
-    print(f"[done] total_time={fmt_time(time.time() - start_time)} best_val={best_val:.6f}", flush=True)
+    print(
+        f"[done] total_time={fmt_time(time.time() - start_time)} best_val={best_val:.6f}",
+        flush=True,
+    )
 
 
 def main():
@@ -1988,7 +2111,9 @@ def main():
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--weight-decay", type=float, default=3e-4)   # up from 1e-4: less overfit past ~ep10, so the FINAL checkpoint stays near the best
+    parser.add_argument(
+        "--weight-decay", type=float, default=3e-4
+    )  # up from 1e-4: less overfit past ~ep10, so the FINAL checkpoint stays near the best
     parser.add_argument("--grad-clip", type=float, default=1.0)
     parser.add_argument("--val-split", type=float, default=0.10)
     parser.add_argument("--seed", type=int, default=42)
@@ -2001,14 +2126,20 @@ def main():
     parser.add_argument("--samples-per-epoch", type=int, default=50000)
     parser.add_argument("--corrections", nargs="*", default=None)
     parser.add_argument("--flip-aug-probability", type=float, default=0.0)
-    parser.add_argument("--balance-flip", action="store_true",
-                        help="Deterministically flip surplus images from the abundant side of each L/R "
-                             "mirror pair (HL<->HR, L<->R+, L+<->R, SL<->SR) to the scarce side until each "
-                             "pair is even (off by <=1), on the TRAIN split only; sampler + class weights "
-                             "use the post-flip counts. Overrides random --flip-aug-probability.")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Build datasets + balance-flip + sampler/class weights, print the train class "
-                             "counts, then exit before training (verification).")
+    parser.add_argument(
+        "--balance-flip",
+        action="store_true",
+        help="Deterministically flip surplus images from the abundant side of each L/R "
+        "mirror pair (HL<->HR, L<->R+, L+<->R, SL<->SR) to the scarce side until each "
+        "pair is even (off by <=1), on the TRAIN split only; sampler + class weights "
+        "use the post-flip counts. Overrides random --flip-aug-probability.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Build datasets + balance-flip + sampler/class weights, print the train class "
+        "counts, then exit before training (verification).",
+    )
     parser.add_argument("--shadow-aug-probability", type=float, default=0.85)
     parser.add_argument("--carla-domain-randomize-probability", type=float, default=0.70)
     parser.add_argument("--hsv-aug-probability", type=float, default=0.0)
@@ -2016,26 +2147,46 @@ def main():
     parser.add_argument("--real-sample-weight", type=float, default=2.0)
     parser.add_argument("--carla-sample-weight", type=float, default=0.6)
     parser.add_argument("--correction-sample-weight", type=float, default=3.0)
-    parser.add_argument("--sampler-balance-power", type=float, default=0.3,
-                        help="0..1: how hard to rebalance steering buckets. 1.0=full inverse-frequency "
-                             "(aggressive; flattens the 70%% straight majority to ~1/9 and starves the "
-                             "narrow straight bin -> 0 straight predictions), 0.5=sqrt-softened, "
-                             "0.3=gentle (default: keeps straight present while lifting rare turns), 0.0=natural")
+    parser.add_argument(
+        "--sampler-balance-power",
+        type=float,
+        default=0.3,
+        help="0..1: how hard to rebalance steering buckets. 1.0=full inverse-frequency "
+        "(aggressive; flattens the 70%% straight majority to ~1/9 and starves the "
+        "narrow straight bin -> 0 straight predictions), 0.5=sqrt-softened, "
+        "0.3=gentle (default: keeps straight present while lifting rare turns), 0.0=natural",
+    )
     parser.add_argument("--steering-loss-weight", type=float, default=1.0)
     parser.add_argument("--throttle-loss-weight", type=float, default=0.5)
-    parser.add_argument("--class-weight-power", type=float, default=0.3,
-                        help="0..1: focal-CE class weighting for the hybrid steering head. "
-                             "0.0=natural prior (max straight predictions), 1.0=full "
-                             "inverse-frequency (revives rare hard-turn classes but crushes straight). "
-                             "0.5=sqrt; 0.3=gentle (default: straight keeps a fair share of the loss).")
-    parser.add_argument("--offset-loss-weight", type=float, default=1.0,
-                        help="weight for the within-bucket steering offset regression loss")
-    parser.add_argument("--focal-gamma", type=float, default=1.5,
-                        help="focal-loss gamma for the steering classifier (0.0 = plain CE)")
-    parser.add_argument("--steer-magnitude-weight", type=float, default=1.5,
-                        help="extra weight on TURN errors in the steering loss: weight = 1 + w*|steer|. "
-                             "2.0 = old (hard-turn error counts 3x -> turn-happy); 0.0 = flat (all steering "
-                             "errors equal -> the model commits to holding straight)")
+    parser.add_argument(
+        "--class-weight-power",
+        type=float,
+        default=0.3,
+        help="0..1: focal-CE class weighting for the hybrid steering head. "
+        "0.0=natural prior (max straight predictions), 1.0=full "
+        "inverse-frequency (revives rare hard-turn classes but crushes straight). "
+        "0.5=sqrt; 0.3=gentle (default: straight keeps a fair share of the loss).",
+    )
+    parser.add_argument(
+        "--offset-loss-weight",
+        type=float,
+        default=1.0,
+        help="weight for the within-bucket steering offset regression loss",
+    )
+    parser.add_argument(
+        "--focal-gamma",
+        type=float,
+        default=1.5,
+        help="focal-loss gamma for the steering classifier (0.0 = plain CE)",
+    )
+    parser.add_argument(
+        "--steer-magnitude-weight",
+        type=float,
+        default=1.5,
+        help="extra weight on TURN errors in the steering loss: weight = 1 + w*|steer|. "
+        "2.0 = old (hard-turn error counts 3x -> turn-happy); 0.0 = flat (all steering "
+        "errors equal -> the model commits to holding straight)",
+    )
     parser.add_argument(
         "--model-version",
         default=None,
@@ -2043,22 +2194,37 @@ def main():
     )
     parser.add_argument("--final-output", default=None, help="explicit final checkpoint path")
     parser.add_argument("--best-output", default=None, help="explicit best checkpoint path")
-    parser.add_argument("--export-onnx", action="store_true", help="(kept for compatibility; ONNX for both checkpoints is now always exported)")
-    parser.add_argument("--keep-pth", action="store_true", help="keep .pth checkpoints instead of deleting them after ONNX export (e.g. for QAT/resume)")
+    parser.add_argument(
+        "--export-onnx",
+        action="store_true",
+        help="(kept for compatibility; ONNX for both checkpoints is now always exported)",
+    )
+    parser.add_argument(
+        "--keep-pth",
+        action="store_true",
+        help="keep .pth checkpoints instead of deleting them after ONNX export (e.g. for QAT/resume)",
+    )
     parser.add_argument("--export-checkpoint", choices=["best", "final"], default="best")
     parser.add_argument("--onnx-output", default=None, help="explicit ONNX output path")
     parser.add_argument("--onnx-opset", type=int, default=17)
-    parser.add_argument("--build-tensorrt", action="store_true", help="run trtexec after ONNX export")
+    parser.add_argument(
+        "--build-tensorrt", action="store_true", help="run trtexec after ONNX export"
+    )
     parser.add_argument("--trt-output", default=None, help="explicit TensorRT engine output path")
     parser.add_argument("--trt-precision", choices=["fp32", "fp16", "int8"], default="int8")
     parser.add_argument("--trtexec", default="trtexec")
     parser.add_argument("--trt-workspace-mb", type=int, default=2048)
-    parser.add_argument("--calibration-cache", default=None, help="optional TensorRT INT8 calibration cache")
+    parser.add_argument(
+        "--calibration-cache", default=None, help="optional TensorRT INT8 calibration cache"
+    )
     parser.add_argument("--convert-labels-to-servo", action="store_true")
     parser.add_argument("--roots", nargs="*", default=None)
     args = parser.parse_args()
     if str(args.model_version or "").strip() == "2.3" and args.flip_aug_probability != 0.0:
-        print("[config] model-version 2.3 disables flip augmentation; forcing flip_prob=0.00", flush=True)
+        print(
+            "[config] model-version 2.3 disables flip augmentation; forcing flip_prob=0.00",
+            flush=True,
+        )
         args.flip_aug_probability = 0.0
 
     roots = discover_roots(args.roots)

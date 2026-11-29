@@ -86,7 +86,7 @@ class LidarParser:
                 points_in_packet = []
                 for i in range(MEASUREMENT_POINTS_PER_PACKET):
                     offset = i * 3
-                    distance_raw = struct.unpack("<H", data_bytes[offset:offset + 2])[0]
+                    distance_raw = struct.unpack("<H", data_bytes[offset : offset + 2])[0]
                     confidence = data_bytes[offset + 2]
                     angle_step = (end_angle - start_angle) / (MEASUREMENT_POINTS_PER_PACKET - 1)
                     point_angle = (start_angle + angle_step * i) % 360
@@ -163,7 +163,13 @@ def determine_turn_direction(
     right_is_clear = min_right_dist > side_clear_threshold_m
 
     if left_is_clear and right_is_clear:
-        return ("<" if min_left_dist > min_right_dist else ">"), min_front_dist, min_left_dist, min_right_dist, min_back_dist
+        return (
+            ("<" if min_left_dist > min_right_dist else ">"),
+            min_front_dist,
+            min_left_dist,
+            min_right_dist,
+            min_back_dist,
+        )
     if left_is_clear:
         return "<", min_front_dist, min_left_dist, min_right_dist, min_back_dist
     if right_is_clear:

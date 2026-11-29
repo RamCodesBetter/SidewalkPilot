@@ -60,12 +60,16 @@ SHARE_BUTTON = 15
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Step steering servo by 15 degrees with Xbox A button.")
+    parser = argparse.ArgumentParser(
+        description="Step steering servo by 15 degrees with Xbox A button."
+    )
     parser.add_argument("--min-angle", type=int, default=0, help="first servo angle")
     parser.add_argument("--max-angle", type=int, default=180, help="last servo angle")
     parser.add_argument("--step", type=int, default=15, help="angle step")
     parser.add_argument("--start", type=int, default=0, help="starting servo angle")
-    parser.add_argument("--wrap", action="store_true", help="wrap from max angle back to min angle on A")
+    parser.add_argument(
+        "--wrap", action="store_true", help="wrap from max angle back to min angle on A"
+    )
     parser.add_argument("--dashboard-page", type=int, default=1, help=argparse.SUPPRESS)
     return parser.parse_args()
 
@@ -91,7 +95,9 @@ def nearest_index(values: list[int], target: int) -> int:
 
 def init_servo():
     i2c = busio.I2C(board.SCL, board.SDA)
-    kit = ServoKit(channels=16, i2c=i2c, address=PCA9685_I2C_ADDRESS, frequency=PCA9685_FREQUENCY_HZ)
+    kit = ServoKit(
+        channels=16, i2c=i2c, address=PCA9685_I2C_ADDRESS, frequency=PCA9685_FREQUENCY_HZ
+    )
     servo = kit.servo[PCA9685_SERVO_CHANNEL]
     servo.set_pulse_width_range(STEERING_SERVO_MIN_PULSE_US, STEERING_SERVO_MAX_PULSE_US)
     servo.actuation_range = STEERING_SERVO_ACTUATION_RANGE_DEG

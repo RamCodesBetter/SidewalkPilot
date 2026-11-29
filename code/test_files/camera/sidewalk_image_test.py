@@ -50,7 +50,9 @@ def main():
     analysis = estimate_path_bias_from_frame(frame)
     annotated = annotate_sidewalk_edges(frame, analysis)
 
-    output_path = Path(args.output).expanduser().resolve() if args.output else default_output_path(image_path)
+    output_path = (
+        Path(args.output).expanduser().resolve() if args.output else default_output_path(image_path)
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     ok = cv2.imwrite(str(output_path), annotated)
     if not ok:

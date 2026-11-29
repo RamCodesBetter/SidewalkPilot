@@ -17,6 +17,7 @@ Output: printed counts + a self-contained, cloud-styled HTML gallery (samples pe
     python3 code/test_files/data/sort_shadows_by_type.py --dataset /home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1
     python3 code/test_files/data/sort_shadows_by_type.py --samples 30 --out /home/rsabavat/D0707_shadows.html
 """
+
 import argparse
 import base64
 import sys
@@ -72,7 +73,7 @@ def class_prototypes(model, proc, device):
         s = len(flat)
         flat.extend(BUCKETS[lab])
         spans.append((s, len(flat)))
-    txt = text_embeds(model, proc, flat, device)                 # [P,512], already normalized
+    txt = text_embeds(model, proc, flat, device)  # [P,512], already normalized
     protos = np.zeros((len(labels), txt.shape[1]), dtype=np.float32)
     for i, (a, b) in enumerate(spans):
         v = txt[a:b].mean(axis=0)
@@ -94,7 +95,7 @@ def cloud_html(dataset_dir, labels, names, assign, sims, counts, samples):
         pct = 100.0 * counts[ci] / max(1, total)
         cards.append(f"""
         <section class="cloud">
-          <div class="cloud-head" style="--accent:{ACCENTS.get(lab,'#88a')}">
+          <div class="cloud-head" style="--accent:{ACCENTS.get(lab, "#88a")}">
             <span class="dot"></span><h2>{lab}</h2>
             <span class="count">{counts[ci]:,}</span><span class="pct">{pct:.1f}%</span>
           </div>
@@ -135,15 +136,18 @@ def cloud_html(dataset_dir, labels, names, assign, sims, counts, samples):
       <div class="sub">{dataset_dir.name} &middot; {total:,} images &middot; zero-shot CLIP cosine (top-1) &middot;
         samples sorted by best match</div>
     </header>
-    {''.join(cards)}
+    {"".join(cards)}
   </div>
 </body></html>"""
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", type=Path,
-                    default=Path("/home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1"))
+    ap.add_argument(
+        "--dataset",
+        type=Path,
+        default=Path("/home/rsabavat/rc_car_code/media/photos/2026_07_07_run_1"),
+    )
     ap.add_argument("--out", type=Path, default=Path("/home/rsabavat/D0707_shadows.html"))
     ap.add_argument("--samples", type=int, default=30, help="thumbnails shown per bucket")
     ap.add_argument("--batch-size", type=int, default=256)
@@ -179,17 +183,17 @@ def main():
         print(f"[shadow] cached -> {cache.name}", flush=True)
 
     labels, protos = class_prototypes(model, proc, device)
-    sims = embs @ protos.T                                       # cosine [N,C]
+    sims = embs @ protos.T  # cosine [N,C]
     assign = sims.argmax(axis=1)
     counts = np.bincount(assign, minlength=len(labels))
 
     print("\n=== SHADOW-TYPE COUNTS (" + args.dataset.name + f", {len(names):,} imgs) ===")
     for ci, lab in enumerate(labels):
-        print(f"  {lab:26s} {counts[ci]:6,d}  ({100.0*counts[ci]/max(1,len(names)):5.1f}%)")
+        print(f"  {lab:26s} {counts[ci]:6,d}  ({100.0 * counts[ci] / max(1, len(names)):5.1f}%)")
 
     html = cloud_html(args.dataset, labels, list(names), assign, sims, counts, args.samples)
     args.out.write_text(html)
-    print(f"\n[shadow] wrote {args.out} ({args.out.stat().st_size/1e6:.1f} MB)", flush=True)
+    print(f"\n[shadow] wrote {args.out} ({args.out.stat().st_size / 1e6:.1f} MB)", flush=True)
 
 
 if __name__ == "__main__":

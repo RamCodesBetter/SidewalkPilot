@@ -50,8 +50,12 @@ PRINT_BUTTON = 0
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Tune steering center with the D-pad.")
-    parser.add_argument("--start", type=float, default=DEFAULT_START_ANGLE_DEG, help="starting servo angle")
-    parser.add_argument("--step", type=float, default=DEFAULT_STEP_DEG, help="D-pad trim step in degrees")
+    parser.add_argument(
+        "--start", type=float, default=DEFAULT_START_ANGLE_DEG, help="starting servo angle"
+    )
+    parser.add_argument(
+        "--step", type=float, default=DEFAULT_STEP_DEG, help="D-pad trim step in degrees"
+    )
     parser.add_argument("--min-angle", type=float, default=0.0, help="minimum servo angle")
     parser.add_argument(
         "--max-angle",
@@ -78,7 +82,9 @@ def print_trim(angle_deg: float) -> None:
 
 def init_servo():
     i2c = busio.I2C(board.SCL, board.SDA)
-    kit = ServoKit(channels=16, i2c=i2c, address=PCA9685_I2C_ADDRESS, frequency=PCA9685_FREQUENCY_HZ)
+    kit = ServoKit(
+        channels=16, i2c=i2c, address=PCA9685_I2C_ADDRESS, frequency=PCA9685_FREQUENCY_HZ
+    )
     servo = kit.servo[PCA9685_SERVO_CHANNEL]
     servo.set_pulse_width_range(STEERING_SERVO_MIN_PULSE_US, STEERING_SERVO_MAX_PULSE_US)
     servo.actuation_range = STEERING_SERVO_ACTUATION_RANGE_DEG

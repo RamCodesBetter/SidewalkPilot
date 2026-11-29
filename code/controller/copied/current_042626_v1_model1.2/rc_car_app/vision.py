@@ -64,6 +64,7 @@ except ImportError:
 
 
 if nn is not None:
+
     class SteeringAutonomyV2(nn.Module):
         def __init__(self):
             super().__init__()
@@ -115,7 +116,9 @@ def resolve_steering_model_path(model_choice):
 
 
 def preprocess_steering_frame(frame):
-    img = cv2.resize(frame, (STEERING_MODEL_WIDTH, STEERING_MODEL_HEIGHT), interpolation=cv2.INTER_AREA)
+    img = cv2.resize(
+        frame, (STEERING_MODEL_WIDTH, STEERING_MODEL_HEIGHT), interpolation=cv2.INTER_AREA
+    )
     img = img.astype(np.float32) / 255.0
     img = (img - 0.5) / 0.5
     img = np.transpose(img, (2, 0, 1))
@@ -138,7 +141,9 @@ class _PiCameraCapture:
             "main": {"size": (CAMERA_FRAME_WIDTH, CAMERA_FRAME_HEIGHT), "format": "BGR888"},
         }
         if Transform is not None:
-            config_kwargs["transform"] = Transform(hflip=PI_CAMERA_ROTATE_180, vflip=PI_CAMERA_ROTATE_180)
+            config_kwargs["transform"] = Transform(
+                hflip=PI_CAMERA_ROTATE_180, vflip=PI_CAMERA_ROTATE_180
+            )
         config = self.camera.create_video_configuration(**config_kwargs)
         self.camera.configure(config)
         self.camera.start()
@@ -276,7 +281,10 @@ def _extract_yolo_component(frame, model):
     roi_height, roi_width = roi.shape[:2]
 
     confs = None
-    if getattr(result, "boxes", None) is not None and getattr(result.boxes, "conf", None) is not None:
+    if (
+        getattr(result, "boxes", None) is not None
+        and getattr(result.boxes, "conf", None) is not None
+    ):
         confs = result.boxes.conf.detach().cpu().numpy()
 
     for idx, mask_tensor in enumerate(masks.data):
@@ -501,7 +509,9 @@ def estimate_path_bias_from_frame(frame):
     candidate_mask = cv2.morphologyEx(candidate_mask, cv2.MORPH_OPEN, kernel)
     candidate_mask = cv2.morphologyEx(candidate_mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     seeded_mask, seeded_score = _extract_seeded_component(candidate_mask, roi_width, roi_height)
-    component_mask, component_score = _find_sidewalk_component(candidate_mask, roi_width, roi_height)
+    component_mask, component_score = _find_sidewalk_component(
+        candidate_mask, roi_width, roi_height
+    )
 
     if seeded_mask is not None:
         if component_mask is None:
@@ -539,11 +549,18 @@ def estimate_path_bias_from_frame(frame):
                 / 180.0,
             )
             coverage_bonus = min(0.25, component_score / 2.5)
-            width_bonus = 0.25 if 0.24 <= width_ratio <= 0.9 else max(0.0, 0.08 - abs(width_ratio - 0.45))
-            perspective_bonus = 0.18 if 0.35 <= mask_edges["width_ratio_top_to_bottom"] <= 0.95 else 0.0
+            width_bonus = (
+                0.25 if 0.24 <= width_ratio <= 0.9 else max(0.0, 0.08 - abs(width_ratio - 0.45))
+            )
+            perspective_bonus = (
+                0.18 if 0.35 <= mask_edges["width_ratio_top_to_bottom"] <= 0.95 else 0.0
+            )
             mask_confidence = max(
                 0.0,
-                min(0.92, 0.28 + coverage_bonus + width_bonus + perspective_bonus - stability_penalty),
+                min(
+                    0.92,
+                    0.28 + coverage_bonus + width_bonus + perspective_bonus - stability_penalty,
+                ),
             )
 
     fallback_edges = _edge_fallback(normalized)
@@ -612,7 +629,9 @@ def annotate_sidewalk_edges(frame, analysis):
     corridor_center_x = analysis.get("corridor_center_x")
 
     if left_edge_x is not None:
-        cv2.rectangle(annotated, (left_edge_x - 8, roi_top), (left_edge_x + 8, roi_bottom), (0, 255, 0), 2)
+        cv2.rectangle(
+            annotated, (left_edge_x - 8, roi_top), (left_edge_x + 8, roi_bottom), (0, 255, 0), 2
+        )
         cv2.putText(
             annotated,
             "Left sidewalk edge",
@@ -625,7 +644,9 @@ def annotate_sidewalk_edges(frame, analysis):
         )
 
     if right_edge_x is not None:
-        cv2.rectangle(annotated, (right_edge_x - 8, roi_top), (right_edge_x + 8, roi_bottom), (0, 200, 255), 2)
+        cv2.rectangle(
+            annotated, (right_edge_x - 8, roi_top), (right_edge_x + 8, roi_bottom), (0, 200, 255), 2
+        )
         cv2.putText(
             annotated,
             "Right sidewalk edge",
@@ -660,8 +681,12 @@ def annotate_sidewalk_edges(frame, analysis):
     ]
     y = 25
     for line in overlay_lines:
-        cv2.putText(annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 3, cv2.LINE_AA)
-        cv2.putText(annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA)
+        cv2.putText(
+            annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 3, cv2.LINE_AA
+        )
+        cv2.putText(
+            annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA
+        )
         y += 28
 
     return annotated
@@ -709,10 +734,16 @@ class WebcamVisionProcessor:
             self.torch_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             self.steering_model = SteeringAutonomyV2().to(self.torch_device)
             try:
-                checkpoint = torch.load(str(self.model_path), map_location=self.torch_device, weights_only=True)
+                checkpoint = torch.load(
+                    str(self.model_path), map_location=self.torch_device, weights_only=True
+                )
             except TypeError:
                 checkpoint = torch.load(str(self.model_path), map_location=self.torch_device)
-            state_dict = checkpoint.get("state_dict", checkpoint) if isinstance(checkpoint, dict) else checkpoint
+            state_dict = (
+                checkpoint.get("state_dict", checkpoint)
+                if isinstance(checkpoint, dict)
+                else checkpoint
+            )
             self.steering_model.load_state_dict(state_dict)
             self.steering_model.eval()
             print(f"Loaded steering autonomy model {self.model_choice}: {self.model_path}")

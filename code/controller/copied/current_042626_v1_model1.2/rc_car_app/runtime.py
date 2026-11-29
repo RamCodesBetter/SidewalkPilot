@@ -226,7 +226,11 @@ def pick_lidar_override_side(state, lidar_scan) -> str | None:
         return "right"
     if left_clear and not right_clear:
         return "left"
-    return "right" if float(state.get("lidar_right_dist", 0.0)) >= float(state.get("lidar_left_dist", 0.0)) else "left"
+    return (
+        "right"
+        if float(state.get("lidar_right_dist", 0.0)) >= float(state.get("lidar_left_dist", 0.0))
+        else "left"
+    )
 
 
 def update_dashboard_page_selection(state, metrics) -> None:
@@ -352,12 +356,16 @@ def queue_dashboard_notification(dashboard_sender, cells: list[str], duration_se
 
 def queue_cc_enabled_notification(dashboard_sender, target_speed_mph: float):
     speed_cells = format_cc_speed_cells(target_speed_mph)
-    queue_dashboard_notification(dashboard_sender, ["C", "C", ":", "O", "N", "@", speed_cells[0], speed_cells[1]])
+    queue_dashboard_notification(
+        dashboard_sender, ["C", "C", ":", "O", "N", "@", speed_cells[0], speed_cells[1]]
+    )
 
 
 def queue_cc_adjust_notification(dashboard_sender, target_speed_mph: float):
     speed_cells = format_cc_speed_cells(target_speed_mph)
-    queue_dashboard_notification(dashboard_sender, ["C", "C", ":", "", "", "", speed_cells[0], speed_cells[1]])
+    queue_dashboard_notification(
+        dashboard_sender, ["C", "C", ":", "", "", "", speed_cells[0], speed_cells[1]]
+    )
 
 
 def queue_cc_disabled_notification(dashboard_sender):
@@ -380,7 +388,9 @@ def format_brightness_cells(brightness_percent: int) -> list[str]:
 
 def queue_glow_notification(dashboard_sender, brightness_percent: int):
     glow_cells = format_brightness_cells(brightness_percent)
-    queue_dashboard_notification(dashboard_sender, ["G", "L", "O", "W", ":", glow_cells[0], glow_cells[1], glow_cells[2]])
+    queue_dashboard_notification(
+        dashboard_sender, ["G", "L", "O", "W", ":", glow_cells[0], glow_cells[1], glow_cells[2]]
+    )
 
 
 def adjust_dashboard_brightness(state, dashboard_sender, delta_percent: int):
@@ -412,7 +422,9 @@ def handle_manual_throttle_override(state, metrics, dashboard_sender=None):
             metrics.cruise_ignore_throttle_until_release = False
         return
     if state["throttle"] > 0.05:
-        cancel_cruise_control(state, metrics, dashboard_sender, "Cruise Control cancelled by throttle input.")
+        cancel_cruise_control(
+            state, metrics, dashboard_sender, "Cruise Control cancelled by throttle input."
+        )
 
 
 def set_turn_signal_mode(state, metrics, mode: str):
@@ -490,7 +502,9 @@ def is_stop_brake_condition(state) -> bool:
 
 def get_cpu_temp():
     try:
-        result = subprocess.run(["vcgencmd", "measure_temp"], capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            ["vcgencmd", "measure_temp"], capture_output=True, text=True, check=True
+        )
         temp_str = result.stdout.strip()
         return float(temp_str.split("=")[1].split("'")[0])
     except Exception:
@@ -617,13 +631,18 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
         apply_hard_stop_state(state, "blocked_path")
         return 0.0, True
 
-    if state["direction_arrow"] in ("STOP_WARNING", "WARN_WARNING") or lidar_front_dist < state["lidar_warn_threshold_m"]:
+    if (
+        state["direction_arrow"] in ("STOP_WARNING", "WARN_WARNING")
+        or lidar_front_dist < state["lidar_warn_threshold_m"]
+    ):
         override_side = pick_lidar_override_side(state, lidar_scan)
         if override_side is None:
             apply_hard_stop_state(state, "blocked_path")
             return 0.0, True
         steer_sign = 1.0 if override_side == "right" else -1.0
-        lidar_steer_deg = (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0) + (steer_sign * LIDAR_OVERRIDE_STEER_DEG)
+        lidar_steer_deg = (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0) + (
+            steer_sign * LIDAR_OVERRIDE_STEER_DEG
+        )
         state["steering_servo_deg"] = clamp_servo_degrees(lidar_steer_deg)
         state["steer"] = steering_degrees_to_normalized(state["steering_servo_deg"])
         state["target_heading_deg"] = state["steer"] * MAX_TARGET_HEADING_DEG
@@ -641,11 +660,15 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
         )
         return 0.0, True
 
-    servo_degrees = clamp_servo_degrees(camera_analysis.get("steering_angle_deg", STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0))
+    servo_degrees = clamp_servo_degrees(
+        camera_analysis.get("steering_angle_deg", STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
+    )
     normalized_steer = steering_degrees_to_normalized(servo_degrees)
     target_heading_deg = normalized_steer * MAX_TARGET_HEADING_DEG
     metrics.last_confident_heading_deg = target_heading_deg
-    target_heading_deg = max(-MAX_TARGET_HEADING_DEG, min(MAX_TARGET_HEADING_DEG, target_heading_deg))
+    target_heading_deg = max(
+        -MAX_TARGET_HEADING_DEG, min(MAX_TARGET_HEADING_DEG, target_heading_deg)
+    )
 
     state["steering_servo_deg"] = servo_degrees
     state["target_heading_deg"] = target_heading_deg
@@ -747,7 +770,9 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
     desired_pwm_final = desired_pwm_from_input
     current_brake_rate = BRAKE_RATE
 
-    aeb_stop_active = metrics.aeb_enabled and state["gear_mode"] != "R" and is_stop_brake_condition(state)
+    aeb_stop_active = (
+        metrics.aeb_enabled and state["gear_mode"] != "R" and is_stop_brake_condition(state)
+    )
     if aeb_stop_active:
         metrics.stop_warning_start_time = current_time
         effective_brake = True
@@ -767,7 +792,7 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
         effective_brake_force = max(0.0, min(1.0, float(state.get("manual_brake_force", 0.0))))
         effective_brake = effective_brake_force > 0.1
         desired_pwm_final = desired_pwm_from_input
-        current_brake_rate = BRAKE_RATE 
+        current_brake_rate = BRAKE_RATE
 
     state["brake"] = effective_brake
     state["brake_force"] = effective_brake_force if effective_brake else 0.0
@@ -777,7 +802,9 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
         state["current_motor_pwm"] = 0.0
     else:
         if effective_brake:
-            rate_of_change = COASTING_RATE + ((current_brake_rate - COASTING_RATE) * effective_brake_force)
+            rate_of_change = COASTING_RATE + (
+                (current_brake_rate - COASTING_RATE) * effective_brake_force
+            )
         elif abs(desired_pwm_final) > abs(state["current_motor_pwm"]):
             rate_of_change = ACCEL_RATE
         else:
@@ -811,7 +838,9 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
         hardware.motor_left_fwd.value = left_pwm
 
     state["dashboard_throttle_percent"] = int(round(pwm_val * 100.0)) if not effective_brake else 0
-    state["dashboard_brake_percent"] = int(round(max(0.0, min(1.0, effective_brake_force)) * 100.0)) if effective_brake else 0
+    state["dashboard_brake_percent"] = (
+        int(round(max(0.0, min(1.0, effective_brake_force)) * 100.0)) if effective_brake else 0
+    )
 
     calculate_speed(state, metrics, dt)
 
@@ -918,27 +947,39 @@ def run(model_choice=None):
                             )
                         if not state["autonomous_mode"]:
                             state["steer"] = 0.0 if abs(raw_steer_val) < 0.1 else raw_steer_val
-                            state["steering_servo_deg"] = joystick_steer_to_servo_degrees(state["steer"])
+                            state["steering_servo_deg"] = joystick_steer_to_servo_degrees(
+                                state["steer"]
+                            )
                     elif SHARED_TRIGGER_AXIS and event.axis == THROTTLE_AXIS:
-                        state["throttle"], state["brake_force"] = split_shared_trigger_axis(event.value)
+                        state["throttle"], state["brake_force"] = split_shared_trigger_axis(
+                            event.value
+                        )
                         state["manual_brake_force"] = state["brake_force"]
                         state["brake"] = state["brake_force"] > 0.1
                         if state["throttle"] > 0.05 and state["autonomous_mode"]:
-                            cancel_autonomous_mode(state, metrics, "Autonomous driving cancelled by gas pedal.")
+                            cancel_autonomous_mode(
+                                state, metrics, "Autonomous driving cancelled by gas pedal."
+                            )
                         handle_manual_throttle_override(state, metrics, dashboard_sender)
                         if state["brake"] and state["autonomous_mode"]:
-                            cancel_autonomous_mode(state, metrics, "Autonomous driving cancelled by brake.")
+                            cancel_autonomous_mode(
+                                state, metrics, "Autonomous driving cancelled by brake."
+                            )
                     elif event.axis == THROTTLE_AXIS:
                         state["throttle"] = normalize_trigger_axis(event.value)
                         if state["throttle"] > 0.05 and state["autonomous_mode"]:
-                            cancel_autonomous_mode(state, metrics, "Autonomous driving cancelled by gas pedal.")
+                            cancel_autonomous_mode(
+                                state, metrics, "Autonomous driving cancelled by gas pedal."
+                            )
                         handle_manual_throttle_override(state, metrics, dashboard_sender)
                     elif not SHARED_TRIGGER_AXIS and event.axis == BRAKE_AXIS:
                         state["brake_force"] = normalize_trigger_axis(event.value)
                         state["manual_brake_force"] = state["brake_force"]
                         state["brake"] = state["brake_force"] > 0.1
                         if state["brake"] and state["autonomous_mode"]:
-                            cancel_autonomous_mode(state, metrics, "Autonomous driving cancelled by brake.")
+                            cancel_autonomous_mode(
+                                state, metrics, "Autonomous driving cancelled by brake."
+                            )
                     elif event.axis == DASHBOARD_PAGE_AXIS:
                         state["dashboard_page_axis_value"] = event.value
                 elif event.type == pygame.JOYBUTTONDOWN:
@@ -964,7 +1005,9 @@ def run(model_choice=None):
                         cancel_cruise_control(state, metrics, dashboard_sender)
                     elif event.button == AUTONOMY_TOGGLE_BUTTON:
                         if not state["autonomous_mode"] and webcam_vision is None:
-                            print("Autonomous Driving not enabled: steering autonomy model is unavailable.")
+                            print(
+                                "Autonomous Driving not enabled: steering autonomy model is unavailable."
+                            )
                             continue
                         state["autonomous_mode"] = not state["autonomous_mode"]
                         if state["autonomous_mode"]:
@@ -985,7 +1028,9 @@ def run(model_choice=None):
                             metrics.driveway_cut_candidate_since = 0.0
                     elif event.button == AEB_TOGGLE_BUTTON:
                         metrics.aeb_enabled = not metrics.aeb_enabled
-                        print(f"Automatic Emergency Braking (AEB): {'ENABLED' if metrics.aeb_enabled else 'DISABLED'}")
+                        print(
+                            f"Automatic Emergency Braking (AEB): {'ENABLED' if metrics.aeb_enabled else 'DISABLED'}"
+                        )
                         queue_aeb_toggle_notification(dashboard_sender, metrics.aeb_enabled)
                     elif event.button == PHOTO_BUTTON:
                         take_photo(webcam_vision)
@@ -1003,13 +1048,19 @@ def run(model_choice=None):
                         state["event_cc_increase"] = True
                         queue_cc_adjust_notification(dashboard_sender, state["cc_target_speed"])
                     elif hat_y == -1 and state["cc_active"]:
-                        state["cc_target_speed"] = round(max(0.0, state["cc_target_speed"] - 0.1), 1)
+                        state["cc_target_speed"] = round(
+                            max(0.0, state["cc_target_speed"] - 0.1), 1
+                        )
                         state["event_cc_decrease"] = True
                         queue_cc_adjust_notification(dashboard_sender, state["cc_target_speed"])
                     elif hat_y == 1:
-                        adjust_dashboard_brightness(state, dashboard_sender, DASHBOARD_BRIGHTNESS_STEP_PERCENT)
+                        adjust_dashboard_brightness(
+                            state, dashboard_sender, DASHBOARD_BRIGHTNESS_STEP_PERCENT
+                        )
                     elif hat_y == -1:
-                        adjust_dashboard_brightness(state, dashboard_sender, -DASHBOARD_BRIGHTNESS_STEP_PERCENT)
+                        adjust_dashboard_brightness(
+                            state, dashboard_sender, -DASHBOARD_BRIGHTNESS_STEP_PERCENT
+                        )
 
             latest_scan = []
             if lidar_parser:
@@ -1070,7 +1121,9 @@ def run(model_choice=None):
                     drive_mode=get_dashboard_drive_mode(state),
                     lidar_points=format_lidar_dashboard_points(latest_scan),
                     model_choice=model_choice or "",
-                    camera_confidence_percent=int(round(max(0.0, min(1.0, state["camera_confidence"])) * 100.0)),
+                    camera_confidence_percent=int(
+                        round(max(0.0, min(1.0, state["camera_confidence"])) * 100.0)
+                    ),
                     cpu_temp_c=metrics.dashboard_cpu_temp_c,
                     camera_pixels=camera_pixels,
                 )

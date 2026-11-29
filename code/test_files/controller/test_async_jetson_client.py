@@ -125,9 +125,7 @@ class AsyncJetsonClientTest(unittest.TestCase):
             started = time.perf_counter()
             first_sequence = client.submit("old-frame", model_version="3.3")
             second_sequence = client.submit("latest-frame", model_version="3.4")
-            self.assertIsNone(
-                client.get_latest_sample(model_version="3.4", max_age_sec=1.0)
-            )
+            self.assertIsNone(client.get_latest_sample(model_version="3.4", max_age_sec=1.0))
             elapsed = time.perf_counter() - started
 
             self.assertLess(elapsed, 0.02)
@@ -149,9 +147,7 @@ class AsyncJetsonClientTest(unittest.TestCase):
             self.assertEqual(sample["sequence"], second_sequence)
             self.assertEqual(sample["result"], (123.0, 0.75))
             self.assertEqual(fake.infer_calls, [("latest-frame", "3.4")])
-            self.assertIsNone(
-                client.get_latest_sample(model_version="3.3", max_age_sec=1.0)
-            )
+            self.assertIsNone(client.get_latest_sample(model_version="3.3", max_age_sec=1.0))
             self.assertEqual(client.last_jpeg, b"test-jpeg")
             self.assertEqual(client.infer_fps, 29.5)
         finally:
@@ -197,9 +193,7 @@ class AsyncJetsonClientTest(unittest.TestCase):
             while client._latest_result is None and time.monotonic() < deadline:
                 time.sleep(0.002)
             self.assertIsNotNone(client._latest_result)
-            self.assertIsNone(
-                client.get_latest_sample(model_version="4.0p", max_age_sec=0.03)
-            )
+            self.assertIsNone(client.get_latest_sample(model_version="4.0p", max_age_sec=0.03))
             self.assertEqual(client._target_history, [90.0, 90.0, 90.0])
         finally:
             client.close()
@@ -295,9 +289,7 @@ class AsyncJetsonClientTest(unittest.TestCase):
             )
             self.assertTrue(fake.wait_for_inferences(1))
 
-            self.assertIsNone(
-                client.get_latest_sample(model_version="3.4", max_age_sec=0.03)
-            )
+            self.assertIsNone(client.get_latest_sample(model_version="3.4", max_age_sec=0.03))
             sample = client.get_latest_sample(model_version="3.4", max_age_sec=1.0)
             self.assertIsNotNone(sample)
             self.assertEqual(sample["source_frame_sequence"], 42)

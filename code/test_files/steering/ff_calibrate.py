@@ -24,20 +24,23 @@ Run on the Pi INSTEAD of `car`:
     python3 ~/rc_car_code/code/test_files/steering/ff_calibrate.py
     python3 ~/rc_car_code/code/test_files/steering/ff_calibrate.py --angles 106,112,118   # fewer bursts
 """
+
 import argparse
 import math
 import os
 import sys
 import time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "controller", "current"))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "controller", "current")
+)
 
-from rc_car_app.hardware import Hardware                       # noqa: E402
-from rc_car_app.yaw_pid import ImuReader                       # noqa: E402
-from rc_car_app import config as C                             # noqa: E402
+from rc_car_app.hardware import Hardware  # noqa: E402
+from rc_car_app.yaw_pid import ImuReader  # noqa: E402
+from rc_car_app import config as C  # noqa: E402
 
 try:
-    import pygame                                              # noqa: E402
+    import pygame  # noqa: E402
 except Exception:
     pygame = None
 
@@ -104,15 +107,17 @@ def measure_point(hardware, imu, pulse, center, approach, angle, args):
             now = time.time()
             el = now - t0
             if _abort_requested():
-                aborted = "controller"; break
+                aborted = "controller"
+                break
             if el > args.seg_max_sec:
-                aborted = "timeout"; break
+                aborted = "timeout"
+                break
             _drive_forward(hardware, args.throttle)
             if el < args.seat_sec:
-                hardware.steering_servo.value = seat_servo          # seat wheels from this side
+                hardware.steering_servo.value = seat_servo  # seat wheels from this side
             else:
-                hardware.steering_servo.value = angle               # hold the test angle
-                if el >= args.seat_sec + args.settle_sec:           # after settle -> measure
+                hardware.steering_servo.value = angle  # hold the test angle
+                if el >= args.seat_sec + args.settle_sec:  # after settle -> measure
                     if pulse0 is None:
                         pulse0, tmeas0 = pulse["n"], now
                     yaws.append(imu.get_yaw())
@@ -136,19 +141,40 @@ def measure_point(hardware, imu, pulse, center, approach, angle, args):
         print(f"    too slow ({speed:.2f} m/s) to measure -- skipped")
         return None, None
     curv = mean_yaw / speed
-    print(f"    {approach:>5} @ {angle:5.0f}:  curvature {curv:+6.1f} deg/m  "
-          f"(yaw {mean_yaw:+5.1f} dps @ {speed:.2f} m/s)")
+    print(
+        f"    {approach:>5} @ {angle:5.0f}:  curvature {curv:+6.1f} deg/m  "
+        f"(yaw {mean_yaw:+5.1f} dps @ {speed:.2f} m/s)"
+    )
     return curv, None
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Measure LFF/RFF straight-angle feed-forwards from driving data")
-    ap.add_argument("--angles", default="88,96,104,112,120",
-                    help="test angles to sweep -- must BRACKET both straight angles (wide by default)")
-    ap.add_argument("--throttle", type=float, default=0.95, help="motor pwm (0..1). Match how you DRIVE -- calibrate at max since that's your speed")
-    ap.add_argument("--seat-sec", type=float, default=0.6, help="roll at the extreme to seat the wheels")
-    ap.add_argument("--settle-sec", type=float, default=0.4, help="let yaw settle after moving to the test angle")
-    ap.add_argument("--hold-sec", type=float, default=0.7, help="measurement window at the test angle")
+    ap = argparse.ArgumentParser(
+        description="Measure LFF/RFF straight-angle feed-forwards from driving data"
+    )
+    ap.add_argument(
+        "--angles",
+        default="88,96,104,112,120",
+        help="test angles to sweep -- must BRACKET both straight angles (wide by default)",
+    )
+    ap.add_argument(
+        "--throttle",
+        type=float,
+        default=0.95,
+        help="motor pwm (0..1). Match how you DRIVE -- calibrate at max since that's your speed",
+    )
+    ap.add_argument(
+        "--seat-sec", type=float, default=0.6, help="roll at the extreme to seat the wheels"
+    )
+    ap.add_argument(
+        "--settle-sec",
+        type=float,
+        default=0.4,
+        help="let yaw settle after moving to the test angle",
+    )
+    ap.add_argument(
+        "--hold-sec", type=float, default=0.7, help="measurement window at the test angle"
+    )
     ap.add_argument("--seg-max-sec", type=float, default=15.0, help="per-burst hard timeout")
     args = ap.parse_args()
 
@@ -171,8 +197,12 @@ def main():
 
     pulse = {"n": 0}
     hardware = Hardware(lambda: pulse.__setitem__("n", pulse["n"] + 1))
-    imu = ImuReader(C.STEERING_YAW_PID_PORT, C.STEERING_YAW_PID_BAUD,
-                    axis=C.STEERING_YAW_PID_AXIS, sign=C.STEERING_YAW_PID_YAW_SIGN)
+    imu = ImuReader(
+        C.STEERING_YAW_PID_PORT,
+        C.STEERING_YAW_PID_BAUD,
+        axis=C.STEERING_YAW_PID_AXIS,
+        sign=C.STEERING_YAW_PID_YAW_SIGN,
+    )
     imu.start()
 
     print("Waiting for IMU...", flush=True)
@@ -180,7 +210,8 @@ def main():
     while not imu.is_fresh() and time.time() - t_wait < 5.0:
         time.sleep(0.05)
     if not imu.is_fresh():
-        imu.stop(); pygame.quit()
+        imu.stop()
+        pygame.quit()
         raise SystemExit("IMU not streaming (check /dev/ttyAMA3) -- aborting, nothing moved.")
 
     plan = [("left", a) for a in angles] + [("right", a) for a in angles]
@@ -190,8 +221,10 @@ def main():
     print("'skip' to skip one, 'done' to finish early. Controller in hand (any input aborts).")
     try:
         for i, (approach, angle) in enumerate(plan, 1):
-            print(f"\n--- {i}/{len(plan)}: reposition car; it will SEAT {approach.upper()} "
-                  f"then HOLD {angle:.0f}. ---")
+            print(
+                f"\n--- {i}/{len(plan)}: reposition car; it will SEAT {approach.upper()} "
+                f"then HOLD {angle:.0f}. ---"
+            )
             try:
                 ans = input("go / skip / done? ").strip().lower()
             except (EOFError, KeyboardInterrupt):
@@ -205,7 +238,8 @@ def main():
                 continue
             curv, ab = measure_point(hardware, imu, pulse, center, approach, angle, args)
             if ab == "ctrl-c":
-                aborted_all = "ctrl-c"; break
+                aborted_all = "ctrl-c"
+                break
             if curv is not None:
                 (left_pts if approach == "left" else right_pts).append((angle, curv))
     finally:
@@ -240,6 +274,7 @@ def main():
         if val < lo or val > hi:
             return f"   <-- EXTRAPOLATED past tested [{lo:.0f},{hi:.0f}]; re-run with angles around {val:.0f}"
         return "   (bracketed - trustworthy)"
+
     print(f"  LFF (seated-from-left  straight angle) = {lff:.1f} deg{_note(lff, left_pts)}")
     print(f"  RFF (seated-from-right straight angle) = {rff:.1f} deg{_note(rff, right_pts)}")
 

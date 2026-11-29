@@ -1,4 +1,5 @@
 """Screen every distinct inventory image once; preserve strict passes and deferred cases."""
+
 import argparse
 from collections import Counter
 import fcntl
@@ -9,7 +10,16 @@ import random
 import shutil
 
 from run_single_corridor_campaign import (
-    Detector, Image, cv2, digest_json, read_json, safe_file, sha256, utc_now, workspace, write_json,
+    Detector,
+    Image,
+    cv2,
+    digest_json,
+    read_json,
+    safe_file,
+    sha256,
+    utc_now,
+    workspace,
+    write_json,
 )
 
 
@@ -41,15 +51,27 @@ def run(history, output, batch_size):
         fid, status = entry["id"], entry["status"]
         if fid not in frames or fid in known or status not in ("candidate", "deferred"):
             raise ValueError(f"Invalid screening record: {fid}")
-        if status == "candidate" and sha256(safe_file(root, entry["candidates"])) != entry["mask_sha256"]:
+        if (
+            status == "candidate"
+            and sha256(safe_file(root, entry["candidates"])) != entry["mask_sha256"]
+        ):
             raise ValueError(f"Changed mask: {fid}")
         known.add(fid)
         counts[status] += 1
 
     def publish(state):
-        summary = dict(state=state, updated_utc=utc_now(), files=inv["file_count"], unique=len(frames),
-                       screened=len(known), passed=counts["candidate"], needs_repair=counts["deferred"],
-                       unscreened=len(frames)-len(known), new_loops=loop, identity=identity)
+        summary = dict(
+            state=state,
+            updated_utc=utc_now(),
+            files=inv["file_count"],
+            unique=len(frames),
+            screened=len(known),
+            passed=counts["candidate"],
+            needs_repair=counts["deferred"],
+            unscreened=len(frames) - len(known),
+            new_loops=loop,
+            identity=identity,
+        )
         write_json(output / "progress.json", summary)
         print(json.dumps(summary), flush=True)
 
@@ -69,33 +91,51 @@ def run(history, output, batch_size):
             raise ValueError("Incomplete or incompatible continuation")
         for entry in receipt["records"]:
             register(entry, output)
-    pending = sorted(frames.keys()-known)
+    pending = sorted(frames.keys() - known)
     random.Random(20261123).shuffle(pending)
-    write_json(output / "sources.json", dict(inventory=str(inventory), original_loops=str(previous/"loops"),
-               new_loops=str(loops), identity=identity, policy="Screening only. No split assignment or training."))
+    write_json(
+        output / "sources.json",
+        dict(
+            inventory=str(inventory),
+            original_loops=str(previous / "loops"),
+            new_loops=str(loops),
+            identity=identity,
+            policy="Screening only. No split assignment or training.",
+        ),
+    )
     publish("screening")
     try:
         detector = Detector() if pending else None
         for start in range(0, len(pending), batch_size):
-            if shutil.disk_usage(output).free < 20*1024**3:
+            if shutil.disk_usage(output).free < 20 * 1024**3:
                 raise OSError("Less than 20 GiB free")
             batch = []
-            for fid in pending[start:start+batch_size]:
+            for fid in pending[start : start + batch_size]:
                 r = frames[fid]
                 photo = safe_file(source, r["image"])
                 if sha256(photo) != fid:
                     raise ValueError(f"Source image changed: {fid}")
                 with Image.open(photo) as im:
                     labels, reasons, detail = detector.predict(im.convert("RGB"))
-                entry = dict(id=fid, image=r["image"], status="deferred", reasons=reasons, human_verified=False)
+                entry = dict(
+                    id=fid,
+                    image=r["image"],
+                    status="deferred",
+                    reasons=reasons,
+                    human_verified=False,
+                )
                 if labels is not None:
-                    dest = mask_dir / (fid+".png")
+                    dest = mask_dir / (fid + ".png")
                     tmp = dest.with_suffix(".tmp.png")
-                    if not cv2.imwrite(str(tmp), labels, [cv2.IMWRITE_PNG_COMPRESSION,3]):
+                    if not cv2.imwrite(str(tmp), labels, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
                         raise OSError(tmp)
                     tmp.replace(dest)
-                    entry.update(status="candidate", candidates=str(dest.relative_to(output)),
-                                 mask_sha256=sha256(dest), **detail)
+                    entry.update(
+                        status="candidate",
+                        candidates=str(dest.relative_to(output)),
+                        mask_sha256=sha256(dest),
+                        **detail,
+                    )
                 batch.append(entry)
             loop += 1
             write_json(loops / f"{loop:05d}.json", dict(identity=identity, records=batch))

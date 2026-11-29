@@ -41,7 +41,9 @@ def make_grid(images, columns):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Preview Series 3 training augmentations for one input image.")
+    parser = argparse.ArgumentParser(
+        description="Preview Series 3 training augmentations for one input image."
+    )
     parser.add_argument("image", type=Path, help="input image path")
     parser.add_argument("--output", type=Path, default=Path("/tmp/series3_augmentations.jpg"))
     parser.add_argument("--count", type=int, default=12)
@@ -85,7 +87,9 @@ def main():
             hsv_aug_probability=args.hsv_probability,
             clahe_aug_probability=args.clahe_probability,
         )
-        previews.append(draw_label(aug, f"aug {index + 1:02d} steer={aug_steering:.1f} throttle={throttle:.2f}"))
+        previews.append(
+            draw_label(aug, f"aug {index + 1:02d} steer={aug_steering:.1f} throttle={throttle:.2f}")
+        )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     grid = make_grid(previews, args.columns)

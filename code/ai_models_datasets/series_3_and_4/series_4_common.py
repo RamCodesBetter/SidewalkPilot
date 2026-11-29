@@ -110,7 +110,14 @@ def discover_roots(raw_roots: Sequence[str] | None) -> list[Path]:
         for raw in raw_roots:
             path = Path(raw).expanduser()
             candidates = [path] if path.is_absolute() else [Path.cwd() / path, SCRIPT_DIR / path]
-            matched = next((candidate.resolve() for candidate in candidates if (candidate / "labels.json").is_file()), None)
+            matched = next(
+                (
+                    candidate.resolve()
+                    for candidate in candidates
+                    if (candidate / "labels.json").is_file()
+                ),
+                None,
+            )
             if matched is None:
                 raise FileNotFoundError(f"Dataset root does not contain labels.json: {raw}")
             roots.append(matched)
@@ -157,7 +164,9 @@ def load_frames(roots: Sequence[Path], limit_frames: int = 0) -> list[FrameRecor
             break
     if not frames:
         raise FileNotFoundError("No usable labeled frames were found.")
-    print(f"[dataset] frames={len(frames)} missing={missing} bad={bad} runs={len({f.run_key for f in frames})}")
+    print(
+        f"[dataset] frames={len(frames)} missing={missing} bad={bad} runs={len({f.run_key for f in frames})}"
+    )
     return frames
 
 
@@ -185,7 +194,11 @@ def frozen_series3_split(
         f"[split] frozen Series 3 split: train={counts['train']} val={counts['val']} "
         f"windows={num_windows}x{window_size} stride={stride}"
     )
-    return split_by_frame, {"num_windows": num_windows, "window_size": window_size, "stride": stride}
+    return split_by_frame, {
+        "num_windows": num_windows,
+        "window_size": window_size,
+        "stride": stride,
+    }
 
 
 def _window_has_bad_gap(frames: Sequence[FrameRecord], max_gap_sec: float) -> bool:
@@ -217,7 +230,9 @@ def build_temporal_samples(
     rejected_split = 0
     rejected_gap = 0
     for run_frames in by_run.values():
-        run_frames.sort(key=lambda frame: (frame.timestamp is None, frame.timestamp or 0.0, str(frame.path)))
+        run_frames.sort(
+            key=lambda frame: (frame.timestamp is None, frame.timestamp or 0.0, str(frame.path))
+        )
         for anchor_pos in range(history_steps, len(run_frames) - future_steps):
             window = run_frames[anchor_pos - history_steps : anchor_pos + future_steps + 1]
             splits = {split_by_frame[frame.index] for frame in window}
@@ -228,8 +243,12 @@ def build_temporal_samples(
                 rejected_gap += 1
                 continue
             anchor = run_frames[anchor_pos]
-            history = tuple(frame.steering for frame in run_frames[anchor_pos - history_steps : anchor_pos])
-            targets = tuple(frame.steering for frame in run_frames[anchor_pos : anchor_pos + future_steps + 1])
+            history = tuple(
+                frame.steering for frame in run_frames[anchor_pos - history_steps : anchor_pos]
+            )
+            targets = tuple(
+                frame.steering for frame in run_frames[anchor_pos : anchor_pos + future_steps + 1]
+            )
             samples.append(TemporalSample(anchor, history, targets, next(iter(splits))))
 
     counts = Counter(sample.split for sample in samples)
@@ -432,7 +451,9 @@ class SidewalkPilotV4(nn.Module):
             self.history_encoder = None
             self.fusion = nn.Sequential(nn.Linear(256, 64), nn.ELU(inplace=True))
             if self.history_steps:
-                history_features = 3 if self.history_representation == "delta_motion" else self.history_steps
+                history_features = (
+                    3 if self.history_representation == "delta_motion" else self.history_steps
+                )
                 self.history_encoder = nn.Sequential(
                     nn.Linear(history_features, 32),
                     nn.ELU(inplace=True),
@@ -440,8 +461,7 @@ class SidewalkPilotV4(nn.Module):
                     nn.ELU(inplace=True),
                 )
                 self.history_residual_heads = nn.ModuleList(
-                    nn.Linear(64, SERIES4_OUTPUTS_PER_HORIZON)
-                    for _ in range(self.future_steps + 1)
+                    nn.Linear(64, SERIES4_OUTPUTS_PER_HORIZON) for _ in range(self.future_steps + 1)
                 )
             else:
                 self.history_residual_heads = None
@@ -458,13 +478,17 @@ class SidewalkPilotV4(nn.Module):
         acceleration = second_delta - first_delta
         return torch.stack((first_delta, second_delta, acceleration), dim=1) / 90.0
 
-    def forward(self, image: torch.Tensor, target_history: torch.Tensor | None = None) -> torch.Tensor:
+    def forward(
+        self, image: torch.Tensor, target_history: torch.Tensor | None = None
+    ) -> torch.Tensor:
         visual = self.image_encoder(self.backbone(image))
         if self.history_steps and target_history is None:
             raise ValueError("This Series 4 model requires target_history.")
         if self.history_steps and self.history_fusion_mode == "full":
             fused = self.fusion(
-                torch.cat((visual, self.history_encoder(self.history_features(target_history))), dim=1)
+                torch.cat(
+                    (visual, self.history_encoder(self.history_features(target_history))), dim=1
+                )
             )
         else:
             fused = self.fusion(visual)
@@ -487,6 +511,8 @@ class SidewalkPilotV4(nn.Module):
 
 
 def split_hybrid_output(output: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    # Slice only the last axis: temporal variants keep their separate horizon
+    # and batch dimensions. Unlike the Series 3 head, there is no throttle slot.
     return output[..., :NUM_STEER_CLASSES], output[..., NUM_STEER_CLASSES:]
 
 
@@ -515,7 +541,9 @@ def temporal_hybrid_loss(
     horizon_decay: float,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     if output.shape[:2] != targets.shape:
-        raise ValueError(f"Output horizons {tuple(output.shape[:2])} != targets {tuple(targets.shape)}")
+        raise ValueError(
+            f"Output horizons {tuple(output.shape[:2])} != targets {tuple(targets.shape)}"
+        )
     losses = []
     class_losses = []
     offset_losses = []
@@ -525,7 +553,9 @@ def temporal_hybrid_loss(
         true_class, true_offset = S3.steer_target_class_offset(target)
         logits, offset_raw = split_hybrid_output(output[:, horizon])
         cross_entropy = F.cross_entropy(logits, true_class, weight=class_weights, reduction="none")
-        class_loss = (((1.0 - torch.exp(-cross_entropy)) ** float(focal_gamma)) * cross_entropy).mean()
+        class_loss = (
+            ((1.0 - torch.exp(-cross_entropy)) ** float(focal_gamma)) * cross_entropy
+        ).mean()
         offset_prediction = torch.sigmoid(offset_raw).gather(1, true_class[:, None]).squeeze(1)
         offset_loss = F.smooth_l1_loss(offset_prediction, true_offset)
         weight = float(horizon_decay) ** horizon
@@ -637,19 +667,15 @@ def evaluate(
     errors = current_predicted - current_actual
     predicted_classes = np.asarray([S3.steer_class_index(value) for value in current_predicted])
     actual_classes = np.asarray([S3.steer_class_index(value) for value in current_actual])
-    predicted_bucket_counts = np.bincount(
-        predicted_classes, minlength=NUM_STEER_CLASSES
-    ).astype(np.int64)
-    target_bucket_counts = np.bincount(
-        actual_classes, minlength=NUM_STEER_CLASSES
-    ).astype(np.int64)
+    predicted_bucket_counts = np.bincount(predicted_classes, minlength=NUM_STEER_CLASSES).astype(
+        np.int64
+    )
+    target_bucket_counts = np.bincount(actual_classes, minlength=NUM_STEER_CLASSES).astype(np.int64)
     bucket_recalls = np.zeros(NUM_STEER_CLASSES, dtype=np.float64)
     populated_buckets = target_bucket_counts > 0
     for class_index in np.flatnonzero(populated_buckets):
         mask = actual_classes == class_index
-        bucket_recalls[class_index] = float(
-            (predicted_classes[mask] == class_index).mean()
-        )
+        bucket_recalls[class_index] = float((predicted_classes[mask] == class_index).mean())
     turn_mask = actual_classes != 4
     straight_mask = actual_classes == 4
     metrics: dict[str, float | list[float] | list[int]] = {
@@ -659,14 +685,23 @@ def evaluate(
         "signed_error": float(np.mean(errors)),
         "class_accuracy": float(np.mean(predicted_classes == actual_classes)),
         "balanced_9": (
-            float(np.mean(bucket_recalls[populated_buckets]))
-            if populated_buckets.any()
-            else 0.0
+            float(np.mean(bucket_recalls[populated_buckets])) if populated_buckets.any() else 0.0
         ),
-        "turn_exact": float(np.mean(predicted_classes[turn_mask] == actual_classes[turn_mask])) if turn_mask.any() else 0.0,
-        "turn_pm1": float(np.mean(np.abs(predicted_classes[turn_mask] - actual_classes[turn_mask]) <= 1)) if turn_mask.any() else 0.0,
-        "straight_exact": float(np.mean(predicted_classes[straight_mask] == 4)) if straight_mask.any() else 0.0,
-        "horizon_mae": [float(np.mean(np.abs(predicted[:, h] - actual[:, h]))) for h in range(predicted.shape[1])],
+        "turn_exact": float(np.mean(predicted_classes[turn_mask] == actual_classes[turn_mask]))
+        if turn_mask.any()
+        else 0.0,
+        "turn_pm1": float(
+            np.mean(np.abs(predicted_classes[turn_mask] - actual_classes[turn_mask]) <= 1)
+        )
+        if turn_mask.any()
+        else 0.0,
+        "straight_exact": float(np.mean(predicted_classes[straight_mask] == 4))
+        if straight_mask.any()
+        else 0.0,
+        "horizon_mae": [
+            float(np.mean(np.abs(predicted[:, h] - actual[:, h])))
+            for h in range(predicted.shape[1])
+        ],
         "predicted_bucket_counts": predicted_bucket_counts.tolist(),
         "target_bucket_counts": target_bucket_counts.tolist(),
         "bucket_recalls": bucket_recalls.tolist(),
@@ -674,9 +709,7 @@ def evaluate(
     if predicted.shape[1] > 1:
         predicted_deltas = np.diff(predicted, axis=1)
         actual_deltas = np.diff(actual, axis=1)
-        metrics["trajectory_delta_mae"] = float(
-            np.mean(np.abs(predicted_deltas - actual_deltas))
-        )
+        metrics["trajectory_delta_mae"] = float(np.mean(np.abs(predicted_deltas - actual_deltas)))
     if histories:
         history_values = np.concatenate(histories, axis=0)
         metrics["hold_last_mae"] = float(np.mean(np.abs(history_values[:, -1] - current_actual)))
@@ -697,9 +730,9 @@ def make_counterfactual_history(history: torch.Tensor) -> torch.Tensor:
     )
     slope = magnitude * direction
     curvature = (torch.rand(batch_size, 1, device=history.device) - 0.5) * 8.0
-    recent = torch.cat(
-        (base - 2.0 * slope + curvature, base - slope, base), dim=1
-    ).clamp(0.0, 180.0)
+    recent = torch.cat((base - 2.0 * slope + curvature, base - slope, base), dim=1).clamp(
+        0.0, 180.0
+    )
     if history.shape[1] == 3:
         return recent
     return torch.cat((history[:, :-3], recent), dim=1)
@@ -725,9 +758,7 @@ def evaluate_history_robustness(
             images = images[:remaining].to(DEVICE, non_blocking=True)
             targets = targets[:remaining].to(DEVICE, non_blocking=True)
             batch_size = images.shape[0]
-            flat_low = torch.full(
-                (batch_size, model.history_steps), 30.0, device=DEVICE
-            )
+            flat_low = torch.full((batch_size, model.history_steps), 30.0, device=DEVICE)
             flat_high = torch.full_like(flat_low, 150.0)
             rising = torch.full_like(flat_low, 90.0)
             falling = torch.full_like(flat_low, 90.0)
@@ -773,9 +804,7 @@ def build_closed_loop_segments(
                 right = sample.anchor.timestamp
                 if left is not None and right is not None:
                     gap = right - left
-                    split_here = gap <= 0.0 or (
-                        max_gap_sec > 0.0 and gap > max_gap_sec
-                    )
+                    split_here = gap <= 0.0 or (max_gap_sec > 0.0 and gap > max_gap_sec)
             if split_here and current:
                 segments.append(current)
                 current = []
@@ -873,12 +902,8 @@ def add_wandb_bucket_metrics(
     for class_index, (bucket_name, _, _) in enumerate(S3.STEER_CLASS_BINS):
         # Keep the Series 3 names for direct cross-run W&B charts. Target
         # counts distinguish an absent validation class from prediction collapse.
-        payload[f"bucket_{bucket_name}"] = metrics[
-            "predicted_bucket_counts"
-        ][class_index]
-        payload[f"target_bucket_{bucket_name}"] = metrics[
-            "target_bucket_counts"
-        ][class_index]
+        payload[f"bucket_{bucket_name}"] = metrics["predicted_bucket_counts"][class_index]
+        payload[f"target_bucket_{bucket_name}"] = metrics["target_bucket_counts"][class_index]
         payload[f"recall_{bucket_name}"] = metrics["bucket_recalls"][class_index]
 
 
@@ -934,7 +959,9 @@ def export_onnx(checkpoint_path: Path, output_path: Path, opset: int = 17) -> Pa
     return output_path
 
 
-def build_parser(experiment: str, contract: str, final_version: str, best_version: str) -> argparse.ArgumentParser:
+def build_parser(
+    experiment: str, contract: str, final_version: str, best_version: str
+) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=f"Experimental SidewalkPilot Series 4 {experiment} trainer ({contract})."
     )
@@ -979,9 +1006,15 @@ def build_parser(experiment: str, contract: str, final_version: str, best_versio
     parser.add_argument("--clahe-aug-probability", type=float, default=0.0)
     parser.add_argument("--log-every", type=int, default=50)
     parser.add_argument("--audit-only", action="store_true")
-    parser.add_argument("--limit-frames", type=int, default=0, help="smoke-test only; never use for a real model")
-    parser.add_argument("--final-output", default=str(MODELS_DIR / f"SidewalkPilot-v{final_version}.pth"))
-    parser.add_argument("--best-output", default=str(MODELS_DIR / f"SidewalkPilot-v{best_version}.pth"))
+    parser.add_argument(
+        "--limit-frames", type=int, default=0, help="smoke-test only; never use for a real model"
+    )
+    parser.add_argument(
+        "--final-output", default=str(MODELS_DIR / f"SidewalkPilot-v{final_version}.pth")
+    )
+    parser.add_argument(
+        "--best-output", default=str(MODELS_DIR / f"SidewalkPilot-v{best_version}.pth")
+    )
     parser.add_argument("--export-onnx", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--onnx-opset", type=int, default=17)
     parser.add_argument("--keep-pth", action="store_true")
@@ -1207,12 +1240,8 @@ def run_fixed_experiment(
                     1,
                     int(images.shape[0] * args.counterfactual_batch_fraction),
                 )
-                alternate_history = make_counterfactual_history(
-                    history[:counterfactual_count]
-                )
-                alternate_output = model(
-                    images[:counterfactual_count], alternate_history
-                )
+                alternate_history = make_counterfactual_history(history[:counterfactual_count])
+                alternate_output = model(images[:counterfactual_count], alternate_history)
                 counterfactual_loss, _ = temporal_hybrid_loss(
                     alternate_output,
                     targets[:counterfactual_count],
@@ -1238,21 +1267,15 @@ def run_fixed_experiment(
                 trajectory_loss_value = float(trajectory_loss.detach().item())
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
-            gradient_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item())
+            gradient_norm = float(
+                torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
+            )
             optimizer.step()
             loss_value = float(loss.item())
             train_loss += loss_value
             global_step += 1
-            loss_ema = (
-                loss_value
-                if loss_ema is None
-                else 0.95 * loss_ema + 0.05 * loss_value
-            )
-            if (
-                tracker is not None
-                and tracker.enabled
-                and time.time() - last_stream_push >= 5.0
-            ):
+            loss_ema = loss_value if loss_ema is None else 0.95 * loss_ema + 0.05 * loss_value
+            if tracker is not None and tracker.enabled and time.time() - last_stream_push >= 5.0:
                 last_stream_push = time.time()
                 tracker.push(
                     epoch,
@@ -1266,9 +1289,7 @@ def run_fixed_experiment(
                         "epoch": epoch,
                         "global_step": global_step,
                         "gpu_mem_gb": (
-                            torch.cuda.memory_reserved() / 1e9
-                            if torch.cuda.is_available()
-                            else 0.0
+                            torch.cuda.memory_reserved() / 1e9 if torch.cuda.is_available() else 0.0
                         ),
                     },
                 )
@@ -1310,9 +1331,7 @@ def run_fixed_experiment(
             f"horizon_MAE=[{horizon_text}]"
         )
         if "trajectory_delta_mae" in metrics:
-            print(
-                f"[trajectory] delta_MAE={metrics['trajectory_delta_mae']:.3f} deg/step"
-            )
+            print(f"[trajectory] delta_MAE={metrics['trajectory_delta_mae']:.3f} deg/step")
         if robustness:
             print(
                 f"[history] neutral_MAE={metrics['neutral_history_mae']:.3f} "
@@ -1360,29 +1379,20 @@ def run_fixed_experiment(
                 "lr": float(optimizer.param_groups[0]["lr"]),
                 "epoch_time_s": time.time() - epoch_start,
                 "gpu_mem_gb": (
-                    torch.cuda.memory_reserved() / 1e9
-                    if torch.cuda.is_available()
-                    else 0.0
+                    torch.cuda.memory_reserved() / 1e9 if torch.cuda.is_available() else 0.0
                 ),
             }
             for horizon, horizon_mae in enumerate(metrics["horizon_mae"]):
                 name = "current" if horizon == 0 else f"future_{horizon}"
                 wandb_metrics[f"horizon_{name}_mae_deg"] = horizon_mae
             if len(metrics["horizon_mae"]) > 1:
-                wandb_metrics["future_mean_mae_deg"] = float(
-                    np.mean(metrics["horizon_mae"][1:])
-                )
-                wandb_metrics["trajectory_delta_mae_deg"] = metrics[
-                    "trajectory_delta_mae"
-                ]
+                wandb_metrics["future_mean_mae_deg"] = float(np.mean(metrics["horizon_mae"][1:]))
+                wandb_metrics["trajectory_delta_mae_deg"] = metrics["trajectory_delta_mae"]
             if "hold_last_mae" in metrics:
                 wandb_metrics["hold_last_mae_deg"] = metrics["hold_last_mae"]
                 wandb_metrics["beats_hold_last"] = float(
                     metrics["mae"] < metrics["hold_last_mae"]
-                    and (
-                        not closed_loop
-                        or metrics["closed_loop_mae"] < metrics["hold_last_mae"]
-                    )
+                    and (not closed_loop or metrics["closed_loop_mae"] < metrics["hold_last_mae"])
                 )
             wandb_metrics.update(robustness)
             wandb_metrics.update(closed_loop)
@@ -1401,7 +1411,12 @@ def run_fixed_experiment(
     exported = []
     if args.export_onnx:
         for checkpoint in (final_path, best_path):
-            exported.append((checkpoint, export_onnx(checkpoint, checkpoint.with_suffix(".onnx"), args.onnx_opset)))
+            exported.append(
+                (
+                    checkpoint,
+                    export_onnx(checkpoint, checkpoint.with_suffix(".onnx"), args.onnx_opset),
+                )
+            )
     if exported and not args.keep_pth:
         for checkpoint, onnx_path in exported:
             if onnx_path.is_file() and checkpoint.is_file():

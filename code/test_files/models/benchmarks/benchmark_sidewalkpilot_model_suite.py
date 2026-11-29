@@ -48,9 +48,7 @@ def discover_models(model_dirs: list[Path]) -> list[tuple[str, Path]]:
             version = match.group("version")
             previous = discovered.get(version)
             if previous is not None and previous.resolve() != path.resolve():
-                raise SystemExit(
-                    f"Duplicate ONNX model v{version}: {previous} and {path}"
-                )
+                raise SystemExit(f"Duplicate ONNX model v{version}: {previous} and {path}")
             discovered[version] = path.resolve()
     return sorted(discovered.items(), key=lambda item: _version_key(item[0]))
 
@@ -102,8 +100,7 @@ def run_suite(args: argparse.Namespace) -> dict[str, Any]:
                 str(report_path),
             ]
             print(
-                f"[{index:02d}/{len(models):02d}] v{version} on "
-                f"{args.label or 'this device'}",
+                f"[{index:02d}/{len(models):02d}] v{version} on {args.label or 'this device'}",
                 flush=True,
             )
             completed = subprocess.run(
@@ -115,8 +112,7 @@ def run_suite(args: argparse.Namespace) -> dict[str, Any]:
             )
             if completed.returncode != 0:
                 raise SystemExit(
-                    f"Benchmark failed for v{version} with exit code "
-                    f"{completed.returncode}"
+                    f"Benchmark failed for v{version} with exit code {completed.returncode}"
                 )
             report = _load_json(report_path)
             if report["model"].get("version") != version:
@@ -143,9 +139,7 @@ def run_suite(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _reports_by_version(suite: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        str(report["model"]["version"]): report for report in suite.get("models", [])
-    }
+    return {str(report["model"]["version"]): report for report in suite.get("models", [])}
 
 
 def _geometric_mean(values: list[float]) -> float:
@@ -166,14 +160,10 @@ def compare_suites(args: argparse.Namespace) -> dict[str, Any]:
 
     baseline_models = _reports_by_version(baseline)
     comparison_models = _reports_by_version(comparison)
-    versions = sorted(
-        set(baseline_models) & set(comparison_models), key=_version_key
-    )
-    missing = (set(baseline_models) ^ set(comparison_models))
+    versions = sorted(set(baseline_models) & set(comparison_models), key=_version_key)
+    missing = set(baseline_models) ^ set(comparison_models)
     if missing and not args.allow_missing:
-        raise SystemExit(
-            f"Device suites do not contain the same models: {sorted(missing)}"
-        )
+        raise SystemExit(f"Device suites do not contain the same models: {sorted(missing)}")
 
     rows: list[dict[str, Any]] = []
     for version in versions:
@@ -181,19 +171,12 @@ def compare_suites(args: argparse.Namespace) -> dict[str, Any]:
         second = comparison_models[version]
         if first["model"]["sha256"] != second["model"]["sha256"]:
             raise SystemExit(f"v{version} model hashes differ between devices")
-        if (
-            first["mini_test_dataset"]["set_sha256"]
-            != second["mini_test_dataset"]["set_sha256"]
-        ):
-            raise SystemExit(
-                f"v{version} mini test dataset hashes differ between devices"
-            )
+        if first["mini_test_dataset"]["set_sha256"] != second["mini_test_dataset"]["set_sha256"]:
+            raise SystemExit(f"v{version} mini test dataset hashes differ between devices")
         first_perf = first["performance"]
         second_perf = second["performance"]
         speedup = second_perf["ips"] / first_perf["ips"]
-        mean_reduction = 1.0 - (
-            second_perf["latency_mean_ms"] / first_perf["latency_mean_ms"]
-        )
+        mean_reduction = 1.0 - (second_perf["latency_mean_ms"] / first_perf["latency_mean_ms"])
         rows.append(
             {
                 "version": version,
@@ -205,18 +188,10 @@ def compare_suites(args: argparse.Namespace) -> dict[str, Any]:
                 "baseline_mean_ms": first_perf["latency_mean_ms"],
                 "comparison_mean_ms": second_perf["latency_mean_ms"],
                 "mean_latency_reduction_percent": 100.0 * mean_reduction,
-                "baseline_effective_cpu_cores": first_perf.get(
-                    "inference_effective_cpu_cores"
-                ),
-                "comparison_effective_cpu_cores": second_perf.get(
-                    "inference_effective_cpu_cores"
-                ),
-                "baseline_rss_delta_mib": first["memory"][
-                    "warm_process_rss_delta_mib"
-                ],
-                "comparison_rss_delta_mib": second["memory"][
-                    "warm_process_rss_delta_mib"
-                ],
+                "baseline_effective_cpu_cores": first_perf.get("inference_effective_cpu_cores"),
+                "comparison_effective_cpu_cores": second_perf.get("inference_effective_cpu_cores"),
+                "baseline_rss_delta_mib": first["memory"]["warm_process_rss_delta_mib"],
+                "comparison_rss_delta_mib": second["memory"]["warm_process_rss_delta_mib"],
                 "comparison_cuda_visible_delta_mib": second["memory"].get(
                     "warm_cuda_visible_used_delta_mib"
                 ),
@@ -224,9 +199,7 @@ def compare_suites(args: argparse.Namespace) -> dict[str, Any]:
             }
         )
 
-    print(
-        f"\nSidewalkPilot model suite: {baseline['label']} -> {comparison['label']}"
-    )
+    print(f"\nSidewalkPilot model suite: {baseline['label']} -> {comparison['label']}")
     print(
         f"{'Model':>7} {'S':>2} {'Pi IPS':>9} {'Jetson IPS':>11} {'Gain %':>8} "
         f"{'Pi mean':>9} {'Jet mean':>9} {'Lat -%':>8} {'Pi CPU':>7} "
@@ -293,9 +266,7 @@ def compare_suites(args: argparse.Namespace) -> dict[str, Any]:
     if args.output:
         output = args.output.expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"\nSaved comparison: {output}")
     return result
 
@@ -312,9 +283,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         type=Path,
         default=None,
-        help=(
-            "repeatable; defaults to the canonical code/ai_models directory"
-        ),
+        help=("repeatable; defaults to the canonical code/ai_models directory"),
     )
     run.add_argument("--images", type=Path, default=DEFAULT_IMAGES)
     run.add_argument("--provider", choices=("auto", "cpu", "cuda"), default="auto")
@@ -322,14 +291,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--warmup", type=int, default=20)
     run.add_argument("--runs", type=int, default=200)
     run.add_argument("--output", type=Path, required=True)
-    run.add_argument(
-        "--require-all", action=argparse.BooleanOptionalAction, default=True
-    )
+    run.add_argument("--require-all", action=argparse.BooleanOptionalAction, default=True)
     run.add_argument("--verbose", action="store_true")
 
-    compare = subparsers.add_parser(
-        "compare", help="compare two device suite JSON files"
-    )
+    compare = subparsers.add_parser("compare", help="compare two device suite JSON files")
     compare.add_argument("baseline", type=Path)
     compare.add_argument("comparison", type=Path)
     compare.add_argument("--allow-missing", action="store_true")

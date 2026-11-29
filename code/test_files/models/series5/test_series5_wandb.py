@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "series_3_and_4"))
 sys.path.insert(0, str(ROOT / "series_5" / "tools"))
 sys.path.insert(0, str(ROOT / "series_5"))
 from workspace import activate
+
 activate()
 from wandb_logger import WandbLogger
 from series_5_sidewalkpilot_trainer import run_a as main, start_wandb
@@ -54,7 +55,12 @@ class WandbTests(unittest.TestCase):
         self.cfg = {"model_name": "5.A", "smoke_only": True}
         self.identity = {"manifest_sha256": "manifest", "split_sha256": "split"}
         self.metadata = {"parameters": 3218308, "device": "gpu", "steps_per_epoch": 55}
-        self.partitions = {"train": [{"supervision": "binary-reference"}, {"supervision": "sidewalk-positive-only"}]}
+        self.partitions = {
+            "train": [
+                {"supervision": "binary-reference"},
+                {"supervision": "sidewalk-positive-only"},
+            ]
+        }
         self.run = FakeRun()
         self.sdk = SimpleNamespace(init=mock.Mock(return_value=self.run))
         stack = contextlib.ExitStack()
@@ -64,20 +70,36 @@ class WandbTests(unittest.TestCase):
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
     def start(self, history=()):
-        return start_wandb(self.output, self.cfg, self.identity, self.metadata, self.partitions, history)
+        return start_wandb(
+            self.output, self.cfg, self.identity, self.metadata, self.partitions, history
+        )
 
     def test_legacy_calls_keep_project_and_optional_tracking(self):
         logger = WandbLogger("old-model", {"series": 4})
-        self.sdk.init.assert_called_once_with(entity="Sidewalk-Pilot", project="SidewalkPilot", name="old-model", config={"series": 4})
+        self.sdk.init.assert_called_once_with(
+            entity="Sidewalk-Pilot", project="SidewalkPilot", name="old-model", config={"series": 4}
+        )
         logger.push(1, {"loss": 0.5, "missing": None})
         self.assertEqual(self.run.logs, [{"loss": 0.5, "epoch": 1.0}])
         logger.finish()
         self.assertEqual(self.run.exits, [0])
 
     def test_cli_enables_tracking_by_default_with_local_opt_out(self):
-        command = ["trainer", "train", "--dataset", "data", "--split", "split.json", "--output", "run"]
+        command = [
+            "trainer",
+            "train",
+            "--dataset",
+            "data",
+            "--split",
+            "split.json",
+            "--output",
+            "run",
+        ]
         for extra, expected in (([], True), (["--no-wandb"], False), (["--wandb"], True)):
-            with mock.patch.object(sys, "argv", command + extra), mock.patch("series_5_sidewalkpilot_trainer.train", return_value={}) as train:
+            with (
+                mock.patch.object(sys, "argv", command + extra),
+                mock.patch("series_5_sidewalkpilot_trainer.train", return_value={}) as train,
+            ):
                 main()
                 self.assertEqual(train.call_args.args[0].wandb, expected)
 

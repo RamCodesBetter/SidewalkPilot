@@ -133,7 +133,9 @@ def edge_cost(edge: List[object], nodes: Dict[str, Dict[str, object]]) -> float:
     return dist
 
 
-def build_graph(nodes: Dict[str, Dict[str, object]], edges: List[List[object]]) -> Dict[str, List[Tuple[str, float]]]:
+def build_graph(
+    nodes: Dict[str, Dict[str, object]], edges: List[List[object]]
+) -> Dict[str, List[Tuple[str, float]]]:
     graph: Dict[str, List[Tuple[str, float]]] = {}
     for edge in edges:
         if not edge_allowed(edge, nodes):
@@ -154,13 +156,17 @@ def bearing(a: Dict[str, object], b: Dict[str, object]) -> float:
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 
-def turn_amount(prev_node: Dict[str, object], current_node: Dict[str, object], next_node: Dict[str, object]) -> float:
+def turn_amount(
+    prev_node: Dict[str, object], current_node: Dict[str, object], next_node: Dict[str, object]
+) -> float:
     before = bearing(prev_node, current_node)
     after = bearing(current_node, next_node)
     return abs((after - before + 540.0) % 360.0 - 180.0)
 
 
-def turn_penalty(nodes: Dict[str, Dict[str, object]], prev_id: Optional[str], current_id: str, next_id: str) -> float:
+def turn_penalty(
+    nodes: Dict[str, Dict[str, object]], prev_id: Optional[str], current_id: str, next_id: str
+) -> float:
     if prev_id is None:
         return 0.0
     amount = turn_amount(nodes[prev_id], nodes[current_id], nodes[next_id])
@@ -254,7 +260,9 @@ def segment_type_for_edge(kind: str) -> str:
     return "crosswalk"
 
 
-def split_route_segments(path: List[str], edges_by_pair: Dict[Tuple[str, str], List[object]]) -> List[Dict[str, object]]:
+def split_route_segments(
+    path: List[str], edges_by_pair: Dict[Tuple[str, str], List[object]]
+) -> List[Dict[str, object]]:
     if len(path) < 2:
         return []
     raw_segments: List[Dict[str, object]] = []
@@ -380,7 +388,13 @@ class GpsReader:
     def __init__(self, port: str = GPS_PORT, baud: int = GPS_BAUD):
         self.port = port
         self.baud = baud
-        self.state: Dict[str, object] = {"lat": None, "lon": None, "fix": False, "sats": 0, "alt": None}
+        self.state: Dict[str, object] = {
+            "lat": None,
+            "lon": None,
+            "fix": False,
+            "sats": 0,
+            "alt": None,
+        }
         self.lock = threading.Lock()
         self.running = False
         self.thread: Optional[threading.Thread] = None
@@ -481,7 +495,9 @@ class NavigationManager:
         self.edge_kinds = {}
         for edge in self.edges:
             if len(edge) >= 4:
-                self.edge_kinds[tuple(sorted((str(edge[0]).upper(), str(edge[1]).upper())))] = str(edge[3])
+                self.edge_kinds[tuple(sorted((str(edge[0]).upper(), str(edge[1]).upper())))] = str(
+                    edge[3]
+                )
         self.graph = build_graph(self.nodes, self.edges)
         self.available = bool(self.nodes and self.graph)
         print(f"Navigation graph loaded: nodes={len(self.nodes)} edges={len(self.edges)}")
@@ -522,7 +538,7 @@ class NavigationManager:
 
     def reset_entry(self) -> None:
         self.cursor = 0
-        self.phase = "end"   # skip start entry — start is always current GPS node
+        self.phase = "end"  # skip start entry — start is always current GPS node
         self.confirm_yes = True
         self.active = False
         self.path = []
@@ -618,7 +634,10 @@ class NavigationManager:
         if not self.path or lat is None or lon is None:
             return 0
         point = {"lat": lat, "lon": lon}
-        distances = [(haversine(point, self.nodes[node_id]), index) for index, node_id in enumerate(self.path)]
+        distances = [
+            (haversine(point, self.nodes[node_id]), index)
+            for index, node_id in enumerate(self.path)
+        ]
         return min(distances)[1]
 
     def edge_kind_for(self, a: str, b: str) -> str:
@@ -678,7 +697,9 @@ class NavigationManager:
             for segment in self.segments
         ]
 
-    def update(self, gps_state: Dict[str, object], odometer_m: float, speed_mps: float) -> Dict[str, object]:
+    def update(
+        self, gps_state: Dict[str, object], odometer_m: float, speed_mps: float
+    ) -> Dict[str, object]:
         lat = gps_state.get("lat")
         lon = gps_state.get("lon")
         fix = bool(gps_state.get("fix")) and lat is not None and lon is not None
@@ -690,9 +711,15 @@ class NavigationManager:
 
         prev_node = self.path[path_index - 1] if self.path and path_index > 0 else ""
         current_node = self.path[path_index] if self.path else closest
-        next_node = self.path[path_index + 1] if self.path and path_index + 1 < len(self.path) else ""
+        next_node = (
+            self.path[path_index + 1] if self.path and path_index + 1 < len(self.path) else ""
+        )
         remaining_m = path_distance(self.path[path_index:], self.nodes) if self.path else 0.0
-        next_dist_m = haversine(self.nodes[current_node], self.nodes[next_node]) if current_node and next_node else 0.0
+        next_dist_m = (
+            haversine(self.nodes[current_node], self.nodes[next_node])
+            if current_node and next_node
+            else 0.0
+        )
         start_dist_m = self.total_distance_m - remaining_m if self.path else 0.0
         segment = self.segment_for_path_index(path_index)
         operator = self.operator_for_index(path_index, fix_lat, fix_lon) if self.path else "MNUL"
@@ -703,7 +730,11 @@ class NavigationManager:
             else 0.0
         )
         handoff_alert = bool(handoff_node and self.active and handoff_distance_m <= HANDOFF_ALERT_M)
-        resume_node = str(segment.get("end_node") or "") if segment and segment.get("type") == "crosswalk" else ""
+        resume_node = (
+            str(segment.get("end_node") or "")
+            if segment and segment.get("type") == "crosswalk"
+            else ""
+        )
         resume_distance_m = (
             haversine({"lat": fix_lat, "lon": fix_lon}, self.nodes[resume_node])
             if resume_node and fix_lat is not None and fix_lon is not None
@@ -716,8 +747,14 @@ class NavigationManager:
             if self.time_speed_mps <= 0.0:
                 self.time_speed_mps = speed_mps
             else:
-                self.time_speed_mps = (NAV_TIME_SPEED_ALPHA * speed_mps) + ((1.0 - NAV_TIME_SPEED_ALPHA) * self.time_speed_mps)
-        if self.active and self.time_speed_mps > 0.2 and now - self.last_time_update >= NAV_TIME_UPDATE_SEC:
+                self.time_speed_mps = (NAV_TIME_SPEED_ALPHA * speed_mps) + (
+                    (1.0 - NAV_TIME_SPEED_ALPHA) * self.time_speed_mps
+                )
+        if (
+            self.active
+            and self.time_speed_mps > 0.2
+            and now - self.last_time_update >= NAV_TIME_UPDATE_SEC
+        ):
             self.display_remaining_time_s = remaining_m / self.time_speed_mps
             self.display_next_time_s = next_dist_m / self.time_speed_mps
             self.last_time_update = now

@@ -35,10 +35,19 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parents[2]            # code/test_files/models -> repo root
+REPO_ROOT = SCRIPT_DIR.parents[2]  # code/test_files/models -> repo root
 MODELS_DIR = REPO_ROOT / "code" / "ai_models"
-CORRECTIONS_PATH = REPO_ROOT / "code" / "ai_models_datasets" / "series_1_and_2" / "sidewalkpilot_dataset" / "labels.json"
-S12_DATASET_DIR = REPO_ROOT / "code" / "ai_models_datasets" / "series_1_and_2" / "sidewalkpilot_dataset"
+CORRECTIONS_PATH = (
+    REPO_ROOT
+    / "code"
+    / "ai_models_datasets"
+    / "series_1_and_2"
+    / "sidewalkpilot_dataset"
+    / "labels.json"
+)
+S12_DATASET_DIR = (
+    REPO_ROOT / "code" / "ai_models_datasets" / "series_1_and_2" / "sidewalkpilot_dataset"
+)
 DOCS_DIR = REPO_ROOT / "docs"
 DEFAULT_JSON_OUT = DOCS_DIR / "steering_eval_current_labels.json"
 DEFAULT_PDF_OUT = DOCS_DIR / "steering_model_report.pdf"
@@ -53,8 +62,16 @@ MODEL_RE = re.compile(r"^SidewalkPilot-v(?P<version>\d+\.\d+b?)\.pth$")
 # corrected real-image evaluation set; Series 3 uses its own collected dataset.
 S3_WIDTH = 320
 S3_HEIGHT = 180
-S3_DATASET_DIR = REPO_ROOT / "code" / "ai_models_datasets" / "series_3_and_4" / "sidewalkpilot_dataset"
-S3_TRAINER_PATH = REPO_ROOT / "code" / "ai_models_datasets" / "series_3_and_4" / "series_3_sidewalkpilot_trainer.py"
+S3_DATASET_DIR = (
+    REPO_ROOT / "code" / "ai_models_datasets" / "series_3_and_4" / "sidewalkpilot_dataset"
+)
+S3_TRAINER_PATH = (
+    REPO_ROOT
+    / "code"
+    / "ai_models_datasets"
+    / "series_3_and_4"
+    / "series_3_sidewalkpilot_trainer.py"
+)
 S4_COMMON_PATH = REPO_ROOT / "code" / "ai_models_datasets" / "series_3_and_4" / "series_4_common.py"
 S3_MODEL_RE = re.compile(r"^SidewalkPilot-v(?P<version>3\.\d+b?)\.pth$")
 S4_MODEL_RE = re.compile(r"^SidewalkPilot-v(?P<version>4\.(?:0|1)[acfgpr])\.(?P<ext>onnx|pt|pth)$")
@@ -69,6 +86,7 @@ def report_checkpoint_path(path):
     except ValueError:
         return resolved.name
 
+
 BUCKETS = [
     ("HL 0-45", 0.0, 45.0),
     ("L 45-75", 45.0, 75.0),
@@ -82,9 +100,15 @@ BUCKETS = [
 # The 9 real model steering classes (STEER_CLASS_BINS in the Series-3 trainer) -- used for
 # the 9x9 confusion heatmap. Short labels keep the grid readable.
 BUCKETS9 = [
-    ("HL", 0.0, 45.0), ("L", 45.0, 60.0), ("L+", 60.0, 75.0),
-    ("SL", 75.0, 85.0), ("ST", 85.0, 95.0), ("SR", 95.0, 105.0),
-    ("R", 105.0, 120.0), ("R+", 120.0, 135.0), ("HR", 135.0, 180.0),
+    ("HL", 0.0, 45.0),
+    ("L", 45.0, 60.0),
+    ("L+", 60.0, 75.0),
+    ("SL", 75.0, 85.0),
+    ("ST", 85.0, 95.0),
+    ("SR", 95.0, 105.0),
+    ("R", 105.0, 120.0),
+    ("R+", 120.0, 135.0),
+    ("HR", 135.0, 180.0),
 ]
 
 
@@ -284,7 +308,9 @@ def load_samples(corrections_path, dataset_dir):
             missing.append((index, item.get("image")))
             continue
         try:
-            steer = label_to_servo(item.get("steering", item.get("steer", item.get("control_steer"))))
+            steer = label_to_servo(
+                item.get("steering", item.get("steer", item.get("control_steer")))
+            )
         except (TypeError, ValueError):
             continue
         source = item.get("source", "unknown")
@@ -300,7 +326,9 @@ def load_samples(corrections_path, dataset_dir):
 
     if missing:
         examples = ", ".join(str(value) for _, value in missing[:5])
-        raise FileNotFoundError(f"{len(missing)} correction images were missing. Examples: {examples}")
+        raise FileNotFoundError(
+            f"{len(missing)} correction images were missing. Examples: {examples}"
+        )
     if not samples:
         raise FileNotFoundError("No usable correction samples found")
     return samples
@@ -406,7 +434,9 @@ def bucket_summary(preds, targets):
     class_totals = np.bincount(t9, minlength=len(BUCKETS9))
     class_exact = np.bincount(t9[t9 == p9], minlength=len(BUCKETS9))
     nonempty = class_totals > 0
-    macro_exact = float(np.mean(class_exact[nonempty] / class_totals[nonempty])) if nonempty.any() else 0.0
+    macro_exact = (
+        float(np.mean(class_exact[nonempty] / class_totals[nonempty])) if nonempty.any() else 0.0
+    )
     straight_index = next(i for i, (name, _, _) in enumerate(BUCKETS9) if name == "ST")
     turn_mask = t9 != straight_index
     turn_count = max(1, int(turn_mask.sum()))
@@ -562,6 +592,7 @@ def _s3_source_labels(samples):
     """Apply the original D-code convention to Series 3 runs: D{MMDD} for a single
     run that day, D{MMDD}_{HH} (run start hour, 24h) when a day has multiple runs."""
     from collections import defaultdict
+
     run_hour = {}
     run_date = {}
     date_runs = defaultdict(set)
@@ -572,13 +603,14 @@ def _s3_source_labels(samples):
         date_runs[s["date"]].add(run)
     labels = {}
     for run, date in run_date.items():
-        labels[run] = f"D{date}_{run_hour[run]:02d}"   # always DMMDD_HH (run start hour, 24h)
+        labels[run] = f"D{date}_{run_hour[run]:02d}"  # always DMMDD_HH (run start hour, 24h)
     return labels
 
 
 def _load_s3_module():
     """Load the Series 3 trainer module and its hybrid decode constants."""
     import importlib.util
+
     spec = importlib.util.spec_from_file_location("s3_trainer_for_eval", S3_TRAINER_PATH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -608,13 +640,13 @@ def _decode_s3_steering(out, s3mod):
     k = int(getattr(s3mod, "NUM_STEER_CLASSES", 0) or 0)
     if k and out.ndim == 2 and out.shape[1] == 2 * k + 1:
         logits = out[:, 0:k]
-        offset = 1.0 / (1.0 + np.exp(-out[:, k:2 * k]))          # sigmoid -> 0..1 fraction
-        cls = np.argmax(softmax_rows(logits), axis=1)            # softmax, then bucket
+        offset = 1.0 / (1.0 + np.exp(-out[:, k : 2 * k]))  # sigmoid -> 0..1 fraction
+        cls = np.argmax(softmax_rows(logits), axis=1)  # softmax, then bucket
         lo = np.asarray(s3mod._STEER_BIN_LO, dtype=np.float32)[cls]
         hi = np.asarray(s3mod._STEER_BIN_HI, dtype=np.float32)[cls]
-        chosen = offset[np.arange(len(cls)), cls]               # offset for the picked bucket
+        chosen = offset[np.arange(len(cls)), cls]  # offset for the picked bucket
         return np.clip(lo + chosen * (hi - lo), 0.0, 180.0)
-    u0 = np.clip(out[:, 0], -1.0, 1.0)                          # legacy 2-output unit control
+    u0 = np.clip(out[:, 0], -1.0, 1.0)  # legacy 2-output unit control
     return np.clip(90.0 + 90.0 * u0, 0.0, 180.0)
 
 
@@ -657,8 +689,10 @@ def evaluate_series3(models_dir, device, batch_size, versions=None):
         steer = label.get("steering") if isinstance(label, dict) else label
         if steer is None:
             continue
-        img = cv2.resize(frame, (S3_WIDTH, S3_HEIGHT), interpolation=cv2.INTER_AREA)  # S3 uint8 HWC BGR
-        tensors.append(np.transpose(img, (2, 0, 1)))                                  # S3 uint8 CHW (normalized per-batch)
+        img = cv2.resize(
+            frame, (S3_WIDTH, S3_HEIGHT), interpolation=cv2.INTER_AREA
+        )  # S3 uint8 HWC BGR
+        tensors.append(np.transpose(img, (2, 0, 1)))  # S3 uint8 CHW (normalized per-batch)
         targets.append(label_to_servo(steer))
         run = str(name).split("__")[0]
         img_part = str(name).split("__", 1)[1] if "__" in str(name) else str(name)
@@ -672,14 +706,17 @@ def evaluate_series3(models_dir, device, batch_size, versions=None):
     for s in samples:
         s["dataset"] = s["source"] = run_labels[s["run"]]
 
-    inputs_u8 = np.stack(tensors)                      # (N,3,180,320) uint8 (~14 GB for 81k) -- S3 models
+    inputs_u8 = np.stack(tensors)  # (N,3,180,320) uint8 (~14 GB for 81k) -- S3 models
     del tensors
     targets = np.array(targets, dtype=np.float32)
     datasets = [s["dataset"] for s in samples]
     sources = [s["source"] for s in samples]
-    print(f"[eval.s3] dataset images={len(samples)} (full, uint8) | models={len(s3_paths)}", flush=True)
+    print(
+        f"[eval.s3] dataset images={len(samples)} (full, uint8) | models={len(s3_paths)}",
+        flush=True,
+    )
 
-    def _norm_batch(u8):                               # uint8 (n,3,H,W) -> normalized float32
+    def _norm_batch(u8):  # uint8 (n,3,H,W) -> normalized float32
         x = u8.astype(np.float32) / 255.0
         return (x - 0.5) / 0.5
 
@@ -690,18 +727,25 @@ def evaluate_series3(models_dir, device, batch_size, versions=None):
         preds = []
         if path.suffix.lower() == ".onnx":
             import onnxruntime as ort
-            if device.type == "cuda" and "CUDAExecutionProvider" not in ort.get_available_providers():
+
+            if (
+                device.type == "cuda"
+                and "CUDAExecutionProvider" not in ort.get_available_providers()
+            ):
                 raise RuntimeError(
                     "--device cuda requested, but ONNX Runtime does not provide "
                     "CUDAExecutionProvider. Install/use onnxruntime-gpu before evaluating Series 3."
                 )
-            providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
-                         if p in ort.get_available_providers()] or ["CPUExecutionProvider"]
+            providers = [
+                p
+                for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
+                if p in ort.get_available_providers()
+            ] or ["CPUExecutionProvider"]
             sess = ort.InferenceSession(str(path), providers=providers)
             print(f"[eval] model={version} ONNX providers={sess.get_providers()}", flush=True)
             iname = sess.get_inputs()[0].name
             for start in range(0, len(inputs_u8), batch_size):
-                batch = _norm_batch(inputs_u8[start:start + batch_size])
+                batch = _norm_batch(inputs_u8[start : start + batch_size])
                 out = sess.run(None, {iname: batch})[0]
                 preds.append(_decode_s3_steering(out, s3mod))
         else:
@@ -718,7 +762,7 @@ def evaluate_series3(models_dir, device, batch_size, versions=None):
             model.eval()
             with torch.no_grad():
                 for start in range(0, len(inputs_u8), batch_size):
-                    batch = torch.from_numpy(_norm_batch(inputs_u8[start:start + batch_size]))
+                    batch = torch.from_numpy(_norm_batch(inputs_u8[start : start + batch_size]))
                     out = model(batch.to(device, non_blocking=True)).cpu().numpy()
                     preds.append(_decode_s3_steering(out, s3mod))
         preds = np.concatenate(preds).astype(np.float32)
@@ -736,20 +780,24 @@ def evaluate_series3(models_dir, device, batch_size, versions=None):
             "checkpoint": report_checkpoint_path(path),
             "series": 3,
             "preprocessing": "raw BGR 320x180",
-            "output_head": ("2 continuous controls (steering + throttle)"
-                            if version in {"3.0", "3.0b"}
-                            else "19 hybrid outputs (9 classes + 9 offsets + throttle)"),
+            "output_head": (
+                "2 continuous controls (steering + throttle)"
+                if version in {"3.0", "3.0b"}
+                else "19 hybrid outputs (9 classes + 9 offsets + throttle)"
+            ),
             "evaluation_dataset": "Series 3 collected real images",
-            "output_scale_deg": None,           # 2-output unit controls, no fixed scale
+            "output_scale_deg": None,  # 2-output unit controls, no fixed scale
             "overall": metric_block(preds, targets),
             "by_dataset": by_dataset,
             "by_source": by_source,
             **bucket_summary(preds, targets),
         }
         overall = results[version]["overall"]
-        print(f"[eval] done model={version} mae={overall['mae']:.3f} "
-              f"median={overall['median_ae']:.3f} within5={overall['within_5']}/{overall['count']}",
-              flush=True)
+        print(
+            f"[eval] done model={version} mae={overall['mae']:.3f} "
+            f"median={overall['median_ae']:.3f} within5={overall['within_5']}/{overall['count']}",
+            flush=True,
+        )
 
     return results, samples
 
@@ -812,13 +860,15 @@ def load_series34_validation_data():
         image_name = sample.anchor.path.name
         run = image_name.split("__", 1)[0]
         image_part = image_name.split("__", 1)[1] if "__" in image_name else image_name
-        samples.append({
-            "run": run,
-            "date": _run_date_mmdd(run),
-            "hour": _image_hour(image_part),
-            "image": str(sample.anchor.path),
-            "steering": float(sample.targets[0]),
-        })
+        samples.append(
+            {
+                "run": run,
+                "date": _run_date_mmdd(run),
+                "hour": _image_hour(image_part),
+                "image": str(sample.anchor.path),
+                "steering": float(sample.targets[0]),
+            }
+        )
         if index % 500 == 0 or index == len(validation):
             print(f"[images.s34] loaded={index}/{len(validation)}", flush=True)
 
@@ -864,7 +914,10 @@ def _onnx_session(path, device):
         if provider in available and (device.type == "cuda" or provider == "CPUExecutionProvider")
     ] or ["CPUExecutionProvider"]
     session = ort.InferenceSession(str(path), providers=providers)
-    print(f"[eval] model={path.stem.removeprefix('SidewalkPilot-v')} ONNX providers={session.get_providers()}", flush=True)
+    print(
+        f"[eval] model={path.stem.removeprefix('SidewalkPilot-v')} ONNX providers={session.get_providers()}",
+        flush=True,
+    )
     return session
 
 
@@ -940,7 +993,10 @@ def evaluate_series34(models_dir, device, batch_size, versions=None, data=None):
         )
         results[version] = _series34_result(path, version, 3, preds, data, output_head)
         overall = results[version]["overall"]
-        print(f"[eval] done model={version} mae={overall['mae']:.3f} median={overall['median_ae']:.3f}", flush=True)
+        print(
+            f"[eval] done model={version} mae={overall['mae']:.3f} median={overall['median_ae']:.3f}",
+            flush=True,
+        )
 
     for path in paths[4]:
         if path.suffix.lower() != ".onnx":
@@ -950,7 +1006,9 @@ def evaluate_series34(models_dir, device, batch_size, versions=None, data=None):
         print(f"[eval] model={version} checkpoint={path.name}", flush=True)
         session = _onnx_session(path, device)
         input_defs = session.get_inputs()
-        image_def = next(item for item in input_defs if item.name == "image" or len(item.shape) == 4)
+        image_def = next(
+            item for item in input_defs if item.name == "image" or len(item.shape) == 4
+        )
         history_defs = [item for item in input_defs if item.name != image_def.name]
         predictions = []
         horizon_count = None
@@ -967,7 +1025,10 @@ def evaluate_series34(models_dir, device, batch_size, versions=None, data=None):
         output_head = f"{contract}: {horizon_count} x 18 hybrid steering outputs"
         results[version] = _series34_result(path, version, 4, preds, data, output_head)
         overall = results[version]["overall"]
-        print(f"[eval] done model={version} mae={overall['mae']:.3f} median={overall['median_ae']:.3f}", flush=True)
+        print(
+            f"[eval] done model={version} mae={overall['mae']:.3f} median={overall['median_ae']:.3f}",
+            flush=True,
+        )
 
     return results, data["samples"]
 
@@ -1003,7 +1064,9 @@ def table_style(header_color=colors.HexColor("#1f2937"), zebra=True):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]
     if zebra:
-        commands.append(("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f9fafb")]))
+        commands.append(
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f9fafb")])
+        )
     return TableStyle(commands)
 
 
@@ -1084,7 +1147,21 @@ def rank_versions(results, versions):
 
 
 def ranking_rows(results, ranked):
-    rows = [["Rank", "Model", "Checkpoint filename", "Prep", "Bal9", "Turn exact", "Turn +/-1", "ST exact", "MAE", "Med", "Signed"]]
+    rows = [
+        [
+            "Rank",
+            "Model",
+            "Checkpoint filename",
+            "Prep",
+            "Bal9",
+            "Turn exact",
+            "Turn +/-1",
+            "ST exact",
+            "MAE",
+            "Med",
+            "Signed",
+        ]
+    ]
     for rank, version in enumerate(ranked, start=1):
         overall = results[version]["overall"]
         selection = results[version]["selection_metrics"]
@@ -1132,7 +1209,7 @@ def build_bar_chart(results, title, versions):
     # full red-orange-yellow-green ramp in between (instead of 4 discrete tiers).
     lo, hi = min(maes), max(maes)
     rng = (hi - lo) or 1.0
-    cmap = plt.get_cmap("RdYlGn_r")   # _r so LOW value -> green, HIGH -> red
+    cmap = plt.get_cmap("RdYlGn_r")  # _r so LOW value -> green, HIGH -> red
     colors_by_value = [cmap((value - lo) / rng) for value in maes]
     fig, ax = plt.subplots(figsize=(9.2, 3.4), dpi=170)
     ax.bar(versions, maes, color=colors_by_value)
@@ -1165,7 +1242,9 @@ def build_pdf(results, samples, s34_samples, pdf_out):
         leading=22,
         spaceAfter=10,
     )
-    h2 = ParagraphStyle("H2", parent=styles["Heading2"], textColor=colors.HexColor("#111827"), spaceBefore=8)
+    h2 = ParagraphStyle(
+        "H2", parent=styles["Heading2"], textColor=colors.HexColor("#111827"), spaceBefore=8
+    )
     normal = ParagraphStyle("Body", parent=styles["BodyText"], fontSize=8.5, leading=11)
     small = ParagraphStyle("Small", parent=styles["BodyText"], fontSize=7, leading=9)
 
@@ -1210,12 +1289,16 @@ def build_pdf(results, samples, s34_samples, pdf_out):
         best = ranked[0]
         lowest_mae = min(ranked, key=lambda version: results[version]["overall"]["mae"])
         metrics = results[best]["selection_metrics"]
-        story.append(paragraph(
-            f"All-series class-balanced leader on the shared challenge set: {best}, with Bal9 "
-            f"{metrics['balanced_9_bucket_exact_percent']:.1f}%, turn exact "
-            f"{metrics['turn_exact_bucket_recall_percent']:.1f}%, and turn +/-1 "
-            f"{metrics['turn_within_one_bucket_recall_percent']:.1f}%. Lowest shared-set MAE: {lowest_mae} at "
-            f"{results[lowest_mae]['overall']['mae']:.3f} deg.", normal))
+        story.append(
+            paragraph(
+                f"All-series class-balanced leader on the shared challenge set: {best}, with Bal9 "
+                f"{metrics['balanced_9_bucket_exact_percent']:.1f}%, turn exact "
+                f"{metrics['turn_exact_bucket_recall_percent']:.1f}%, and turn +/-1 "
+                f"{metrics['turn_within_one_bucket_recall_percent']:.1f}%. Lowest shared-set MAE: {lowest_mae} at "
+                f"{results[lowest_mae]['overall']['mae']:.3f} deg.",
+                normal,
+            )
+        )
     story.append(
         paragraph(
             "Series 1 uses raw BGR and output scale 86. Series 2 uses output scale 85; v2.0/v2.0b use legacy HSV/CLAHE "
@@ -1236,16 +1319,22 @@ def build_pdf(results, samples, s34_samples, pdf_out):
         source_counts = Counter(sample["dataset"] for sample in group_samples)
         source_rows = [["Source", "Count", "Purpose"]]
         for source_name in sorted(source_counts):
-            source_rows.append([source_name, str(source_counts[source_name]), SOURCE_PURPOSES.get(source_name, "")])
-        story.append(KeepTogether([
-            Spacer(1, 0.08 * inch),
-            paragraph(f"{label} Evaluation Sources", h2),
-            make_table(
-                source_rows,
-                col_widths=[1.0 * inch, 0.7 * inch, 7.2 * inch],
-                header_color=colors.HexColor("#334155"),
-            ),
-        ]))
+            source_rows.append(
+                [source_name, str(source_counts[source_name]), SOURCE_PURPOSES.get(source_name, "")]
+            )
+        story.append(
+            KeepTogether(
+                [
+                    Spacer(1, 0.08 * inch),
+                    paragraph(f"{label} Evaluation Sources", h2),
+                    make_table(
+                        source_rows,
+                        col_widths=[1.0 * inch, 0.7 * inch, 7.2 * inch],
+                        header_color=colors.HexColor("#334155"),
+                    ),
+                ]
+            )
+        )
 
     story.append(Spacer(1, 0.16 * inch))
     ranking_groups = (
@@ -1259,13 +1348,29 @@ def build_pdf(results, samples, s34_samples, pdf_out):
             story.append(PageBreak())
         rank_rows = ranking_rows(ranking_results, group)
         story.append(paragraph(f"{label} Class-Balanced Model Ranking", h2))
-        story.append(paragraph(
-            "Ranked by macro-average exact recall across the 9 steering buckets, then turn within-one-bucket recall, then MAE. "
-            "Each metric column has its own red-yellow-green scale: green means better within this table. Signed error is "
-            "greenest nearest zero. Only the shared-challenge table supports cross-series comparison.", small))
+        story.append(
+            paragraph(
+                "Ranked by macro-average exact recall across the 9 steering buckets, then turn within-one-bucket recall, then MAE. "
+                "Each metric column has its own red-yellow-green scale: green means better within this table. Signed error is "
+                "greenest nearest zero. Only the shared-challenge table supports cross-series comparison.",
+                small,
+            )
+        )
         rank_table = make_table(
             rank_rows,
-            col_widths=[0.34 * inch, 0.43 * inch, 1.45 * inch, 1.0 * inch, 0.48 * inch, 0.62 * inch, 0.62 * inch, 0.55 * inch, 0.47 * inch, 0.47 * inch, 0.5 * inch],
+            col_widths=[
+                0.34 * inch,
+                0.43 * inch,
+                1.45 * inch,
+                1.0 * inch,
+                0.48 * inch,
+                0.62 * inch,
+                0.62 * inch,
+                0.55 * inch,
+                0.47 * inch,
+                0.47 * inch,
+                0.5 * inch,
+            ],
             header_color=colors.HexColor("#0f766e"),
         )
         add_metric_gradients(
@@ -1277,7 +1382,23 @@ def build_pdf(results, samples, s34_samples, pdf_out):
         story.append(Spacer(1, 0.16 * inch))
 
     story.append(PageBreak())
-    growth_rows = [["Model", "Checkpoint filename", "Series", "Eval set", "Prep", "Scale", "MAE", "Median", "Signed", "<=2", "<=5", "<=20", "Pred mean"]]
+    growth_rows = [
+        [
+            "Model",
+            "Checkpoint filename",
+            "Series",
+            "Eval set",
+            "Prep",
+            "Scale",
+            "MAE",
+            "Median",
+            "Signed",
+            "<=2",
+            "<=5",
+            "<=20",
+            "Pred mean",
+        ]
+    ]
     for version in versions:
         overall = results[version]["overall"]
         growth_rows.append(
@@ -1287,8 +1408,11 @@ def build_pdf(results, samples, s34_samples, pdf_out):
                 str(results[version]["series"]),
                 "Shared",
                 results[version]["preprocessing"],
-                (f"{results[version]['output_scale_deg']:.0f}"
-                 if results[version]["output_scale_deg"] is not None else "-"),
+                (
+                    f"{results[version]['output_scale_deg']:.0f}"
+                    if results[version]["output_scale_deg"] is not None
+                    else "-"
+                ),
                 fmt_num(overall["mae"]),
                 fmt_num(overall["median_ae"]),
                 fmt_num(overall["signed_error"]),
@@ -1299,11 +1423,29 @@ def build_pdf(results, samples, s34_samples, pdf_out):
             ]
         )
     story.append(paragraph("Chronological Model Growth", h2))
-    story.append(paragraph(
-        "Every row uses the same 6,952-anchor shared challenge set, so the metrics are directly comparable across series.", small))
+    story.append(
+        paragraph(
+            "Every row uses the same 6,952-anchor shared challenge set, so the metrics are directly comparable across series.",
+            small,
+        )
+    )
     growth_table = make_table(
         growth_rows,
-        col_widths=[0.42 * inch, 1.45 * inch, 0.4 * inch, 0.48 * inch, 0.95 * inch, 0.4 * inch, 0.45 * inch, 0.45 * inch, 0.48 * inch, 0.42 * inch, 0.42 * inch, 0.47 * inch, 0.54 * inch],
+        col_widths=[
+            0.42 * inch,
+            1.45 * inch,
+            0.4 * inch,
+            0.48 * inch,
+            0.95 * inch,
+            0.4 * inch,
+            0.45 * inch,
+            0.45 * inch,
+            0.48 * inch,
+            0.42 * inch,
+            0.42 * inch,
+            0.47 * inch,
+            0.54 * inch,
+        ],
         header_color=colors.HexColor("#1d4ed8"),
     )
     story.append(growth_table)
@@ -1316,7 +1458,9 @@ def build_pdf(results, samples, s34_samples, pdf_out):
     for label, subset_results, group in subset_groups:
         if not group:
             continue
-        dataset_names = sorted({name for version in group for name in subset_results[version]["by_dataset"]})
+        dataset_names = sorted(
+            {name for version in group for name in subset_results[version]["by_dataset"]}
+        )
         subset_rows = [["Model"] + dataset_names]
         for version in group:
             row = [version]
@@ -1325,14 +1469,35 @@ def build_pdf(results, samples, s34_samples, pdf_out):
                 row.append(fmt_num(block["mae"]) if block else "-")
             subset_rows.append(row)
         story.append(paragraph(f"{label} Field-Case / Subset MAE", h2))
-        story.append(paragraph("Lower is better. All rows in this table use the same evaluation dataset.", small))
-        subset_col_widths = [0.48 * inch] + [min(0.78, 9.0 / max(1, len(dataset_names))) * inch for _ in dataset_names]
-        subset_table = make_table(subset_rows, col_widths=subset_col_widths, header_color=colors.HexColor("#7c2d12"))
+        story.append(
+            paragraph(
+                "Lower is better. All rows in this table use the same evaluation dataset.", small
+            )
+        )
+        subset_col_widths = [0.48 * inch] + [
+            min(0.78, 9.0 / max(1, len(dataset_names))) * inch for _ in dataset_names
+        ]
+        subset_table = make_table(
+            subset_rows, col_widths=subset_col_widths, header_color=colors.HexColor("#7c2d12")
+        )
         story.append(subset_table)
         story.append(Spacer(1, 0.14 * inch))
 
     story.append(PageBreak())
-    dist_rows = [["Model", "Pred min", "P05", "P25", "Median", "P75", "P95", "Pred max", "Pred mean", "Target mean"]]
+    dist_rows = [
+        [
+            "Model",
+            "Pred min",
+            "P05",
+            "P25",
+            "Median",
+            "P75",
+            "P95",
+            "Pred max",
+            "Pred mean",
+            "Target mean",
+        ]
+    ]
     for version in ranked:
         overall = results[version]["overall"]
         dist_rows.append(
@@ -1350,20 +1515,39 @@ def build_pdf(results, samples, s34_samples, pdf_out):
             ]
         )
     story.append(paragraph("Prediction Distribution", h2))
-    story.append(make_table(dist_rows, col_widths=[0.5 * inch] + [0.72 * inch] * 9, header_color=colors.HexColor("#6d28d9")))
+    story.append(
+        make_table(
+            dist_rows,
+            col_widths=[0.5 * inch] + [0.72 * inch] * 9,
+            header_color=colors.HexColor("#6d28d9"),
+        )
+    )
 
     bucket_rows = [["Model"] + [name for name, _, _ in BUCKETS] + ["Exact", "Off by <=1"]]
     for version in ranked:
         agreement = results[version]["bucket_agreement"]
         row = [version]
-        row.extend(str(results[version]["prediction_bucket_counts"][name]) for name, _, _ in BUCKETS)
+        row.extend(
+            str(results[version]["prediction_bucket_counts"][name]) for name, _, _ in BUCKETS
+        )
         row.append(f"{agreement['exact_bucket_percent']:.1f}%")
         row.append(f"{agreement['off_by_one_bucket_percent']:.1f}%")
         bucket_rows.append(row)
     story.append(Spacer(1, 0.1 * inch))
     story.append(paragraph("Prediction Buckets vs Ground", h2))
-    story.append(paragraph("Bucket columns show prediction counts; exact/off-by-one compare prediction bucket against ground bucket.", small))
-    story.append(make_table(bucket_rows, col_widths=[0.5 * inch] + [0.65 * inch] * 7 + [0.6 * inch, 0.75 * inch], header_color=colors.HexColor("#be123c")))
+    story.append(
+        paragraph(
+            "Bucket columns show prediction counts; exact/off-by-one compare prediction bucket against ground bucket.",
+            small,
+        )
+    )
+    story.append(
+        make_table(
+            bucket_rows,
+            col_widths=[0.5 * inch] + [0.65 * inch] * 7 + [0.6 * inch, 0.75 * inch],
+            header_color=colors.HexColor("#be123c"),
+        )
+    )
 
     story.append(PageBreak())
     story.append(paragraph("Shared Challenge-Set Graphs", h2))
@@ -1375,39 +1559,59 @@ def build_pdf(results, samples, s34_samples, pdf_out):
         graph_specs.append(("Graph 3: Series 3 on shared challenge set", series3, build_line_chart))
     if series4:
         graph_specs.append(("Graph 4: Series 4 on shared challenge set", series4, build_line_chart))
-    graph_specs.append((
-        f"Graph {len(graph_specs) + 1}: All series MAE (shared set; green=lower, red=higher)",
-        versions,
-        build_bar_chart,
-    ))
+    graph_specs.append(
+        (
+            f"Graph {len(graph_specs) + 1}: All series MAE (shared set; green=lower, red=higher)",
+            versions,
+            build_bar_chart,
+        )
+    )
     for title, chart_versions, chart_fn in graph_specs:
         if not chart_versions:
             continue
         image_data = chart_fn(results, title, chart_versions)
-        story.append(KeepTogether([
-            paragraph(title, h2),
-            Image(image_data, width=9.1 * inch, height=3.1 * inch),
-        ]))
+        story.append(
+            KeepTogether(
+                [
+                    paragraph(title, h2),
+                    Image(image_data, width=9.1 * inch, height=3.1 * inch),
+                ]
+            )
+        )
 
     # Keep the confusion-matrix section bounded to the eight newest hybrid checkpoints.
     recent_hybrid = sorted(
-        (v for v in versions if results[v].get("series") in {3, 4}
-         and "bucket9_confusion_ground_rows_pred_cols" in results[v]),
-        key=version_key, reverse=True)[:8]
+        (
+            v
+            for v in versions
+            if results[v].get("series") in {3, 4}
+            and "bucket9_confusion_ground_rows_pred_cols" in results[v]
+        ),
+        key=version_key,
+        reverse=True,
+    )[:8]
     if recent_hybrid:
         story.append(PageBreak())
-        story.append(paragraph("Steering-Bucket Confusion (9-class) - latest Series 3/4 models", h2))
-        story.append(paragraph(
-            "Rows = the TRUE steering bucket, columns = the model's PREDICTED bucket. "
-            "Green diagonal = correct; red off-diagonal = confusion. Shading = share of that true "
-            "bucket (each row sums to ~100%). Buckets: HL 0-45, L 45-60, L+ 60-75, SL 75-85, "
-            "ST 85-95, SR 95-105, R 105-120, R+ 120-135, HR 135-180.", small))
+        story.append(
+            paragraph("Steering-Bucket Confusion (9-class) - latest Series 3/4 models", h2)
+        )
+        story.append(
+            paragraph(
+                "Rows = the TRUE steering bucket, columns = the model's PREDICTED bucket. "
+                "Green diagonal = correct; red off-diagonal = confusion. Shading = share of that true "
+                "bucket (each row sums to ~100%). Buckets: HL 0-45, L 45-60, L+ 60-75, SL 75-85, "
+                "ST 85-95, SR 95-105, R 105-120, R+ 120-135, HR 135-180.",
+                small,
+            )
+        )
         labels9 = [name for name, _, _ in BUCKETS9]
         for version in recent_hybrid:
             conf = results[version]["bucket9_confusion_ground_rows_pred_cols"]
             grand = max(1, sum(sum(conf[r].values()) for r in labels9))
             exact9 = sum(conf[labels9[i]][labels9[i]] for i in range(9))
-            near9 = sum(conf[labels9[i]][labels9[j]] for i in range(9) for j in range(9) if abs(i - j) <= 1)
+            near9 = sum(
+                conf[labels9[i]][labels9[j]] for i in range(9) for j in range(9) if abs(i - j) <= 1
+            )
             data = [["T\\P"] + labels9]
             tstyle = [
                 ("FONTSIZE", (0, 0), (-1, -1), 6.5),
@@ -1429,19 +1633,33 @@ def build_pdf(results, samples, s34_samples, pdf_out):
                     frac = v / total
                     tr, tg, tb = (0.13, 0.60, 0.30) if ci == ri else (0.85, 0.20, 0.20)
                     cell = (ci + 1, ri + 1)
-                    tstyle.append(("BACKGROUND", cell, cell,
-                                   colors.Color(1 + frac * (tr - 1), 1 + frac * (tg - 1), 1 + frac * (tb - 1))))
+                    tstyle.append(
+                        (
+                            "BACKGROUND",
+                            cell,
+                            cell,
+                            colors.Color(
+                                1 + frac * (tr - 1), 1 + frac * (tg - 1), 1 + frac * (tb - 1)
+                            ),
+                        )
+                    )
                     if frac > 0.55:
                         tstyle.append(("TEXTCOLOR", cell, cell, colors.white))
             table = Table(data, colWidths=[0.8 * inch] + [0.66 * inch] * 9, repeatRows=1)
             table.setStyle(TableStyle(tstyle))
-            story.append(KeepTogether([
-                Spacer(1, 0.08 * inch),
-                paragraph(
-                    f"v{version} &nbsp;&middot;&nbsp; exact bucket {exact9 * 100.0 / grand:.0f}% "
-                    f"&nbsp;&middot;&nbsp; within one bucket {near9 * 100.0 / grand:.0f}%", normal),
-                table,
-            ]))
+            story.append(
+                KeepTogether(
+                    [
+                        Spacer(1, 0.08 * inch),
+                        paragraph(
+                            f"v{version} &nbsp;&middot;&nbsp; exact bucket {exact9 * 100.0 / grand:.0f}% "
+                            f"&nbsp;&middot;&nbsp; within one bucket {near9 * 100.0 / grand:.0f}%",
+                            normal,
+                        ),
+                        table,
+                    ]
+                )
+            )
 
     story.append(PageBreak())
     story.append(paragraph("Notes", h2))
@@ -1466,7 +1684,9 @@ def build_pdf(results, samples, s34_samples, pdf_out):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Evaluate SidewalkPilot steering checkpoints and regenerate the PDF report.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate SidewalkPilot steering checkpoints and regenerate the PDF report."
+    )
     parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
     parser.add_argument("--corrections", type=Path, default=CORRECTIONS_PATH)
     parser.add_argument("--s12-dataset-dir", type=Path, default=S12_DATASET_DIR)
@@ -1474,7 +1694,11 @@ def parse_args():
     parser.add_argument("--pdf-out", type=Path, default=DEFAULT_PDF_OUT)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
-    parser.add_argument("--versions", nargs="*", help="Optional versions to evaluate, such as 2.4 2.4b. Default: all discovered models.")
+    parser.add_argument(
+        "--versions",
+        nargs="*",
+        help="Optional versions to evaluate, such as 2.4 2.4b. Default: all discovered models.",
+    )
     return parser.parse_args()
 
 

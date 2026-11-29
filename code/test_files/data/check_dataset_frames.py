@@ -16,6 +16,7 @@ Usage:
   python3 code/test_files/data/check_dataset_frames.py \
       code/ai_models_datasets/series_3_and_4/sidewalkpilot_dataset
 """
+
 import argparse
 import json
 import os
@@ -96,7 +97,7 @@ def main():
     print(f"  FLAGGED (unique): {len(bad_frames):,}")
     for k in sorted(cats, key=lambda k: -len(cats[k])):
         print(f"    {k:<10} {len(cats[k]):>6,}")
-        for p in cats[k][:args.show]:
+        for p in cats[k][: args.show]:
             print(f"        {os.path.basename(p)}")
 
     lbl = folder / "labels.json"
@@ -108,9 +109,9 @@ def main():
         print(f"  label entries: {len(lset):,}    disk jpgs: {len(disk):,}")
         print(f"  images with NO label:  {len(disk - lset):,}")
         print(f"  labels with NO image:  {len(lset - disk):,}")
-        for k in list(disk - lset)[:args.show]:
+        for k in list(disk - lset)[: args.show]:
             print(f"      (no label) {k}")
-        for k in list(lset - disk)[:args.show]:
+        for k in list(lset - disk)[: args.show]:
             print(f"      (no image) {k}")
 
 

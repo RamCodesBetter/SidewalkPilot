@@ -137,11 +137,17 @@ def make_svg(data):
     # Grid.
     for i in range(9):
         x = PADDING + i * (WIDTH - PADDING * 2) / 8
-        parts.append(f'<line x1="{x:.1f}" y1="{PADDING}" x2="{x:.1f}" y2="{HEIGHT - PADDING}" stroke="#e2e8f0" stroke-width="1"/>')
-        parts.append(f'<text class="grid-label" x="{x + 6:.1f}" y="{PADDING - 16}">{chr(65 + i)}</text>')
+        parts.append(
+            f'<line x1="{x:.1f}" y1="{PADDING}" x2="{x:.1f}" y2="{HEIGHT - PADDING}" stroke="#e2e8f0" stroke-width="1"/>'
+        )
+        parts.append(
+            f'<text class="grid-label" x="{x + 6:.1f}" y="{PADDING - 16}">{chr(65 + i)}</text>'
+        )
     for i in range(7):
         y = PADDING + i * (HEIGHT - PADDING * 2) / 6
-        parts.append(f'<line x1="{PADDING}" y1="{y:.1f}" x2="{WIDTH - PADDING}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+        parts.append(
+            f'<line x1="{PADDING}" y1="{y:.1f}" x2="{WIDTH - PADDING}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>'
+        )
         parts.append(f'<text class="grid-label" x="{PADDING - 34}" y="{y - 6:.1f}">{i + 1}</text>')
 
     # Roads/paths with casing.
@@ -154,9 +160,13 @@ def make_svg(data):
         x2, y2 = project(b["lon"], b["lat"], bounds)
         color, width, dash, opacity = edge_style(a, b)
         casing = width + 3.0
-        parts.append(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="#ffffff" stroke-width="{casing:.1f}" stroke-linecap="round" opacity="0.92"/>')
+        parts.append(
+            f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="#ffffff" stroke-width="{casing:.1f}" stroke-linecap="round" opacity="0.92"/>'
+        )
         dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
-        parts.append(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{color}" stroke-width="{width:.1f}" stroke-linecap="round" opacity="{opacity}"{dash_attr}/>')
+        parts.append(
+            f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{color}" stroke-width="{width:.1f}" stroke-linecap="round" opacity="{opacity}"{dash_attr}/>'
+        )
 
     # Nodes by type.
     for nid, node in nodes.items():
@@ -164,32 +174,50 @@ def make_svg(data):
         radius = 6.2 if node["type"] == "house" else 3.5
         stroke = "#ffffff" if node["type"] == "house" else "none"
         stroke_width = 2.2 if node["type"] == "house" else 0
-        parts.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{radius}" fill="{node_color(node["type"])}" stroke="{stroke}" stroke-width="{stroke_width}" opacity="0.94"><title>{html.escape(nid)} | {html.escape(node["road"])} | {html.escape(str(node.get("house") or ""))}</title></circle>')
+        parts.append(
+            f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{radius}" fill="{node_color(node["type"])}" stroke="{stroke}" stroke-width="{stroke_width}" opacity="0.94"><title>{html.escape(nid)} | {html.escape(node["road"])} | {html.escape(str(node.get("house") or ""))}</title></circle>'
+        )
 
     # Road labels.
     for road, lon, lat, count in road_label_points(nodes):
         x, y = project(lon, lat, bounds)
         if road_counts[road] >= 20:
-            parts.append(f'<text class="road-label" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" filter="url(#labelShadow)">{html.escape(road)}</text>')
+            parts.append(
+                f'<text class="road-label" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" filter="url(#labelShadow)">{html.escape(road)}</text>'
+            )
 
     # Special house/node labels.
     for nid, node in house_labels(nodes):
         x, y = project(node["lon"], node["lat"], bounds)
-        text = f'{nid}  {node["house"]} {node.get("street") or node["road"]}'
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="16" fill="#ef4444" stroke="#fff" stroke-width="5"/>')
-        parts.append(f'<text class="house-label" x="{x + 22:.1f}" y="{y - 20:.1f}">{html.escape(text)}</text>')
+        text = f"{nid}  {node['house']} {node.get('street') or node['road']}"
+        parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="16" fill="#ef4444" stroke="#fff" stroke-width="5"/>'
+        )
+        parts.append(
+            f'<text class="house-label" x="{x + 22:.1f}" y="{y - 20:.1f}">{html.escape(text)}</text>'
+        )
 
     # Title and scale.
     parts.append('<text class="title" x="150" y="120">Trossachs Navigation Graph</text>')
-    parts.append(f'<text class="subtitle" x="150" y="172">{len(nodes):,} nodes, {len(data["edges"]):,} graph edges, address and sidewalk routing layer</text>')
+    parts.append(
+        f'<text class="subtitle" x="150" y="172">{len(nodes):,} nodes, {len(data["edges"]):,} graph edges, address and sidewalk routing layer</text>'
+    )
 
     meters, bar_width = scale_bar(bounds)
     sx = WIDTH - 780
     sy = HEIGHT - 205
-    parts.append(f'<rect x="{sx - 44}" y="{sy - 86}" width="600" height="190" fill="#ffffff" stroke="#cbd5e1" rx="12" opacity="0.96"/>')
-    parts.append(f'<line x1="{sx}" y1="{sy}" x2="{sx + bar_width:.1f}" y2="{sy}" stroke="#0f172a" stroke-width="13" stroke-linecap="butt"/>')
-    parts.append(f'<line x1="{sx}" y1="{sy - 20}" x2="{sx}" y2="{sy + 20}" stroke="#0f172a" stroke-width="6"/>')
-    parts.append(f'<line x1="{sx + bar_width:.1f}" y1="{sy - 20}" x2="{sx + bar_width:.1f}" y2="{sy + 20}" stroke="#0f172a" stroke-width="6"/>')
+    parts.append(
+        f'<rect x="{sx - 44}" y="{sy - 86}" width="600" height="190" fill="#ffffff" stroke="#cbd5e1" rx="12" opacity="0.96"/>'
+    )
+    parts.append(
+        f'<line x1="{sx}" y1="{sy}" x2="{sx + bar_width:.1f}" y2="{sy}" stroke="#0f172a" stroke-width="13" stroke-linecap="butt"/>'
+    )
+    parts.append(
+        f'<line x1="{sx}" y1="{sy - 20}" x2="{sx}" y2="{sy + 20}" stroke="#0f172a" stroke-width="6"/>'
+    )
+    parts.append(
+        f'<line x1="{sx + bar_width:.1f}" y1="{sy - 20}" x2="{sx + bar_width:.1f}" y2="{sy + 20}" stroke="#0f172a" stroke-width="6"/>'
+    )
     parts.append(f'<text class="legend" x="{sx}" y="{sy + 66}">{meters} m</text>')
     parts.append(f'<text class="small" x="{sx}" y="{sy - 38}">Print scale guide</text>')
 
@@ -203,7 +231,9 @@ def make_svg(data):
         ("#475569", "Road / service"),
         ("#ef4444", "Highlighted home/destination addresses"),
     ]
-    parts.append(f'<rect x="{lx - 48}" y="{ly - 70}" width="900" height="230" fill="#ffffff" stroke="#cbd5e1" rx="12" opacity="0.96"/>')
+    parts.append(
+        f'<rect x="{lx - 48}" y="{ly - 70}" width="900" height="230" fill="#ffffff" stroke="#cbd5e1" rx="12" opacity="0.96"/>'
+    )
     for idx, (color, text) in enumerate(legend):
         x = lx + (idx % 2) * 430
         y = ly + (idx // 2) * 64

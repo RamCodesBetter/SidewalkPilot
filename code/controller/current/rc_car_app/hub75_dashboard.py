@@ -4,7 +4,7 @@ import socket
 import time
 from typing import Dict, List
 
-from .config import DASHBOARD_PAGE_COUNT   # single source of truth for the page clamp
+from .config import DASHBOARD_PAGE_COUNT  # single source of truth for the page clamp
 
 try:
     import serial
@@ -60,7 +60,9 @@ class Hub75DashboardSender:
             try:
                 targets = []
                 seen_targets = set()
-                for host in [part.strip() for part in str(self.udp_host).split(",") if part.strip()]:
+                for host in [
+                    part.strip() for part in str(self.udp_host).split(",") if part.strip()
+                ]:
                     try:
                         addrinfo = socket.getaddrinfo(
                             host,
@@ -69,7 +71,9 @@ class Hub75DashboardSender:
                             type=socket.SOCK_DGRAM,
                         )
                     except Exception as exc:
-                        print(f"Hub75 dashboard telemetry UDP target unavailable {host}:{self.udp_port}: {exc}")
+                        print(
+                            f"Hub75 dashboard telemetry UDP target unavailable {host}:{self.udp_port}: {exc}"
+                        )
                         continue
                     target = addrinfo[0][4]
                     if target in seen_targets:
@@ -84,14 +88,18 @@ class Hub75DashboardSender:
                 self.udp_targets = targets
                 return True
             except Exception as exc:
-                print(f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}")
+                print(
+                    f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}"
+                )
                 self.socket_handle = None
                 self.udp_targets = []
                 return False
 
         if self.transport != "serial":
             if not self.import_error_reported:
-                print(f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'.")
+                print(
+                    f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'."
+                )
                 self.import_error_reported = True
             return False
 
@@ -102,7 +110,9 @@ class Hub75DashboardSender:
             return False
 
         try:
-            self.serial_handle = serial.Serial(self.serial_port, self.baud_rate, timeout=0, write_timeout=0)
+            self.serial_handle = serial.Serial(
+                self.serial_port, self.baud_rate, timeout=0, write_timeout=0
+            )
             print(f"Hub75 dashboard telemetry connected on {self.serial_port} @ {self.baud_rate}.")
             return True
         except Exception as exc:
@@ -203,8 +213,12 @@ class Hub75DashboardSender:
             "camera_fps": round(max(0.0, float(camera_fps)), 2),
             "system_status": str(system_status)[:4],
             "nav_status": nav_status or {},
-            "steering_trim_delta_deg": round(max(-180.0, min(180.0, float(steering_trim_delta_deg))), 2),
-            "steering_trim_total_deg": round(max(0.0, min(180.0, float(steering_trim_total_deg))), 2),
+            "steering_trim_delta_deg": round(
+                max(-180.0, min(180.0, float(steering_trim_delta_deg))), 2
+            ),
+            "steering_trim_total_deg": round(
+                max(0.0, min(180.0, float(steering_trim_total_deg))), 2
+            ),
             "steering_center_offset": round(max(-1.0, min(1.0, float(steering_center_offset))), 4),
             "tune_selected_row": max(0, min(4, int(tune_selected_row))),
             "yaw_kp": round(max(0.0, float(yaw_kp)), 3),
@@ -268,7 +282,9 @@ class Hub75DashboardSender:
                         last_error = exc
                 if not sent_any:
                     if send_time_monotonic - self.last_udp_send_error_time >= 2.0:
-                        print(f"Hub75 dashboard telemetry UDP send failed for all targets: {last_error}")
+                        print(
+                            f"Hub75 dashboard telemetry UDP send failed for all targets: {last_error}"
+                        )
                         self.last_udp_send_error_time = send_time_monotonic
                     return False
             else:

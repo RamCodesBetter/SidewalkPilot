@@ -3,6 +3,7 @@ import errno
 import time
 
 from gpiozero import PWMOutputDevice, DigitalInputDevice
+
 try:
     from gpiozero.pins.lgpio import LGPIOFactory
 except Exception:
@@ -79,12 +80,16 @@ class DummyServo:
         pass
 
 
-def logical_to_reference_steering_degrees(logical_angle_deg: float, actuation_range_deg: float) -> float:
+def logical_to_reference_steering_degrees(
+    logical_angle_deg: float, actuation_range_deg: float
+) -> float:
     actuation_range = max(1.0, float(actuation_range_deg))
     center_angle = actuation_range / 2.0
     logical = max(0.0, min(actuation_range, float(logical_angle_deg)))
     left_limit = max(0.0, min(center_angle, float(STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG)))
-    right_limit = max(center_angle, min(actuation_range, float(STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG)))
+    right_limit = max(
+        center_angle, min(actuation_range, float(STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG))
+    )
     if logical <= center_angle:
         left_ratio = (center_angle - logical) / center_angle
         return center_angle - (left_ratio * (center_angle - left_limit))
@@ -272,10 +277,9 @@ class Hardware:
                 return factory()
             except Exception as exc:
                 last_exc = exc
-                is_temporarily_busy = (
-                    getattr(exc, "errno", None) == errno.EAGAIN
-                    or "Resource temporarily unavailable" in str(exc)
-                )
+                is_temporarily_busy = getattr(
+                    exc, "errno", None
+                ) == errno.EAGAIN or "Resource temporarily unavailable" in str(exc)
                 if not is_temporarily_busy or attempt == 3:
                     break
                 time.sleep(0.25)

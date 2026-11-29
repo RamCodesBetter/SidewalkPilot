@@ -20,6 +20,7 @@ Run on the training PC (where the dataset + trainer live):
 These are the SAME functions used during training, imported from the trainer, so the
 preview can never drift from what the model actually sees.
 """
+
 import argparse
 import random
 import sys
@@ -68,13 +69,17 @@ def make_grid(rows_of_images):
     grid = np.full((len(rows_of_images) * h, cols * w, 3), 32, dtype=np.uint8)
     for r, row in enumerate(rows_of_images):
         for c, tile in enumerate(row):
-            grid[r * h:(r + 1) * h, c * w:(c + 1) * w] = tile
+            grid[r * h : (r + 1) * h, c * w : (c + 1) * w] = tile
     return grid
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description="Preview the 5 shadow augmentations on random Series 3 photos.")
-    p.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="dataset dir to sample from")
+    p = argparse.ArgumentParser(
+        description="Preview the 5 shadow augmentations on random Series 3 photos."
+    )
+    p.add_argument(
+        "--dataset", type=Path, default=DEFAULT_DATASET, help="dataset dir to sample from"
+    )
     p.add_argument("--count", type=int, default=3, help="how many random photos (rows)")
     p.add_argument("--output", type=Path, default=Path("/tmp/series3_shadow_augs.jpg"))
     p.add_argument("--width", type=int, default=320)

@@ -3,6 +3,7 @@ import errno
 import time
 
 from gpiozero import PWMOutputDevice, DigitalInputDevice, Servo
+
 try:
     from gpiozero.pins.lgpio import LGPIOFactory
 except Exception:
@@ -261,10 +262,9 @@ class Hardware:
                 return factory()
             except Exception as exc:
                 last_exc = exc
-                is_temporarily_busy = (
-                    getattr(exc, "errno", None) == errno.EAGAIN
-                    or "Resource temporarily unavailable" in str(exc)
-                )
+                is_temporarily_busy = getattr(
+                    exc, "errno", None
+                ) == errno.EAGAIN or "Resource temporarily unavailable" in str(exc)
                 if not is_temporarily_busy or attempt == 3:
                     break
                 time.sleep(0.25)

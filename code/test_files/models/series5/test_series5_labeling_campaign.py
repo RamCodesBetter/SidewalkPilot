@@ -11,6 +11,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools"))
 from workspace import activate, source_path
+
 activate()
 import label_series5_campaign as campaign
 from label_grounded_sam2 import digest_json, sha256, write_json
@@ -23,7 +24,9 @@ class CampaignTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.source, self.dataset, self.seed = [self.root / n for n in ("source", "dataset", "seed")]
+        self.source, self.dataset, self.seed = [
+            self.root / n for n in ("source", "dataset", "seed")
+        ]
         for p in (self.source, self.dataset, self.seed):
             p.mkdir()
         self.frames = []
@@ -31,58 +34,113 @@ class CampaignTests(unittest.TestCase):
             path = self.source / f"{day}_run_1__photo_{n}.jpg"
             Image.new("RGB", (100, 100), (n * 20, 40, 100)).save(path)
             h = sha256(path)
-            self.frames.append(dict(id=h, source_sha256=h, image=path.name,
-                                    recording_run=day + "_run_1"))
+            self.frames.append(
+                dict(id=h, source_sha256=h, image=path.name, recording_run=day + "_run_1")
+            )
         # Reviewed training images must not be counted twice toward the new-label target.
-        write_json(self.dataset / "manifest.json", {"records": [
-            dict(id=self.frames[5]["id"], source_name=self.frames[5]["image"])]})
+        write_json(
+            self.dataset / "manifest.json",
+            {"records": [dict(id=self.frames[5]["id"], source_name=self.frames[5]["image"])]},
+        )
         self.split = self.root / "split.json"
-        write_json(self.split, dict(manifest_sha256=sha256(self.dataset / "manifest.json"),
-                   days=dict(train=["2026_07_02"], validation=["2026_07_12"], test=["2026_07_07"])))
+        write_json(
+            self.split,
+            dict(
+                manifest_sha256=sha256(self.dataset / "manifest.json"),
+                days=dict(train=["2026_07_02"], validation=["2026_07_12"], test=["2026_07_07"]),
+            ),
+        )
         self.selection = self.root / "seed-selection.json"
-        selection = dict(schema="sidewalkpilot-pseudo-selection-v1", source=str(self.source), count=2,
-                         frames=self.frames[:2], allowed_days=["2026_07_02"],
-                         baseline_manifest_sha256=sha256(self.dataset / "manifest.json"),
-                         baseline_split_sha256=sha256(self.split))
+        selection = dict(
+            schema="sidewalkpilot-pseudo-selection-v1",
+            source=str(self.source),
+            count=2,
+            frames=self.frames[:2],
+            allowed_days=["2026_07_02"],
+            baseline_manifest_sha256=sha256(self.dataset / "manifest.json"),
+            baseline_split_sha256=sha256(self.split),
+        )
         selection["selection_id"] = digest_json(selection)
         write_json(self.selection, selection)
         self.make_run(self.selection, self.seed)
         self.exclusions = self.root / "exclusions.json"
-        write_json(self.exclusions, dict(run_contract_sha256=read_json(self.seed / "manifest.json")["contract_sha256"],
-                                        records=[dict(id=self.frames[0]["id"], reason="true driveway")]))
+        write_json(
+            self.exclusions,
+            dict(
+                run_contract_sha256=read_json(self.seed / "manifest.json")["contract_sha256"],
+                records=[dict(id=self.frames[0]["id"], reason="true driveway")],
+            ),
+        )
         self.output = self.root / "campaign"
 
     def make_run(self, selection_path, output, limit=0):
         selection = read_json(selection_path)
-        contract = dict(policy=POLICY, runtime={"test": True}, selection_sha256=sha256(selection_path),
-                        runner_sha256=sha256(source_path('label_series5_pseudo.py')),
-                        filter_sha256=sha256(source_path('pseudo_mask_filter.py')))
+        contract = dict(
+            policy=POLICY,
+            runtime={"test": True},
+            selection_sha256=sha256(selection_path),
+            runner_sha256=sha256(source_path("label_series5_pseudo.py")),
+            filter_sha256=sha256(source_path("pseudo_mask_filter.py")),
+        )
         ch = digest_json(contract)
         for name in ("records", "raw", "masks"):
             (output / name).mkdir(exist_ok=True, parents=True)
-        write_json(output / "manifest.json", dict(contract=contract, contract_sha256=ch, selection=str(selection_path)))
-        rows = selection["frames"][:limit or None]
+        write_json(
+            output / "manifest.json",
+            dict(contract=contract, contract_sha256=ch, selection=str(selection_path)),
+        )
+        rows = selection["frames"][: limit or None]
         for frame in rows:
             labels = np.zeros((100, 100), dtype=np.uint8)
             labels[:, 20:80] = 1
             relative = f"masks/{frame['id']}.png"
             Image.fromarray(labels).save(output / relative)
             asset = dict(path=relative, sha256=sha256(output / relative))
-            write_json(output / "records" / (frame["id"] + ".json"), dict(
-                frame=frame, contract_sha256=ch, mask=asset, raw=[asset, asset], size=[100, 100],
-                filter={"accepted_for_pseudo_training": True, "reasons": []}))
-        write_json(output / "status.json", dict(status="complete" if len(rows) == len(selection["frames"])
-                   else "pilot-complete", processed=len(rows)))
+            write_json(
+                output / "records" / (frame["id"] + ".json"),
+                dict(
+                    frame=frame,
+                    contract_sha256=ch,
+                    mask=asset,
+                    raw=[asset, asset],
+                    size=[100, 100],
+                    filter={"accepted_for_pseudo_training": True, "reasons": []},
+                ),
+            )
+        write_json(
+            output / "status.json",
+            dict(
+                status="complete" if len(rows) == len(selection["frames"]) else "pilot-complete",
+                processed=len(rows),
+            ),
+        )
 
     def prepare(self, target=2):
-        return campaign.prepare(SimpleNamespace(output=self.output, source=self.source, dataset=self.dataset,
-            seed_run=self.seed, split=self.split, exclusions=self.exclusions, target=target, batch_size=3, seed=123))
+        return campaign.prepare(
+            SimpleNamespace(
+                output=self.output,
+                source=self.source,
+                dataset=self.dataset,
+                seed_run=self.seed,
+                split=self.split,
+                exclusions=self.exclusions,
+                target=target,
+                batch_size=3,
+                seed=123,
+            )
+        )
 
     def job(self, pilot_limit=0, max_batches=0):
-        args = SimpleNamespace(campaign=self.output, pilot_limit=pilot_limit,
-                               max_batches=max_batches, minimum_free_gb=0)
+        args = SimpleNamespace(
+            campaign=self.output,
+            pilot_limit=pilot_limit,
+            max_batches=max_batches,
+            minimum_free_gb=0,
+        )
+
         def fake_label(args):
             self.make_run(args.selection, args.output, args.limit)
+
         with patch.object(campaign.labeler, "run", side_effect=fake_label):
             return campaign.execute(args)
 
@@ -112,7 +170,9 @@ class CampaignTests(unittest.TestCase):
         self.prepare()
         first = self.job()
         with patch.object(campaign.labeler, "run", side_effect=AssertionError("unexpected rerun")):
-            args = SimpleNamespace(campaign=self.output, pilot_limit=0, max_batches=0, minimum_free_gb=0)
+            args = SimpleNamespace(
+                campaign=self.output, pilot_limit=0, max_batches=0, minimum_free_gb=0
+            )
             second = campaign.execute(args)
         self.assertEqual(first["processed"], second["processed"])
         self.assertEqual(first["training_accepted"], second["training_accepted"])

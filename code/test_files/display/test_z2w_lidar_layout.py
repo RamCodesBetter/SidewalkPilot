@@ -111,17 +111,18 @@ class LidarDashboardLayoutTest(unittest.TestCase):
             if row_bits & (1 << (7 - bit))
         }
         actual = {
-            point for point in expected
-            if value.canvas.pixels.get(point) == D.LIDAR_LANE_CLEAR
+            point for point in expected if value.canvas.pixels.get(point) == D.LIDAR_LANE_CLEAR
         }
         self.assertEqual(actual, expected)
 
     def test_center_label_uses_nearest_rung_color(self):
         value = renderer()
-        value._draw_lidar_page({
-            "lidar_points": [[0.0, 1.20]],
-            "lidar_point_count": 1,
-        })
+        value._draw_lidar_page(
+            {
+                "lidar_points": [[0.0, 1.20]],
+                "lidar_point_count": 1,
+            }
+        )
         base_x = 28
         glyph_pixel = next(
             (base_x + bit, row)
@@ -134,13 +135,17 @@ class LidarDashboardLayoutTest(unittest.TestCase):
     def test_side_point_does_not_change_center_label(self):
         value = renderer()
         lateral_m, forward_m = 0.50, 1.0
-        value._draw_lidar_page({
-            "lidar_points": [[
-                math.degrees(math.atan2(lateral_m, forward_m)),
-                math.hypot(lateral_m, forward_m),
-            ]],
-            "lidar_point_count": 1,
-        })
+        value._draw_lidar_page(
+            {
+                "lidar_points": [
+                    [
+                        math.degrees(math.atan2(lateral_m, forward_m)),
+                        math.hypot(lateral_m, forward_m),
+                    ]
+                ],
+                "lidar_point_count": 1,
+            }
+        )
         base_x = 28
         glyph_pixel = next(
             (base_x + bit, row)

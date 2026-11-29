@@ -35,8 +35,10 @@ def find_port(explicit):
         return explicit
     cands = sorted(glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*"))
     if not cands:
-        print("No port given and no /dev/ttyACM*/ttyUSB* found. "
-              "For the GPIO UART pass --port /dev/ttyAMA3")
+        print(
+            "No port given and no /dev/ttyACM*/ttyUSB* found. "
+            "For the GPIO UART pass --port /dev/ttyAMA3"
+        )
         raise SystemExit(1)
     return cands[0]
 
@@ -47,18 +49,36 @@ def median(seq):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default=None, help="serial port (e.g. /dev/ttyAMA3 for the GPIO UART)")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--port", default=None, help="serial port (e.g. /dev/ttyAMA3 for the GPIO UART)"
+    )
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--axis", type=int, default=2, help="yaw axis index 0=X 1=Y 2=Z (default 2=Z)")
-    ap.add_argument("--median", type=int, default=5, help="median window, odd, kills spikes (default 5)")
-    ap.add_argument("--ema", type=float, default=0.3, help="EMA alpha 0..1, lower = smoother/laggier (default 0.3)")
-    ap.add_argument("--deadband", type=float, default=3.5, help="soft deadband (deg/s): below it -> 0; above, the threshold is subtracted (default 3.5)")
+    ap.add_argument(
+        "--median", type=int, default=5, help="median window, odd, kills spikes (default 5)"
+    )
+    ap.add_argument(
+        "--ema",
+        type=float,
+        default=0.3,
+        help="EMA alpha 0..1, lower = smoother/laggier (default 0.3)",
+    )
+    ap.add_argument(
+        "--deadband",
+        type=float,
+        default=3.5,
+        help="soft deadband (deg/s): below it -> 0; above, the threshold is subtracted (default 3.5)",
+    )
     args = ap.parse_args()
 
     port = find_port(args.port)
-    print(f"Opening {port} @ {args.baud}   yaw=axis{args.axis}  "
-          f"median={args.median} ema={args.ema} deadband={args.deadband}")
+    print(
+        f"Opening {port} @ {args.baud}   yaw=axis{args.axis}  "
+        f"median={args.median} ema={args.ema} deadband={args.deadband}"
+    )
     ser = serial.Serial(port, args.baud, timeout=1.0)
     time.sleep(0.3)
     ser.reset_input_buffer()
@@ -84,15 +104,18 @@ def main():
 
             yaw_raw = vals[args.axis]
             med_buf.append(yaw_raw)
-            med = median(med_buf)                       # 1. spike kill
+            med = median(med_buf)  # 1. spike kill
             ema = args.ema * med + (1.0 - args.ema) * ema  # 2. smooth
             # 3. SOFT deadband: subtract the threshold so it's continuous
             #    (3.5 -> 0.0, 3.6 -> 0.1) instead of jumping 0 -> 3.5 at the edge.
             yaw = math.copysign(max(0.0, abs(ema) - args.deadband), ema)
 
-            print(f"\rraw X={vals[0]:+6.1f} Y={vals[1]:+6.1f} Z={vals[2]:+6.1f}   "
-                  f"yaw_raw={yaw_raw:+6.1f}  ->  FILTERED={yaw:+6.1f} deg/s     ",
-                  end="", flush=True)
+            print(
+                f"\rraw X={vals[0]:+6.1f} Y={vals[1]:+6.1f} Z={vals[2]:+6.1f}   "
+                f"yaw_raw={yaw_raw:+6.1f}  ->  FILTERED={yaw:+6.1f} deg/s     ",
+                end="",
+                flush=True,
+            )
             time.sleep(0.005)
     except KeyboardInterrupt:
         pass

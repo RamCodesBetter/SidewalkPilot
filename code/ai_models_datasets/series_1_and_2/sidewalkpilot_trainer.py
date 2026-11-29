@@ -141,8 +141,8 @@ def gpu_status():
         return "gpu=none"
 
     name = torch.cuda.get_device_name(0)
-    allocated = torch.cuda.memory_allocated(0) / (1024 ** 3)
-    reserved = torch.cuda.memory_reserved(0) / (1024 ** 3)
+    allocated = torch.cuda.memory_allocated(0) / (1024**3)
+    reserved = torch.cuda.memory_reserved(0) / (1024**3)
     return f"gpu={name} mem_alloc={allocated:.2f}GB mem_reserved={reserved:.2f}GB"
 
 
@@ -476,8 +476,12 @@ def apply_sidewalk_road_edge_shadow(img):
 def apply_patchy_concrete_texture(img):
     height, width = img.shape[:2]
     out = img.astype(np.float32)
-    noise_small = np.random.normal(0.0, random.uniform(3.0, 12.0), (height, width, 1)).astype(np.float32)
-    noise_large = np.random.normal(0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)).astype(np.float32)
+    noise_small = np.random.normal(0.0, random.uniform(3.0, 12.0), (height, width, 1)).astype(
+        np.float32
+    )
+    noise_large = np.random.normal(
+        0.0, random.uniform(8.0, 22.0), (max(2, height // 8), max(2, width // 8), 1)
+    ).astype(np.float32)
     noise_large = cv2.resize(noise_large, (width, height), interpolation=cv2.INTER_CUBIC)
     if noise_large.ndim == 2:
         noise_large = noise_large[:, :, None]
@@ -689,9 +693,13 @@ def apply_raindrops_on_lens(img):
         highlight = np.full_like(roi, random.randint(190, 245), dtype=np.uint8)
         drop = cv2.addWeighted(blurred, 0.78, highlight, 0.22, 0)
         out[y0:y1, x0:x1] = (
-            roi.astype(np.float32) * (1.0 - mask[:, :, None] * 0.72)
-            + drop.astype(np.float32) * (mask[:, :, None] * 0.72)
-        ).clip(0, 255).astype(np.uint8)
+            (
+                roi.astype(np.float32) * (1.0 - mask[:, :, None] * 0.72)
+                + drop.astype(np.float32) * (mask[:, :, None] * 0.72)
+            )
+            .clip(0, 255)
+            .astype(np.uint8)
+        )
 
     return out
 
@@ -760,10 +768,16 @@ def augment_image(
     if "correction" in source_lower or source_lower == "real":
         shadow_prob = min(1.0, shadow_prob * 1.25)
     if random.random() < shadow_prob:
-        img = apply_shadow_stress_augmentation(np.clip(img, 0, 255).astype(np.uint8)).astype(np.float32)
+        img = apply_shadow_stress_augmentation(np.clip(img, 0, 255).astype(np.uint8)).astype(
+            np.float32
+        )
 
-    if "carla" in source_lower and random.random() < max(0.0, min(1.0, float(carla_domain_randomize_probability))):
-        img = apply_carla_domain_randomization(np.clip(img, 0, 255).astype(np.uint8)).astype(np.float32)
+    if "carla" in source_lower and random.random() < max(
+        0.0, min(1.0, float(carla_domain_randomize_probability))
+    ):
+        img = apply_carla_domain_randomization(np.clip(img, 0, 255).astype(np.uint8)).astype(
+            np.float32
+        )
 
     if random.random() < 0.35:
         noise = np.random.normal(0.0, random.uniform(2.0, 11.0), img.shape).astype(np.float32)
@@ -841,7 +855,9 @@ class SteeringDataset(Dataset):
         self.augment = augment
         self.flip_aug_probability = max(0.0, min(1.0, float(flip_aug_probability)))
         self.shadow_aug_probability = max(0.0, min(1.0, float(shadow_aug_probability)))
-        self.carla_domain_randomize_probability = max(0.0, min(1.0, float(carla_domain_randomize_probability)))
+        self.carla_domain_randomize_probability = max(
+            0.0, min(1.0, float(carla_domain_randomize_probability))
+        )
         self.hsv_aug_probability = max(0.0, min(1.0, float(hsv_aug_probability)))
         self.clahe_aug_probability = max(0.0, min(1.0, float(clahe_aug_probability)))
         self.scan_log_every = max(1, int(scan_log_every))
@@ -978,14 +994,18 @@ class SteeringDataset(Dataset):
         print(f"[{self.stage_name}] loaded samples: {len(self.samples)}")
         print(f"[{self.stage_name}] skipped missing images: {skipped_missing}")
         print(f"[{self.stage_name}] skipped bad labels: {skipped_bad}")
-        print(f"[{self.stage_name}] skipped base labels overridden by corrections: {skipped_overridden}")
+        print(
+            f"[{self.stage_name}] skipped base labels overridden by corrections: {skipped_overridden}"
+        )
         print(f"[{self.stage_name}] normalized labels converted to servo degrees: {clipped_labels}")
         print(
             f"[{self.stage_name}] target range: min={t.min():.6f} max={t.max():.6f} "
             f"mean={t.mean():.6f} std={t.std():.6f}",
             flush=True,
         )
-        print(f"[{self.stage_name}] target straight 85..95: {int(((t >= 85.0) & (t <= 95.0)).sum())}")
+        print(
+            f"[{self.stage_name}] target straight 85..95: {int(((t >= 85.0) & (t <= 95.0)).sum())}"
+        )
         print_bucket_distribution(f"{self.stage_name} target buckets", t)
         source_counts = Counter(self.sources)
         print(f"[{self.stage_name}] source counts:")
@@ -1062,6 +1082,8 @@ class SteeringAutonomyV2(nn.Module):
 
     def forward(self, x):
         x = self.backbone(x)
+        # The head ends in tanh: zero means straight (90 degrees), not full left.
+        # Scaling by 85 keeps the predicted servo target between 5 and 175 degrees.
         return 90.0 + 85.0 * self.head(x)
 
 
@@ -1197,7 +1219,9 @@ def evaluate(model, loader, loss_fn):
             target_values.append(targets.detach().cpu().numpy().reshape(-1))
 
     pred_values = np.concatenate(pred_values) if pred_values else np.array([0.0], dtype=np.float32)
-    target_values = np.concatenate(target_values) if target_values else np.array([0.0], dtype=np.float32)
+    target_values = (
+        np.concatenate(target_values) if target_values else np.array([0.0], dtype=np.float32)
+    )
 
     return {
         "loss": val_total / max(1, count),
@@ -1264,7 +1288,9 @@ def train(roots, args):
     train_size = max(1, n - val_size)
 
     gen = torch.Generator().manual_seed(args.seed)
-    train_base_subset, val_subset = random_split(base_dataset, [train_size, val_size], generator=gen)
+    train_base_subset, val_subset = random_split(
+        base_dataset, [train_size, val_size], generator=gen
+    )
 
     augmented_dataset = SteeringDataset(
         roots,
@@ -1373,7 +1399,9 @@ def train(roots, args):
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
-            grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item())
+            grad_norm = float(
+                torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item()
+            )
             optimizer.step()
 
             global_step += 1
@@ -1436,7 +1464,10 @@ def train(roots, args):
     torch.save(model.state_dict(), final_path)
     print("Saved:", final_path)
     print("Saved best:", best_path)
-    print(f"[done] total_time={fmt_time(time.time() - start_time)} best_val={best_val:.6f}", flush=True)
+    print(
+        f"[done] total_time={fmt_time(time.time() - start_time)} best_val={best_val:.6f}",
+        flush=True,
+    )
 
 
 def main():
@@ -1476,7 +1507,10 @@ def main():
     parser.add_argument("--roots", nargs="*", default=None)
     args = parser.parse_args()
     if str(args.model_version or "").strip() == "2.3" and args.flip_aug_probability != 0.0:
-        print("[config] model-version 2.3 disables flip augmentation; forcing flip_prob=0.00", flush=True)
+        print(
+            "[config] model-version 2.3 disables flip augmentation; forcing flip_prob=0.00",
+            flush=True,
+        )
         args.flip_aug_probability = 0.0
 
     roots = discover_roots(args.roots)

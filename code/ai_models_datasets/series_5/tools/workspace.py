@@ -1,4 +1,5 @@
 """Shared source locations for direct CLI entry points and flat module imports."""
+
 from pathlib import Path
 import sys
 
@@ -19,8 +20,16 @@ def source_path(name):
     """Resolve one source/config filename; never guess between duplicates."""
     if not isinstance(name, str) or Path(name).name != name or "\\" in name:
         raise ValueError(f"Expected a plain source filename: {name!r}")
-    locations = (SERIES5, TOOLS, CONFIGS, TOOLS / "review/assets", *(TOOLS / part for part in CATEGORIES))
+    locations = (
+        SERIES5,
+        TOOLS,
+        CONFIGS,
+        TOOLS / "review/assets",
+        *(TOOLS / part for part in CATEGORIES),
+    )
     matches = [root / name for root in locations if (root / name).is_file()]
     if len(matches) != 1:
-        raise FileNotFoundError(f"Expected exactly one source file for {name!r}, found {len(matches)}")
+        raise FileNotFoundError(
+            f"Expected exactly one source file for {name!r}, found {len(matches)}"
+        )
     return matches[0]

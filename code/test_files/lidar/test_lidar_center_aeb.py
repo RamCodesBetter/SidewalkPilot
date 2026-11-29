@@ -92,9 +92,7 @@ class LidarCenterAebTest(unittest.TestCase):
         at_full = lidar_avoidance.evaluate([point(0.0, C.LIDAR_GOV_FULL_M)])
         midpoint_m = (C.LIDAR_GOV_FULL_M + C.LIDAR_GOV_STOP_M) / 2.0
         midpoint = lidar_avoidance.evaluate([point(0.0, midpoint_m)])
-        creep = lidar_avoidance.evaluate([
-            point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M + 0.05)
-        ])
+        creep = lidar_avoidance.evaluate([point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M + 0.05)])
 
         self.assertEqual(at_full["throttle"], C.AUTONOMOUS_CRUISE_PWM)
         self.assertEqual(at_full["lane_occupancy"], "C")
@@ -102,15 +100,11 @@ class LidarCenterAebTest(unittest.TestCase):
         self.assertLess(midpoint["throttle"], C.AUTONOMOUS_CRUISE_PWM)
         self.assertEqual(midpoint["lane_action"], "slow")
         self.assertEqual(creep["throttle"], C.LIDAR_GOV_MIN_PWM)
-        self.assertAlmostEqual(
-            C.absolute_throttle_to_reference(creep["throttle"]), 0.60
-        )
+        self.assertAlmostEqual(C.absolute_throttle_to_reference(creep["throttle"]), 0.60)
         self.assertEqual(creep["lane_action"], "creep")
 
     def test_center_obstacle_at_emergency_boundary_hard_stops(self):
-        result = lidar_avoidance.evaluate([
-            point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M)
-        ])
+        result = lidar_avoidance.evaluate([point(0.0, C.LIDAR_OVERRIDE_EMERGENCY_STOP_M)])
         self.assertTrue(result["stop"])
         self.assertEqual(result["code"], "EMR")
         self.assertEqual(result["throttle"], 0.0)
@@ -270,20 +264,20 @@ class LidarCenterAebTest(unittest.TestCase):
         for enabled in (False, True):
             for distance_m in distances:
                 with self.subTest(enabled=enabled, distance_m=distance_m):
-                    result = lidar_avoidance.evaluate(
-                        [point(0.0, distance_m)], enabled=enabled
-                    )
+                    result = lidar_avoidance.evaluate([point(0.0, distance_m)], enabled=enabled)
                     self.assertIsNone(result["steer"])
                     self.assertNotIn(result["code"], ("SWR", "CRP"))
 
     def test_low_confidence_center_point_is_ignored(self):
-        result = lidar_avoidance.evaluate([
-            point(
-                0.0,
-                C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20,
-                confidence=C.LIDAR_MIN_CONFIDENCE - 1,
-            )
-        ])
+        result = lidar_avoidance.evaluate(
+            [
+                point(
+                    0.0,
+                    C.LIDAR_OVERRIDE_EMERGENCY_STOP_M - 0.20,
+                    confidence=C.LIDAR_MIN_CONFIDENCE - 1,
+                )
+            ]
+        )
         self.assertFalse(result["stop"])
         self.assertEqual(result["lane_occupancy"], "")
 
@@ -300,9 +294,7 @@ class LidarCenterAebTest(unittest.TestCase):
             lidar_avoidance.governor_target(C.LIDAR_GOV_STOP_M),
             C.LIDAR_GOV_MIN_PWM,
         )
-        self.assertAlmostEqual(
-            C.absolute_throttle_to_reference(C.LIDAR_GOV_MIN_PWM), 0.60
-        )
+        self.assertAlmostEqual(C.absolute_throttle_to_reference(C.LIDAR_GOV_MIN_PWM), 0.60)
         self.assertAlmostEqual(C.LIDAR_GOV_MIN_PWM, 0.82)
         self.assertEqual(
             lidar_avoidance.governor_target(C.LIDAR_GOV_FULL_M),
@@ -312,9 +304,7 @@ class LidarCenterAebTest(unittest.TestCase):
     def test_reference_throttle_does_not_change_absolute_training_labels(self):
         self.assertEqual(C.reference_throttle_to_absolute(0.0), 0.0)
         self.assertEqual(C.absolute_throttle_to_reference(0.30), 0.0)
-        self.assertEqual(
-            C.absolute_throttle_to_reference(C.LIDAR_MIN_MOVE_PWM), 0.0
-        )
+        self.assertEqual(C.absolute_throttle_to_reference(C.LIDAR_MIN_MOVE_PWM), 0.0)
         midpoint = (C.LIDAR_MIN_MOVE_PWM + 1.0) / 2.0
         self.assertAlmostEqual(C.absolute_throttle_to_reference(midpoint), 0.5)
         self.assertEqual(C.absolute_throttle_to_reference(1.0), 1.0)

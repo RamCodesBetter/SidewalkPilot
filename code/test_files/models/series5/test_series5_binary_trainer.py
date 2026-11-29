@@ -16,12 +16,24 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools"))
 from workspace import activate
+
 activate()
 from reviewed_day_split import validate_split
 from series_5_sidewalkpilot_trainer import (
-    DEFAULTS, MixedBatchSampler, SidewalkDataset, atomic_checkpoint, confusion_counts,
-    confusion_metrics, evaluate, load_checkpoint, make_model, segmentation_loss,
-    select_precision, train, train_mode, training_config,
+    DEFAULTS,
+    MixedBatchSampler,
+    SidewalkDataset,
+    atomic_checkpoint,
+    confusion_counts,
+    confusion_metrics,
+    evaluate,
+    load_checkpoint,
+    make_model,
+    segmentation_loss,
+    select_precision,
+    train,
+    train_mode,
+    training_config,
 )
 
 
@@ -36,11 +48,22 @@ class BinaryTrainerTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def split_fixture(self):
-        rows = [{"id": str(i), "included": True, "recording_run": f"2026_07_{i + 1:02d}_run_1",
-                 "supervision": "binary-reference", "pixel_counts": {"0": 10, "1": 20}} for i in range(3)]
-        split = {"schema": "sidewalkpilot-binary-day-split-v1", "manifest_sha256": "fixed",
-                 "partitions": {"train": ["0"], "validation": ["1"], "test": ["2"]},
-                 "days": {"train": ["2026_07_01"], "validation": ["2026_07_02"], "test": ["2026_07_03"]}}
+        rows = [
+            {
+                "id": str(i),
+                "included": True,
+                "recording_run": f"2026_07_{i + 1:02d}_run_1",
+                "supervision": "binary-reference",
+                "pixel_counts": {"0": 10, "1": 20},
+            }
+            for i in range(3)
+        ]
+        split = {
+            "schema": "sidewalkpilot-binary-day-split-v1",
+            "manifest_sha256": "fixed",
+            "partitions": {"train": ["0"], "validation": ["1"], "test": ["2"]},
+            "days": {"train": ["2026_07_01"], "validation": ["2026_07_02"], "test": ["2026_07_03"]},
+        }
         return {"records": rows}, split
 
     def image_row(self, name, labels, kind="binary-reference"):
@@ -51,7 +74,9 @@ class BinaryTrainerTests(unittest.TestCase):
 
     def test_complete_grouped_split(self):
         manifest, split = self.split_fixture()
-        self.assertEqual(list(validate_split(manifest, split, "fixed")), ["train", "validation", "test"])
+        self.assertEqual(
+            list(validate_split(manifest, split, "fixed")), ["train", "validation", "test"]
+        )
 
     def test_day_leak_rejected_even_for_different_runs(self):
         manifest, split = self.split_fixture()
@@ -95,12 +120,16 @@ class BinaryTrainerTests(unittest.TestCase):
         self.assertEqual(tuple(native[1].shape), (2, 3))
 
     def test_sampler_has_negatives_in_every_batch_and_covers_partial_pool(self):
-        rows = [{"supervision": "binary-reference"}] * 3 + [{"supervision": "sidewalk-positive-only"}] * 11
+        rows = [{"supervision": "binary-reference"}] * 3 + [
+            {"supervision": "sidewalk-positive-only"}
+        ] * 11
         sampler = MixedBatchSampler(rows, 8, 123)
         batches = list(sampler)
         self.assertEqual(batches, list(sampler))
         self.assertEqual(len(batches), 3)
-        self.assertEqual({index for batch in batches for index, _ in batch if index >= 3}, set(range(3, 14)))
+        self.assertEqual(
+            {index for batch in batches for index, _ in batch if index >= 3}, set(range(3, 14))
+        )
         for batch in batches:
             self.assertEqual(len(batch), 8)
             self.assertEqual(sum(index < 3 for index, _ in batch), 4)
@@ -119,7 +148,9 @@ class BinaryTrainerTests(unittest.TestCase):
     def test_ignore_pixels_have_zero_loss_gradient(self):
         logits = torch.zeros(2, 2, 1, 3, requires_grad=True)
         targets = torch.tensor([[[0, 1, 255]], [[1, 255, 255]]])
-        loss, binary, partial = segmentation_loss(logits, targets, torch.tensor([True, False]), 0.25)
+        loss, binary, partial = segmentation_loss(
+            logits, targets, torch.tensor([True, False]), 0.25
+        )
         self.assertAlmostEqual(loss.item(), 1.25 * np.log(2), places=6)
         loss.backward()
         self.assertEqual(float(logits.grad[0, :, 0, 2].abs().sum()), 0)
@@ -128,7 +159,9 @@ class BinaryTrainerTests(unittest.TestCase):
 
     def test_all_ignored_is_zero_not_nan(self):
         logits = torch.randn(2, 2, 2, 3, requires_grad=True)
-        loss, _, _ = segmentation_loss(logits, torch.full((2, 2, 3), 255), torch.tensor([True, False]))
+        loss, _, _ = segmentation_loss(
+            logits, torch.full((2, 2, 3), 255), torch.tensor([True, False])
+        )
         self.assertEqual(loss.item(), 0)
         loss.backward()
         self.assertEqual(logits.grad.abs().sum().item(), 0)
@@ -137,9 +170,11 @@ class BinaryTrainerTests(unittest.TestCase):
         logits = torch.randn(2, 2, 1, 3)
         targets = torch.tensor([[[0, 1, 255]], [[1, 255, 255]]])
         base = segmentation_loss(logits, targets, torch.tensor([True, False]))[0]
-        expanded = segmentation_loss(torch.cat((logits[:1], logits[1:].repeat(8, 1, 1, 1))),
-                                     torch.cat((targets[:1], targets[1:].repeat(8, 1, 1))),
-                                     torch.tensor([True] + [False] * 8))[0]
+        expanded = segmentation_loss(
+            torch.cat((logits[:1], logits[1:].repeat(8, 1, 1, 1))),
+            torch.cat((targets[:1], targets[1:].repeat(8, 1, 1))),
+            torch.tensor([True] + [False] * 8),
+        )[0]
         torch.testing.assert_close(base, expanded)
 
     def test_metrics_ignore_unknown_pixels_and_count_false_positives(self):
@@ -153,8 +188,10 @@ class BinaryTrainerTests(unittest.TestCase):
         self.assertIsNone(confusion_metrics(torch.zeros((2, 2), dtype=torch.int64))["sidewalk_iou"])
 
     def test_evaluation_keeps_partial_metrics_separate(self):
-        rows = [self.image_row("strong", [[0, 1, 255], [0, 1, 1]]),
-                self.image_row("partial", [[255, 1, 255], [255, 1, 1]], "sidewalk-positive-only")]
+        rows = [
+            self.image_row("strong", [[0, 1, 255], [0, 1, 1]]),
+            self.image_row("partial", [[255, 1, 255], [255, 1, 1]], "sidewalk-positive-only"),
+        ]
 
         class AllSidewalk(torch.nn.Module):
             def forward(self, images):
@@ -174,8 +211,13 @@ class BinaryTrainerTests(unittest.TestCase):
         self.assertEqual(sum(p.numel() for p in model.parameters()), 3218308)
         train_mode(model)
         self.assertTrue(model.classifier.cbr[1].training)
-        self.assertFalse(any(layer.training for layer in model.backbone.modules()
-                             if isinstance(layer, torch.nn.modules.batchnorm._BatchNorm)))
+        self.assertFalse(
+            any(
+                layer.training
+                for layer in model.backbone.modules()
+                if isinstance(layer, torch.nn.modules.batchnorm._BatchNorm)
+            )
+        )
         output = model(torch.randn(2, 3, 64, 96))["out"]
         self.assertEqual(tuple(output.shape), (2, 2, 64, 96))
         output.mean().backward()
@@ -186,8 +228,14 @@ class BinaryTrainerTests(unittest.TestCase):
         self.assertEqual(cfg["model_name"], "5.A")
         model = make_model("none").eval()
         path = self.root / "last.pt"
-        atomic_checkpoint(path, {"schema": "sidewalkpilot-series5-binary-checkpoint-v1", "config": cfg,
-                                 "model": model.state_dict()})
+        atomic_checkpoint(
+            path,
+            {
+                "schema": "sidewalkpilot-series5-binary-checkpoint-v1",
+                "config": cfg,
+                "model": model.state_dict(),
+            },
+        )
         restored, state = load_checkpoint(path)
         restored.eval()
         image = torch.randn(1, 3, 64, 96)
@@ -201,8 +249,13 @@ class BinaryTrainerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 select_precision(precision, torch.device("cpu"))
         args = SimpleNamespace(**{**DEFAULTS, "smoke": False, "workers": 0})
-        for key, value in (("batch_size", 3), ("partial_weight", float("nan")), ("backbone_lr", 0),
-                           ("width", 1), ("epochs", 0)):
+        for key, value in (
+            ("batch_size", 3),
+            ("partial_weight", float("nan")),
+            ("backbone_lr", 0),
+            ("width", 1),
+            ("epochs", 0),
+        ):
             invalid = copy.copy(args)
             setattr(invalid, key, value)
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -218,10 +271,25 @@ class BinaryTrainerTests(unittest.TestCase):
         (self.root / "split.json").write_text("{}")
         external = tempfile.TemporaryDirectory()
         self.addCleanup(external.cleanup)
-        args = SimpleNamespace(**{**DEFAULTS, "dataset": self.root, "split": self.root / "split.json",
-                                  "output": Path(external.name) / "resumed", "device": "cpu", "precision": "fp32",
-                                  "weights": "none", "width": 96, "height": 64, "batch_size": 2, "epochs": 2,
-                                  "workers": 0, "resume": False, "smoke": False, "wandb": False})
+        args = SimpleNamespace(
+            **{
+                **DEFAULTS,
+                "dataset": self.root,
+                "split": self.root / "split.json",
+                "output": Path(external.name) / "resumed",
+                "device": "cpu",
+                "precision": "fp32",
+                "weights": "none",
+                "width": 96,
+                "height": 64,
+                "batch_size": 2,
+                "epochs": 2,
+                "workers": 0,
+                "resume": False,
+                "smoke": False,
+                "wandb": False,
+            }
+        )
         calls = 0
 
         def interrupted_evaluate(*positional, **keywords):
@@ -234,7 +302,9 @@ class BinaryTrainerTests(unittest.TestCase):
             return evaluate(*positional, **keywords)
 
         with mock.patch("series_5_sidewalkpilot_trainer.load_partition", return_value=partitions):
-            with mock.patch("series_5_sidewalkpilot_trainer.evaluate", side_effect=interrupted_evaluate):
+            with mock.patch(
+                "series_5_sidewalkpilot_trainer.evaluate", side_effect=interrupted_evaluate
+            ):
                 with self.assertRaises(KeyboardInterrupt):
                     train(args)
             args.resume = True

@@ -1,4 +1,5 @@
 """Encode class-ID masks in the offline viewers' row-major [value, count] format."""
+
 import numpy as np
 
 

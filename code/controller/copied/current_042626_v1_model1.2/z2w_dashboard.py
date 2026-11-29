@@ -72,7 +72,7 @@ def load_glyphs_from_header(path: Path) -> List[Glyph]:
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
-    return [values[index:index + 8] for index in range(0, len(values), 8)]
+    return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
 def build_digit_map() -> Dict[str, Glyph]:
@@ -148,7 +148,9 @@ class DashboardRenderer:
         if 0 <= x < PANEL_WIDTH and 0 <= y < PANEL_HEIGHT:
             self.canvas.SetPixel(x, y, *color)
 
-    def _draw_glyph(self, glyph: Sequence[int], cell_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_glyph(
+        self, glyph: Sequence[int], cell_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = cell_index * CELL_SIZE
         base_y = y_offset_px
         for row in range(8):
@@ -173,27 +175,55 @@ class DashboardRenderer:
                 if row_bits & (1 << (7 - bit)):
                     self._set_pixel(base_x + bit, base_y + row, color)
 
-    def _draw_decimal_point_at(self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_decimal_point_at(
+        self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = col_index * CELL_SIZE
         base_y = (row_index * CELL_SIZE) + y_offset_px
         self._set_pixel(base_x + 7, base_y + 7, color)
 
-    def _draw_notification_row(self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0):
+    def _draw_notification_row(
+        self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0
+    ):
         for col_index, raw_cell in enumerate(list(cells)[:8]):
             cell = str(raw_cell)
             if not cell:
                 continue
             if cell == "10":
-                self._draw_glyph_at(self.digit_map.get("10", self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get("10", self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 continue
             if len(cell) == 2 and cell[0].isdigit() and cell[1] == ".":
-                self._draw_glyph_at(self.digit_map.get(cell[0], self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get(cell[0], self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 self._draw_decimal_point_at(row_index, col_index, color, y_offset_px)
                 continue
             if cell.isdigit():
-                self._draw_glyph_at(self.digit_map.get(cell, self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get(cell, self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 continue
-            self._draw_glyph_at(self.letter_map.get(cell, self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+            self._draw_glyph_at(
+                self.letter_map.get(cell, self.letter_map[" "]),
+                row_index,
+                col_index,
+                color,
+                y_offset_px,
+            )
 
     def _speed_digits(self, speed_mph: float) -> str:
         clamped = max(0.0, min(9.99, speed_mph))
@@ -215,7 +245,9 @@ class DashboardRenderer:
             return ["10", "0", "%"]
         return [str(clamped // 10), str(clamped % 10), "%"]
 
-    def _draw_text_row(self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0):
+    def _draw_text_row(
+        self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0
+    ):
         self._draw_notification_row(row_index, cells, color, y_offset_px)
 
     def _draw_page_one(
@@ -230,21 +262,31 @@ class DashboardRenderer:
     ):
         speed_digits = self._speed_digits(speed_mph)
         for cell_index, char in enumerate(speed_digits):
-            self._draw_glyph(self.digit_map.get(char, self.letter_map[" "]), cell_index, DIGIT_BLUE, y_offset_px)
+            self._draw_glyph(
+                self.digit_map.get(char, self.letter_map[" "]), cell_index, DIGIT_BLUE, y_offset_px
+            )
 
         # Decimal point in bottom-right of R1C1.
         self._set_pixel(7, 7 + y_offset_px, DIGIT_BLUE)
 
         for offset, gear_char in enumerate("PRND", start=4):
             color = GEAR_GREEN_ACTIVE if gear == gear_char else GEAR_RED_DIM
-            self._draw_glyph(self.letter_map.get(gear_char, self.letter_map[" "]), offset, color, y_offset_px)
+            self._draw_glyph(
+                self.letter_map.get(gear_char, self.letter_map[" "]), offset, color, y_offset_px
+            )
 
         if left_signal_visible:
             self._draw_glyph_at(self.left_turn_signal, 3, 0, ARROW_YELLOW, y_offset_px)
         if right_signal_visible:
             self._draw_glyph_at(self.right_turn_signal, 3, 7, ARROW_YELLOW, y_offset_px)
         for offset, char in enumerate(str(dashboard_alert)[:4], start=2):
-            self._draw_glyph_at(self.letter_map.get(char, self.letter_map[" "]), 3, offset, ALERT_RED_DIM, y_offset_px)
+            self._draw_glyph_at(
+                self.letter_map.get(char, self.letter_map[" "]),
+                3,
+                offset,
+                ALERT_RED_DIM,
+                y_offset_px,
+            )
         for row_offset, cells in enumerate(list(notification_rows)[:2], start=1):
             self._draw_notification_row(row_offset, cells, NOTIFICATION_WHITE, y_offset_px)
 
@@ -260,7 +302,9 @@ class DashboardRenderer:
         self._draw_text_row(0, ["S", "R", "V", "O", ":", *servo_cells], TEXT_CYAN, y_offset_px)
         self._draw_text_row(1, ["T", "T", "L", "E", ":", *throttle_cells], TEXT_GREEN, y_offset_px)
         self._draw_text_row(2, ["B", "R", "K", "E", ":", *brake_cells], TEXT_ORANGE, y_offset_px)
-        self._draw_text_row(3, ["M", "O", "D", "E", ":", mode[0], mode[1], mode[2]], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            3, ["M", "O", "D", "E", ":", mode[0], mode[1], mode[2]], ARROW_YELLOW, y_offset_px
+        )
 
     def _draw_page_three(self, payload: Dict[str, object], y_offset_px: int = 0):
         center_x = PANEL_WIDTH // 2
@@ -304,14 +348,26 @@ class DashboardRenderer:
     def _draw_page_four(self, payload: Dict[str, object], y_offset_px: int = 0):
         model_cells = self._format_model_cells(str(payload.get("model_choice", "0.0")))
         pred_cells = self._format_three_digits(float(payload.get("servo_deg", 90.0)))
-        confidence_cells = self._format_percent_cells(float(payload.get("camera_confidence_percent", 0)))
+        confidence_cells = self._format_percent_cells(
+            float(payload.get("camera_confidence_percent", 0))
+        )
         cpu_temp = max(0, min(99, int(round(float(payload.get("cpu_temp_c", 0.0))))))
         cpu_temp_cells = [str(cpu_temp // 10), str(cpu_temp % 10), "C"]
-        self._draw_text_row(0, ["M", "O", "D", "E", "L", ":", "", model_cells[1]], TEXT_CYAN, y_offset_px)
-        self._draw_glyph_at(self.digit_map.get(model_cells[0][0], self.letter_map[" "]), 0, 6, TEXT_CYAN, y_offset_px)
+        self._draw_text_row(
+            0, ["M", "O", "D", "E", "L", ":", "", model_cells[1]], TEXT_CYAN, y_offset_px
+        )
+        self._draw_glyph_at(
+            self.digit_map.get(model_cells[0][0], self.letter_map[" "]),
+            0,
+            6,
+            TEXT_CYAN,
+            y_offset_px,
+        )
         self._set_pixel((6 * CELL_SIZE) + 7, (0 * CELL_SIZE) + 4 + y_offset_px, TEXT_CYAN)
         self._draw_text_row(1, ["P", "R", "E", "D", ":", *pred_cells], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["C", "O", "N", "F", ":", *confidence_cells], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            2, ["C", "O", "N", "F", ":", *confidence_cells], ARROW_YELLOW, y_offset_px
+        )
         self._draw_text_row(3, ["C", "T", "M", "P", ":", *cpu_temp_cells], TEXT_ORANGE, y_offset_px)
 
     def _draw_page_five(self, payload: Dict[str, object], y_offset_px: int = 0):
@@ -506,7 +562,9 @@ class Max7219TurnSignalDisplay:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Zero 2 W dashboard receiver for HUB75 and MAX7219 displays")
+    parser = argparse.ArgumentParser(
+        description="Zero 2 W dashboard receiver for HUB75 and MAX7219 displays"
+    )
     parser.add_argument("--transport", choices=("udp", "serial"), default="udp")
     parser.add_argument("--serial-port", default="/dev/ttyGS0")
     parser.add_argument("--baud-rate", type=int, default=115200)
@@ -572,7 +630,9 @@ def main():
     def update_notification_rows() -> List[List[str]]:
         now = time.monotonic()
         prune_expired_notifications(now)
-        return [list(notification.get("cells", [""] * 8))[:8] for notification in active_notifications]
+        return [
+            list(notification.get("cells", [""] * 8))[:8] for notification in active_notifications
+        ]
 
     def render_current_state() -> None:
         notification_rows = update_notification_rows()
@@ -641,7 +701,9 @@ def main():
         left_signal_visible = bool(payload.get("left_signal_visible", left_signal_visible))
         right_signal_visible = bool(payload.get("right_signal_visible", right_signal_visible))
         dashboard_alert = str(payload.get("dashboard_alert", dashboard_alert))[:4]
-        brightness_percent = max(0, min(100, int(payload.get("brightness_percent", brightness_percent))))
+        brightness_percent = max(
+            0, min(100, int(payload.get("brightness_percent", brightness_percent)))
+        )
         dashboard_page = max(1, min(5, int(payload.get("dashboard_page", dashboard_page))))
         dashboard_page_transition = str(payload.get("dashboard_page_transition", ""))[:8]
         servo_deg = max(0.0, min(180.0, float(payload.get("servo_deg", servo_deg))))
@@ -649,14 +711,18 @@ def main():
         brake_percent = max(0, min(100, int(payload.get("brake_percent", brake_percent))))
         drive_mode = str(payload.get("drive_mode", drive_mode)).upper()[:3]
         model_choice = str(payload.get("model_choice", model_choice))[:4]
-        camera_confidence_percent = max(0, min(100, int(payload.get("camera_confidence_percent", camera_confidence_percent))))
+        camera_confidence_percent = max(
+            0, min(100, int(payload.get("camera_confidence_percent", camera_confidence_percent)))
+        )
         cpu_temp_c = max(0.0, min(99.0, float(payload.get("cpu_temp_c", cpu_temp_c))))
         raw_lidar_points = payload.get("lidar_points", lidar_points)
         if isinstance(raw_lidar_points, list):
             lidar_points = raw_lidar_points[:180]
         raw_camera_pixels = payload.get("camera_pixels", camera_pixels)
         if isinstance(raw_camera_pixels, list):
-            camera_pixels = [str(row)[: PANEL_WIDTH * 4] for row in raw_camera_pixels[:PANEL_HEIGHT]]
+            camera_pixels = [
+                str(row)[: PANEL_WIDTH * 4] for row in raw_camera_pixels[:PANEL_HEIGHT]
+            ]
         renderer.set_brightness(brightness_percent)
         max7219.set_brightness_percent(brightness_percent)
         notification = payload.get("dashboard_notification")
@@ -689,7 +755,9 @@ def main():
                         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         sock.bind((args.udp_host, args.udp_port))
                         sock.settimeout(1.0)
-                        print(f"Dashboard receiver listening on UDP {args.udp_host}:{args.udp_port}")
+                        print(
+                            f"Dashboard receiver listening on UDP {args.udp_host}:{args.udp_port}"
+                        )
                         while True:
                             try:
                                 packet, _ = sock.recvfrom(65535)

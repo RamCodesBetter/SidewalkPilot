@@ -15,11 +15,7 @@ import cv2
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_DATASET = (
-    REPO_ROOT
-    / "code"
-    / "ai_models_datasets"
-    / "series_3_and_4"
-    / "sidewalkpilot_dataset"
+    REPO_ROOT / "code" / "ai_models_datasets" / "series_3_and_4" / "sidewalkpilot_dataset"
 )
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "mini_test_dataset"
 STEERING_BINS = (
@@ -38,16 +34,12 @@ STEERING_BINS = (
 def steering_bucket(value: float) -> int:
     steering = min(180.0, max(0.0, float(value)))
     for index, (_name, lower, upper) in enumerate(STEERING_BINS):
-        if lower <= steering < upper or (
-            index == len(STEERING_BINS) - 1 and steering == upper
-        ):
+        if lower <= steering < upper or (index == len(STEERING_BINS) - 1 and steering == upper):
             return index
     return len(STEERING_BINS) - 1
 
 
-def evenly_spaced(
-    items: list[dict[str, object]], count: int
-) -> list[dict[str, object]]:
+def evenly_spaced(items: list[dict[str, object]], count: int) -> list[dict[str, object]]:
     if len(items) < count:
         raise ValueError(f"need {count} candidates, found {len(items)}")
     if count == 1:
@@ -108,9 +100,7 @@ def build(args: argparse.Namespace) -> None:
     output = args.output.expanduser().resolve()
     if output.exists():
         if not args.force:
-            raise SystemExit(
-                f"Output already exists: {output}; pass --force to rebuild."
-            )
+            raise SystemExit(f"Output already exists: {output}; pass --force to rebuild.")
         shutil.rmtree(output)
     output.mkdir(parents=True)
 
@@ -157,8 +147,7 @@ def build(args: argparse.Namespace) -> None:
         "images_per_bucket": args.per_bucket,
         "image_count": len(manifest_records),
         "steering_bins": [
-            {"name": name, "lower": lower, "upper": upper}
-            for name, lower, upper in STEERING_BINS
+            {"name": name, "lower": lower, "upper": upper} for name, lower, upper in STEERING_BINS
         ],
         "records": manifest_records,
     }

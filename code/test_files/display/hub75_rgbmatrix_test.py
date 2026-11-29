@@ -51,7 +51,7 @@ def load_glyphs_from_header(path: Path) -> List[Glyph]:
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
-    return [values[index:index + 8] for index in range(0, len(values), 8)]
+    return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
 class Hub75GlyphTester:
@@ -122,8 +122,12 @@ class Hub75GlyphTester:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Stable HUB75 glyph tester using rpi-rgb-led-matrix")
-    parser.add_argument("--glyph-set", choices=["digits", "letters", "signs", "all"], default="letters")
+    parser = argparse.ArgumentParser(
+        description="Stable HUB75 glyph tester using rpi-rgb-led-matrix"
+    )
+    parser.add_argument(
+        "--glyph-set", choices=["digits", "letters", "signs", "all"], default="letters"
+    )
     parser.add_argument("--hold-seconds", type=float, default=1.2)
     parser.add_argument("--color", choices=sorted(COLOR_MAP.keys()), default="white")
     parser.add_argument("--led-slowdown-gpio", type=int, default=2)
@@ -140,7 +144,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    sets: Iterable[str] = ["digits", "letters", "signs"] if args.glyph_set == "all" else [args.glyph_set]
+    sets: Iterable[str] = (
+        ["digits", "letters", "signs"] if args.glyph_set == "all" else [args.glyph_set]
+    )
     print("HUB75 rgbmatrix startup")
     print(f"  bitmaps: {BITMAPS_DIR}")
     for set_name in sets:

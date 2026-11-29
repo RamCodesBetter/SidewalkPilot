@@ -54,9 +54,7 @@ def find_images(image_dir: Path, tag: str) -> list[Path]:
     return sorted(
         p
         for p in image_dir.iterdir()
-        if p.is_file()
-        and p.suffix.lower() in IMAGE_EXTS
-        and tag_lower in p.name.lower()
+        if p.is_file() and p.suffix.lower() in IMAGE_EXTS and tag_lower in p.name.lower()
     )
 
 
@@ -120,10 +118,7 @@ def close_image() -> None:
 
 def ask_label(index: int, total: int, path: Path) -> float | None:
     while True:
-        raw = input(
-            f"[{index}/{total}] {path.name} label 0..180 "
-            "(enter=skip, q=quit): "
-        ).strip()
+        raw = input(f"[{index}/{total}] {path.name} label 0..180 (enter=skip, q=quit): ").strip()
         if raw.lower() in {"q", "quit", "exit"}:
             raise KeyboardInterrupt
         if raw == "":

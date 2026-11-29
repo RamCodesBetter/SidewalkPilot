@@ -38,8 +38,18 @@ class FakeSession:
 class JetsonSeries4RuntimeTests(unittest.TestCase):
     def test_all_series4_versions_are_selectable(self):
         expected = {
-            "4.0p", "4.0r", "4.0f", "4.0g", "4.0a", "4.0c",
-            "4.1p", "4.1r", "4.1f", "4.1g", "4.1a", "4.1c",
+            "4.0p",
+            "4.0r",
+            "4.0f",
+            "4.0g",
+            "4.0a",
+            "4.0c",
+            "4.1p",
+            "4.1r",
+            "4.1f",
+            "4.1g",
+            "4.1a",
+            "4.1c",
         }
         self.assertTrue(expected.issubset(set(STEERING_MODEL_VERSIONS)))
 

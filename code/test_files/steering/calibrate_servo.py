@@ -35,7 +35,7 @@ ADJUSTMENT_STEP = 0.01
 
 # --- PYGAME INITIALIZATION ---
 pygame.init()
-pygame.display.set_mode((300, 100)) # Create a small window for event processing
+pygame.display.set_mode((300, 100))  # Create a small window for event processing
 pygame.display.set_caption("Servo Calibration")
 
 print("Servo Calibration Tool")
@@ -43,6 +43,7 @@ print("Press 'A' to increase servo offset (+0.001)")
 print("Press 'D' to decrease servo offset (-0.001)")
 print("Press 'Q' to quit")
 print("-" * 30)
+
 
 # --- SERVO INITIALIZATION ---
 class DummyServo:
@@ -54,7 +55,9 @@ class DummyServo:
 
 
 class PCA9685CalServo:
-    def __init__(self, address, channel, frequency_hz, min_pulse_us, max_pulse_us, actuation_range_deg):
+    def __init__(
+        self, address, channel, frequency_hz, min_pulse_us, max_pulse_us, actuation_range_deg
+    ):
         if ServoKit is None or busio is None or board is None:
             raise RuntimeError("PCA9685 servo dependencies are unavailable")
         self._i2c = busio.I2C(board.SCL, board.SDA)
@@ -91,7 +94,9 @@ try:
             max_pulse_us=SERVO_MAX_PULSE_US,
             actuation_range_deg=SERVO_ACTUATION_RANGE_DEG,
         )
-        print(f"Servo initialized on PCA9685 0x{PCA9685_I2C_ADDRESS:02x} channel {PCA9685_SERVO_CHANNEL}.")
+        print(
+            f"Servo initialized on PCA9685 0x{PCA9685_I2C_ADDRESS:02x} channel {PCA9685_SERVO_CHANNEL}."
+        )
     else:
         if Servo is None:
             raise RuntimeError("gpiozero Servo is unavailable")
@@ -107,7 +112,7 @@ try:
 except Exception as e:
     print(f"Error initializing servo: {e}. Please ensure GPIO is available and correctly wired.")
     print("Running in simulation mode (no physical servo control).")
-    servo = DummyServo() # Use a dummy servo if GPIO fails
+    servo = DummyServo()  # Use a dummy servo if GPIO fails
 
 running = True
 while running:
@@ -132,7 +137,7 @@ while running:
             elif event.key == pygame.K_q:
                 running = False
 
-    time.sleep(0.01) # Small delay to prevent busy-waiting
+    time.sleep(0.01)  # Small delay to prevent busy-waiting
 
 print("-" * 30)
 print(f"Final Servo Offset found: {servo_center_offset:.4f}")
@@ -141,8 +146,8 @@ print("Exiting servo calibration tool.")
 # --- CLEANUP ---
 if servo:
     try:
-        servo.value = 0 # Attempt to center the servo before closing
-        time.sleep(0.05) # Give it a moment to move
+        servo.value = 0  # Attempt to center the servo before closing
+        time.sleep(0.05)  # Give it a moment to move
         servo.close()
         print("Servo closed.")
     except Exception as e:

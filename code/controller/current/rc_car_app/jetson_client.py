@@ -80,9 +80,9 @@ class JetsonSteeringClient:
         self.socket_round_trip_ms = 0.0
         self.inference_request_ms = 0.0
         self.status_round_trip_ms = 0.0
-        self.last_jpeg = None       # exact JPEG bytes of the frame last sent to Jon
-                                    # (interruption_recorder.py records these verbatim)
-        self.bucket_probs = [0.0] * 9   # 9 steering-bucket softmax probs from Jon's last inference
+        self.last_jpeg = None  # exact JPEG bytes of the frame last sent to Jon
+        # (interruption_recorder.py records these verbatim)
+        self.bucket_probs = [0.0] * 9  # 9 steering-bucket softmax probs from Jon's last inference
 
     def connect(self):
         self.close()
@@ -128,7 +128,9 @@ class JetsonSteeringClient:
             return None
         request_started = time.perf_counter()
         encode_started = time.perf_counter()
-        ok, jpg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality])
+        ok, jpg = cv2.imencode(
+            ".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality]
+        )
         self.jpeg_encode_ms = (time.perf_counter() - encode_started) * 1000.0
         if not ok:
             return None
@@ -149,7 +151,7 @@ class JetsonSteeringClient:
                 + struct.pack(">I", len(data))
                 + data
             )
-            self.last_jpeg = data           # exact bytes sent to Jon -> interruption recorder buffers these
+            self.last_jpeg = data  # exact bytes sent to Jon -> interruption recorder buffers these
             # reply: steering, throttle, jcpu, jgpu, infer_fps, infer_ms + 9 bucket probs (15x f32)
             reply = self._recv_exact(60)
             if reply is None:
@@ -165,15 +167,11 @@ class JetsonSteeringClient:
             self.infer_fps = float(ifps)
             self.infer_ms = float(ims)
             self.bucket_probs = [float(p) for p in v[6:15]]
-            self.socket_round_trip_ms = (
-                time.perf_counter() - socket_started
-            ) * 1000.0
-            self.inference_request_ms = (
-                time.perf_counter() - request_started
-            ) * 1000.0
+            self.socket_round_trip_ms = (time.perf_counter() - socket_started) * 1000.0
+            self.inference_request_ms = (time.perf_counter() - request_started) * 1000.0
             return float(steering), float(throttle)
         except (OSError, TypeError, ValueError):
-            self.close()          # drop the socket; next infer() reconnects
+            self.close()  # drop the socket; next infer() reconnects
             return None
 
     def poll_status(self) -> bool:
@@ -197,9 +195,7 @@ class JetsonSteeringClient:
             self.jon_gpu_temp_c = float(jgpu)
             self.infer_fps = float(ifps)
             self.infer_ms = float(ims)
-            self.status_round_trip_ms = (
-                time.perf_counter() - status_started
-            ) * 1000.0
+            self.status_round_trip_ms = (time.perf_counter() - status_started) * 1000.0
             return True
         except OSError:
             self.close()
@@ -394,6 +390,8 @@ class AsyncJetsonSteeringClient:
         with self._condition:
             if self._latest_result is None:
                 return None
+            # A reply can be recent and still belong to the previous autonomous
+            # sequence or model. Age alone cannot establish that it is usable.
             if self._latest_result_generation != self._sequence_generation:
                 return None
             if expected_model and self._latest_result_model != expected_model:
@@ -414,9 +412,7 @@ class AsyncJetsonSteeringClient:
     def get_latency_summary(self):
         """Return rolling successful-request latency percentiles without network I/O."""
         with self._condition:
-            samples = {
-                name: tuple(values) for name, values in self._latency_samples.items()
-            }
+            samples = {name: tuple(values) for name, values in self._latency_samples.items()}
         sample_count = len(samples["capture_to_result_ms"])
         return {
             "sample_count": sample_count,
@@ -443,12 +439,8 @@ class AsyncJetsonSteeringClient:
             self.infer_fps = float(getattr(self.client, "infer_fps", 0.0))
             self.infer_ms = float(getattr(self.client, "infer_ms", 0.0))
             self.jpeg_encode_ms = float(getattr(self.client, "jpeg_encode_ms", 0.0))
-            self.socket_round_trip_ms = float(
-                getattr(self.client, "socket_round_trip_ms", 0.0)
-            )
-            self.inference_request_ms = float(
-                getattr(self.client, "inference_request_ms", 0.0)
-            )
+            self.socket_round_trip_ms = float(getattr(self.client, "socket_round_trip_ms", 0.0))
+            self.inference_request_ms = float(getattr(self.client, "inference_request_ms", 0.0))
             self.last_jpeg = getattr(self.client, "last_jpeg", None)
             probs = list(getattr(self.client, "bucket_probs", [0.0] * 9))
             self.bucket_probs = probs[:9] + [0.0] * max(0, 9 - len(probs))
@@ -495,12 +487,8 @@ class AsyncJetsonSteeringClient:
                 completed_at = time.monotonic()
                 self._copy_client_state()
                 with self._condition:
-                    self.submit_to_result_ms = max(
-                        0.0, (completed_at - submitted_at) * 1000.0
-                    )
-                    self.capture_to_result_ms = max(
-                        0.0, (completed_at - captured_at) * 1000.0
-                    )
+                    self.submit_to_result_ms = max(0.0, (completed_at - submitted_at) * 1000.0)
+                    self.capture_to_result_ms = max(0.0, (completed_at - captured_at) * 1000.0)
                     if result is not None:
                         self._record_latency_locked()
                     self._processed_sequence = max(self._processed_sequence, sequence)
@@ -545,6 +533,7 @@ class AsyncJetsonSteeringClient:
 
 def _main():
     import argparse
+
     ap = argparse.ArgumentParser(description="Test the Jetson steering client")
     ap.add_argument("--host", required=True)
     ap.add_argument("--port", type=int, default=8770)

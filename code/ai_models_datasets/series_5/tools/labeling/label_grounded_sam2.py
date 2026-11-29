@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import sys as _sys
 from pathlib import Path as _Path
+
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 import workspace as _workspace
+
 _workspace.activate()
 
 import argparse
@@ -81,16 +83,22 @@ def select_pilot(names, count, seed):
     for run, items in sorted(groups.items()):
         quota = quotas[run]
         for i in range(quota):
-            selected.append(items[rng.randrange(i * len(items) // quota, (i + 1) * len(items) // quota)])
+            selected.append(
+                items[rng.randrange(i * len(items) // quota, (i + 1) * len(items) // quota)]
+            )
     rng.shuffle(selected)
     return selected
 
 
 def validate_selection(selection, names, count):
     selected = selection.get("images")
-    if (not isinstance(selected, list) or len(selected) != count
-            or any(not isinstance(n, str) for n in selected)
-            or len(set(selected)) != len(selected) or not set(selected).issubset(names)):
+    if (
+        not isinstance(selected, list)
+        or len(selected) != count
+        or any(not isinstance(n, str) for n in selected)
+        or len(set(selected)) != len(selected)
+        or not set(selected).issubset(names)
+    ):
         raise ValueError("Selection must contain exactly count unique source image names")
     return selected
 
@@ -136,8 +144,10 @@ def compose_mask(candidates, shape, taxonomy, margin, overlap_mode="confidence")
     output = np.full(shape, 255, dtype=np.uint8)
     groups = [list(range(12))]
     if overlap_mode == "legacy_layers":
-        groups = [[c["id"] for c in taxonomy["classes"] if c["layer"] == layer]
-                  for layer in sorted({c["layer"] for c in taxonomy["classes"]})]
+        groups = [
+            [c["id"] for c in taxonomy["classes"] if c["layer"] == layer]
+            for layer in sorted({c["layer"] for c in taxonomy["classes"]})
+        ]
     elif overlap_mode != "confidence":
         raise ValueError("Unsupported overlap mode")
     for ids in groups:
@@ -159,7 +169,9 @@ def save_mask(path, mask):
     temporary.replace(path)
 
 
-def save_overlay(path, image, mask, taxonomy, caption="AUTOMATIC MASK - UNREVIEWED; hatching = ignore"):
+def save_overlay(
+    path, image, mask, taxonomy, caption="AUTOMATIC MASK - UNREVIEWED; hatching = ignore"
+):
     colors = np.full((256, 3), 232, dtype=np.uint8)
     for cls in taxonomy["classes"]:
         colors[cls["id"]] = cls["color"]
@@ -184,7 +196,12 @@ def save_overlay(path, image, mask, taxonomy, caption="AUTOMATIC MASK - UNREVIEW
 class GroundedSam2:
     def __init__(self, config, taxonomy):
         import torch
-        from transformers import GroundingDinoForObjectDetection, GroundingDinoProcessor, Sam2Model, Sam2Processor
+        from transformers import (
+            GroundingDinoForObjectDetection,
+            GroundingDinoProcessor,
+            Sam2Model,
+            Sam2Processor,
+        )
 
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA is required; refusing an accidental CPU labeling job")
@@ -192,13 +209,25 @@ class GroundedSam2:
         self.torch, self.config, self.taxonomy = torch, config, taxonomy
         common = {"local_files_only": True}
         self.detector_processor = GroundingDinoProcessor.from_pretrained(
-            config["detector"], revision=config["detector_revision"], **common)
-        self.detector = GroundingDinoForObjectDetection.from_pretrained(
-            config["detector"], revision=config["detector_revision"], **common).to("cuda").eval()
+            config["detector"], revision=config["detector_revision"], **common
+        )
+        self.detector = (
+            GroundingDinoForObjectDetection.from_pretrained(
+                config["detector"], revision=config["detector_revision"], **common
+            )
+            .to("cuda")
+            .eval()
+        )
         self.sam_processor = Sam2Processor.from_pretrained(
-            config["segmenter"], revision=config["segmenter_revision"], **common)
-        self.sam = Sam2Model.from_pretrained(
-            config["segmenter"], revision=config["segmenter_revision"], **common).to("cuda").eval()
+            config["segmenter"], revision=config["segmenter_revision"], **common
+        )
+        self.sam = (
+            Sam2Model.from_pretrained(
+                config["segmenter"], revision=config["segmenter_revision"], **common
+            )
+            .to("cuda")
+            .eval()
+        )
 
     def label(self, image):
         from torchvision.ops import batched_nms
@@ -208,9 +237,17 @@ class GroundedSam2:
         with torch.inference_mode():
             for group in cfg.get("prompt_groups", self.taxonomy["prompt_groups"]):
                 classes = [self.taxonomy["classes"][cid] for cid in group]
-                classes = [{**c, "prompts": cfg.get("prompt_overrides", {}).get(str(c["id"]), c["prompts"])} for c in classes]
+                classes = [
+                    {
+                        **c,
+                        "prompts": cfg.get("prompt_overrides", {}).get(str(c["id"]), c["prompts"]),
+                    }
+                    for c in classes
+                ]
                 caption, spans = build_caption(classes)
-                inputs = self.detector_processor(images=image, text=caption, return_tensors="pt").to("cuda")
+                inputs = self.detector_processor(
+                    images=image, text=caption, return_tensors="pt"
+                ).to("cuda")
                 if inputs["input_ids"].shape[-1] > 256:
                     raise ValueError("Grounding caption exceeds the detector token limit")
                 raw = self.detector(**inputs)
@@ -221,9 +258,14 @@ class GroundedSam2:
                     if tokens["input_ids"] != inputs.input_ids[0].tolist():
                         raise ValueError("Caption tokenization differs from image processor input")
                     scores, class_ids, phrases = score_prompt_spans(
-                        raw.logits[0].sigmoid().cpu().numpy(), tokens["offset_mapping"], spans)
+                        raw.logits[0].sigmoid().cpu().numpy(), tokens["offset_mapping"], spans
+                    )
                     boxes = box_convert(raw.pred_boxes[0], in_fmt="cxcywh", out_fmt="xyxy")
-                    boxes = (boxes * torch.tensor([image.width, image.height] * 2, device="cuda")).cpu().tolist()
+                    boxes = (
+                        (boxes * torch.tensor([image.width, image.height] * 2, device="cuda"))
+                        .cpu()
+                        .tolist()
+                    )
                     # Keep per-class alternatives so mask composition can mark close conflicts.
                     for cid in group:
                         columns = [i for i, value in enumerate(class_ids) if value == cid]
@@ -233,52 +275,103 @@ class GroundedSam2:
                             score = float(scores[row, column])
                             if score <= cfg["box_threshold"]:
                                 continue
-                            box = [max(0, min(value, image.width if i % 2 == 0 else image.height)) for i, value in enumerate(boxes[row])]
+                            box = [
+                                max(0, min(value, image.width if i % 2 == 0 else image.height))
+                                for i, value in enumerate(boxes[row])
+                            ]
                             if box[2] > box[0] and box[3] > box[1]:
-                                detections.append({"class_id": cid, "box": box, "detector_score": score,
-                                                   "phrase": phrases[column], "assignment": "mean prompt-token probability"})
+                                detections.append(
+                                    {
+                                        "class_id": cid,
+                                        "box": box,
+                                        "detector_score": score,
+                                        "phrase": phrases[column],
+                                        "assignment": "mean prompt-token probability",
+                                    }
+                                )
                     continue
                 result = self.detector_processor.post_process_grounded_object_detection(
-                    raw, inputs.input_ids,
-                    threshold=cfg["box_threshold"], text_threshold=cfg["text_threshold"],
-                    target_sizes=[(image.height, image.width)])[0]
-                for box, score, phrase in zip(result["boxes"].cpu().tolist(), result["scores"].cpu().tolist(), result["text_labels"]):
+                    raw,
+                    inputs.input_ids,
+                    threshold=cfg["box_threshold"],
+                    text_threshold=cfg["text_threshold"],
+                    target_sizes=[(image.height, image.width)],
+                )[0]
+                for box, score, phrase in zip(
+                    result["boxes"].cpu().tolist(),
+                    result["scores"].cpu().tolist(),
+                    result["text_labels"],
+                ):
                     cid = map_phrase(phrase, classes)
-                    box = [max(0, min(value, image.width if i % 2 == 0 else image.height)) for i, value in enumerate(box)]
+                    box = [
+                        max(0, min(value, image.width if i % 2 == 0 else image.height))
+                        for i, value in enumerate(box)
+                    ]
                     if cid is None or box[2] <= box[0] or box[3] <= box[1]:
                         rejected.append({"phrase": phrase, "score": score, "box": box})
                     else:
-                        detections.append({"class_id": cid, "box": box, "detector_score": score, "phrase": phrase})
+                        detections.append(
+                            {"class_id": cid, "box": box, "detector_score": score, "phrase": phrase}
+                        )
             if detections:
-                keep = batched_nms(torch.tensor([d["box"] for d in detections]),
-                                   torch.tensor([d["detector_score"] for d in detections]),
-                                   torch.tensor([d["class_id"] for d in detections]), cfg["box_nms_iou"])
+                keep = batched_nms(
+                    torch.tensor([d["box"] for d in detections]),
+                    torch.tensor([d["detector_score"] for d in detections]),
+                    torch.tensor([d["class_id"] for d in detections]),
+                    cfg["box_nms_iou"],
+                )
                 detections = [detections[i] for i in keep.tolist()]
             truncated = len(detections) > cfg["max_detections"]
-            detections = detections[:cfg["max_detections"]]
+            detections = detections[: cfg["max_detections"]]
             candidates = []
             if detections:
                 sam_image = self.sam_processor(images=image, return_tensors="pt").to("cuda")
                 embeddings = self.sam.get_image_embeddings(sam_image.pixel_values)
                 batch_size = cfg["sam_box_batch"]
                 for start in range(0, len(detections), batch_size):
-                    batch = detections[start:start + batch_size]
-                    prompts = self.sam_processor(original_sizes=sam_image.original_sizes,
-                                                 input_boxes=[[d["box"] for d in batch]], return_tensors="pt").to("cuda")
-                    result = self.sam(image_embeddings=embeddings, input_boxes=prompts.input_boxes, multimask_output=False)
-                    masks = self.sam_processor.post_process_masks(result.pred_masks.cpu(), sam_image.original_sizes.cpu())[0]
+                    batch = detections[start : start + batch_size]
+                    prompts = self.sam_processor(
+                        original_sizes=sam_image.original_sizes,
+                        input_boxes=[[d["box"] for d in batch]],
+                        return_tensors="pt",
+                    ).to("cuda")
+                    result = self.sam(
+                        image_embeddings=embeddings,
+                        input_boxes=prompts.input_boxes,
+                        multimask_output=False,
+                    )
+                    masks = self.sam_processor.post_process_masks(
+                        result.pred_masks.cpu(), sam_image.original_sizes.cpu()
+                    )[0]
                     quality = result.iou_scores.detach().cpu().reshape(-1).tolist()
                     masks = masks.numpy().reshape(len(batch), image.height, image.width)
                     for detection, pixels, q in zip(batch, masks, quality):
                         detection["sam_quality"] = q
-                        detection["accepted"] = bool(np.isfinite(q) and q >= cfg["sam_quality_threshold"] and pixels.any())
+                        detection["accepted"] = bool(
+                            np.isfinite(q) and q >= cfg["sam_quality_threshold"] and pixels.any()
+                        )
                         if detection["accepted"]:
-                            candidates.append((detection["class_id"], pixels.astype(bool), detection["detector_score"] * min(q, 1.0)))
+                            candidates.append(
+                                (
+                                    detection["class_id"],
+                                    pixels.astype(bool),
+                                    detection["detector_score"] * min(q, 1.0),
+                                )
+                            )
             if "diagnostic_class_ids" in cfg:
                 candidates = [c for c in candidates if c[0] in cfg["diagnostic_class_ids"]]
-            mask = compose_mask(candidates, (image.height, image.width), self.taxonomy,
-                                cfg["class_conflict_margin"], cfg.get("overlap_mode", "legacy_layers"))
-        return mask, {"detections": detections, "unmapped_detections": rejected, "detections_truncated": truncated}
+            mask = compose_mask(
+                candidates,
+                (image.height, image.width),
+                self.taxonomy,
+                cfg["class_conflict_margin"],
+                cfg.get("overlap_mode", "legacy_layers"),
+            )
+        return mask, {
+            "detections": detections,
+            "unmapped_detections": rejected,
+            "detections_truncated": truncated,
+        }
 
 
 def verify_record(output, record, source):
@@ -306,11 +399,26 @@ def run(args):
     names_digest = digest_json(names)
     selection_path = getattr(args, "selection", None)
     selection = json.loads(selection_path.read_text()) if selection_path else None
-    selected = validate_selection(selection, names, args.count) if selection is not None else select_pilot(names, args.count, args.seed)
-    contract = {"source": str(source), "source_count": len(names), "source_names_sha256": names_digest,
-                "steering_labels_sha256": sha256(labels_path), "count": args.count, "seed": args.seed,
-                "taxonomy": taxonomy, "config": config, "runner_sha256": sha256(Path(__file__)),
-                "packages": {p: importlib.metadata.version(p) for p in ("torch", "torchvision", "transformers", "Pillow", "numpy")}}
+    selected = (
+        validate_selection(selection, names, args.count)
+        if selection is not None
+        else select_pilot(names, args.count, args.seed)
+    )
+    contract = {
+        "source": str(source),
+        "source_count": len(names),
+        "source_names_sha256": names_digest,
+        "steering_labels_sha256": sha256(labels_path),
+        "count": args.count,
+        "seed": args.seed,
+        "taxonomy": taxonomy,
+        "config": config,
+        "runner_sha256": sha256(Path(__file__)),
+        "packages": {
+            p: importlib.metadata.version(p)
+            for p in ("torch", "torchvision", "transformers", "Pillow", "numpy")
+        },
+    }
     if selection is not None:
         contract["selection_sha256"] = sha256(selection_path)
     output.mkdir(parents=True, exist_ok=True)
@@ -320,14 +428,26 @@ def run(args):
         if manifest_path.exists():
             manifest = json.loads(manifest_path.read_text())
             if manifest["contract"] != contract:
-                raise ValueError("Run contract changed. Use a new output directory; existing labels were not touched.")
+                raise ValueError(
+                    "Run contract changed. Use a new output directory; existing labels were not touched."
+                )
         else:
-            manifest = {"created_utc": utc_now(), "contract": contract, "images": selected,
-                        "sampling": "explicit diagnostic selection; not an independent sample" if selection is not None else "proportional run quotas; seeded random frame per temporal bin; shuffled review order",
-                        "sample_runs": dict(Counter(n.split("__", 1)[0] for n in selected)),
-                        "purpose": "development pilot; not a held-out segmentation accuracy test"}
+            manifest = {
+                "created_utc": utc_now(),
+                "contract": contract,
+                "images": selected,
+                "sampling": "explicit diagnostic selection; not an independent sample"
+                if selection is not None
+                else "proportional run quotas; seeded random frame per temporal bin; shuffled review order",
+                "sample_runs": dict(Counter(n.split("__", 1)[0] for n in selected)),
+                "purpose": "development pilot; not a held-out segmentation accuracy test",
+            }
             if "diagnostic_class_ids" in config:
-                manifest["annotation_scope"] = {"kind": "class", "class_ids": config["diagnostic_class_ids"], "other_pixels": "ignore"}
+                manifest["annotation_scope"] = {
+                    "kind": "class",
+                    "class_ids": config["diagnostic_class_ids"],
+                    "other_pixels": "ignore",
+                }
             write_json(manifest_path, manifest)
             write_json(output / "taxonomy.json", taxonomy)
             write_json(output / "label_config.json", config)
@@ -336,7 +456,9 @@ def run(args):
                 write_json(output / "selection.json", selection)
         for folder in ("masks", "overlays", "records"):
             (output / folder).mkdir(exist_ok=True)
-        print(json.dumps({"output": str(output), "sample_runs": manifest["sample_runs"]}), flush=True)
+        print(
+            json.dumps({"output": str(output), "sample_runs": manifest["sample_runs"]}), flush=True
+        )
         if args.prepare_only:
             return
         labeler = None
@@ -369,18 +491,42 @@ def run(args):
             if coverage < 0.60:
                 flags.append("low_label_coverage")
             if not np.any(mask == 1):
-                flags.append("no_sidewalk_label; may be valid off-sidewalk image or detector failure")
+                flags.append(
+                    "no_sidewalk_label; may be valid off-sidewalk image or detector failure"
+                )
             if detail["detections_truncated"]:
                 flags.append("detection_limit_reached")
-            record = {"image": name, "source_sha256": before_hash, "size": [image.width, image.height],
-                      "mask": mask_name, "overlay": overlay_name, "mask_sha256": sha256(output / mask_name),
-                      "overlay_sha256": sha256(output / overlay_name), "pixel_counts": dict(zip(map(str, ids), map(int, counts))),
-                      "labeled_fraction": coverage, "qa_flags": flags, "review_status": "unreviewed",
-                      "created_utc": utc_now(), "seconds": round(time.monotonic() - started, 3), **detail}
+            record = {
+                "image": name,
+                "source_sha256": before_hash,
+                "size": [image.width, image.height],
+                "mask": mask_name,
+                "overlay": overlay_name,
+                "mask_sha256": sha256(output / mask_name),
+                "overlay_sha256": sha256(output / overlay_name),
+                "pixel_counts": dict(zip(map(str, ids), map(int, counts))),
+                "labeled_fraction": coverage,
+                "qa_flags": flags,
+                "review_status": "unreviewed",
+                "created_utc": utc_now(),
+                "seconds": round(time.monotonic() - started, 3),
+                **detail,
+            }
             write_json(record_path, record)
             records.append(record)
-            write_json(output / "progress.json", {"completed": len(records), "total": args.count, "last_image": name, "updated_utc": utc_now()})
-            print(f"[{index + 1}/{args.count}] {record['seconds']:.1f}s coverage={coverage:.1%} {name}", flush=True)
+            write_json(
+                output / "progress.json",
+                {
+                    "completed": len(records),
+                    "total": args.count,
+                    "last_image": name,
+                    "updated_utc": utc_now(),
+                },
+            )
+            print(
+                f"[{index + 1}/{args.count}] {record['seconds']:.1f}s coverage={coverage:.1%} {name}",
+                flush=True,
+            )
         if sha256(labels_path) != contract["steering_labels_sha256"]:
             raise RuntimeError("Source steering labels changed during the run")
         totals = Counter()
@@ -388,30 +534,50 @@ def run(args):
         for record in records:
             totals.update(record["pixel_counts"])
             support.update(record["pixel_counts"].keys())
-        write_json(output / "summary.json", {"completed": len(records), "reviewed": 0,
-                   "status": "automatic pilot complete; human review pending; full dataset not started",
-                   "finished_utc": utc_now(), "pixel_counts": dict(totals), "image_support": dict(support),
-                   "mean_labeled_fraction": float(np.mean([r["labeled_fraction"] for r in records])),
-                   "seconds": sum(r["seconds"] for r in records),
-                   "note": "Detection and SAM scores are model outputs, not calibrated correctness probabilities. Coverage is not accuracy."})
+        write_json(
+            output / "summary.json",
+            {
+                "completed": len(records),
+                "reviewed": 0,
+                "status": "automatic pilot complete; human review pending; full dataset not started",
+                "finished_utc": utc_now(),
+                "pixel_counts": dict(totals),
+                "image_support": dict(support),
+                "mean_labeled_fraction": float(np.mean([r["labeled_fraction"] for r in records])),
+                "seconds": sum(r["seconds"] for r in records),
+                "note": "Detection and SAM scores are model outputs, not calibrated correctness probabilities. Coverage is not accuracy.",
+            },
+        )
         print(f"Complete: {len(records)} unreviewed masks in {output}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
-    parser.add_argument("--output", type=Path, required=True, help="Separate versioned directory for this pilot")
-    parser.add_argument("--taxonomy", type=Path, default=_workspace.source_path('taxonomy.json'))
-    parser.add_argument("--config", type=Path, required=True, help="Explicit labeling recipe; none is promoted for full-dataset use yet")
+    parser.add_argument(
+        "--output", type=Path, required=True, help="Separate versioned directory for this pilot"
+    )
+    parser.add_argument("--taxonomy", type=Path, default=_workspace.source_path("taxonomy.json"))
+    parser.add_argument(
+        "--config",
+        type=Path,
+        required=True,
+        help="Explicit labeling recipe; none is promoted for full-dataset use yet",
+    )
     parser.add_argument("--count", type=int, default=200)
     parser.add_argument("--seed", type=int, default=20261025)
-    parser.add_argument("--selection", type=Path, help="Explicit diagnostic JSON image list; must match --count")
+    parser.add_argument(
+        "--selection", type=Path, help="Explicit diagnostic JSON image list; must match --count"
+    )
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     try:
         run(args)
     except (KeyboardInterrupt, Exception) as exc:
-        print(f"Stopped: {type(exc).__name__}: {exc}. Completed records remain resumable with the same command.", file=sys.stderr)
+        print(
+            f"Stopped: {type(exc).__name__}: {exc}. Completed records remain resumable with the same command.",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

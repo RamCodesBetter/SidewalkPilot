@@ -7,8 +7,11 @@ import time
 
 import serial
 
-DEFAULT_LIDAR_SERIAL_PORT = "/dev/ttyUSB0"   # USB 3.0 (CP2102); was GPIO UART /dev/ttyAMA2
-SERIAL_PORT = os.environ.get("RC_CAR_LIDAR_SERIAL_PORT", DEFAULT_LIDAR_SERIAL_PORT).strip() or DEFAULT_LIDAR_SERIAL_PORT
+DEFAULT_LIDAR_SERIAL_PORT = "/dev/ttyUSB0"  # USB 3.0 (CP2102); was GPIO UART /dev/ttyAMA2
+SERIAL_PORT = (
+    os.environ.get("RC_CAR_LIDAR_SERIAL_PORT", DEFAULT_LIDAR_SERIAL_PORT).strip()
+    or DEFAULT_LIDAR_SERIAL_PORT
+)
 BAUD_RATE = 230400
 PACKET_LENGTH = 47
 MEASUREMENT_POINTS_PER_PACKET = 12
@@ -67,7 +70,11 @@ class LidarParser:
 
     def log_connect_status(self, message, force=False):
         now = time.monotonic()
-        if force or message != self.last_connect_log_message or now - self.last_connect_log_time >= RECONNECT_LOG_INTERVAL_SEC:
+        if (
+            force
+            or message != self.last_connect_log_message
+            or now - self.last_connect_log_time >= RECONNECT_LOG_INTERVAL_SEC
+        ):
             print(message)
             self.last_connect_log_message = message
             self.last_connect_log_time = now
@@ -78,7 +85,9 @@ class LidarParser:
             self.connected = False
             self.ser = None
             self.reconnect_interval = min(RECONNECT_INTERVAL_MAX_SEC, self.reconnect_interval * 1.5)
-            self.log_connect_status(f"LiDAR USB serial port not ready; waiting for {DEFAULT_LIDAR_SERIAL_PORT}.")
+            self.log_connect_status(
+                f"LiDAR USB serial port not ready; waiting for {DEFAULT_LIDAR_SERIAL_PORT}."
+            )
             return False
         try:
             self.disconnect()
@@ -131,7 +140,9 @@ class LidarParser:
             time.sleep(READ_LOOP_SLEEP_SEC)
 
     def mark_fault(self, error) -> None:
-        self.log_connect_status(f"LiDAR serial error: {error}. Ignoring LiDAR until reconnect succeeds.")
+        self.log_connect_status(
+            f"LiDAR serial error: {error}. Ignoring LiDAR until reconnect succeeds."
+        )
         self.disconnect()
         self.buffer = b""
         with self.lock:
@@ -189,7 +200,7 @@ class LidarParser:
                 points_in_packet = []
                 for i in range(MEASUREMENT_POINTS_PER_PACKET):
                     offset = i * 3
-                    distance_raw = struct.unpack("<H", data_bytes[offset:offset + 2])[0]
+                    distance_raw = struct.unpack("<H", data_bytes[offset : offset + 2])[0]
                     confidence = data_bytes[offset + 2]
                     angle_step = (end_angle - start_angle) / (MEASUREMENT_POINTS_PER_PACKET - 1)
                     point_angle = (start_angle + angle_step * i) % 360
@@ -283,7 +294,13 @@ def determine_turn_direction(
     right_is_clear = min_right_dist > side_clear_threshold_m
 
     if left_is_clear and right_is_clear:
-        return ("<" if min_left_dist > min_right_dist else ">"), min_front_dist, min_left_dist, min_right_dist, min_back_dist
+        return (
+            ("<" if min_left_dist > min_right_dist else ">"),
+            min_front_dist,
+            min_left_dist,
+            min_right_dist,
+            min_back_dist,
+        )
     if left_is_clear:
         return "<", min_front_dist, min_left_dist, min_right_dist, min_back_dist
     if right_is_clear:

@@ -27,6 +27,7 @@ Usage:
   python3 code/test_files/data/photo_run_to_dataset.py --runs media/photos/2026_06_20_run_1
   python3 code/test_files/data/photo_run_to_dataset.py --mode copy     # copy images (portable) instead of symlink
 """
+
 import argparse
 import json
 import os
@@ -104,8 +105,10 @@ def convert_run(run_dir, mode):
         linked += 1
 
     (out_dir / "labels.json").write_text(json.dumps(out_labels, indent=2) + "\n")
-    print(f"  {run_dir.name}: {linked} labeled images, {missing} missing/unlabeled "
-          f"-> {out_dir.relative_to(REPO)}")
+    print(
+        f"  {run_dir.name}: {linked} labeled images, {missing} missing/unlabeled "
+        f"-> {out_dir.relative_to(REPO)}"
+    )
     return linked
 
 
@@ -165,8 +168,10 @@ def aggregate_runs(runs, out_dir, mode, default_throttle):
         print(f"  {run_dir.name}: {run_count} images")
 
     (out_dir / "labels.json").write_text(json.dumps(out_labels, indent=2) + "\n")
-    print(f"\nAggregated {total} images from {len(per_run)} run(s) "
-          f"({missing} missing/unlabeled) -> {out_dir.relative_to(REPO)}/labels.json")
+    print(
+        f"\nAggregated {total} images from {len(per_run)} run(s) "
+        f"({missing} missing/unlabeled) -> {out_dir.relative_to(REPO)}/labels.json"
+    )
     return total
 
 
@@ -174,18 +179,38 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--runs", nargs="*",
-                        help="specific run dirs (default: every folder in media/photos that has a label json)")
-    parser.add_argument("--mode", choices=["symlink", "copy"], default="symlink",
-                        help="symlink (default; local, space-saving) or copy (portable across machines)")
-    parser.add_argument("--aggregate", nargs="?", const="sidewalkpilot_dataset", default=None,
-                        metavar="DIRNAME",
-                        help="merge all selected runs into ONE series_3_and_4 folder (default name "
-                             "'sidewalkpilot_dataset') with a single combined labels.json")
-    parser.add_argument("--exclude", nargs="*", default=[],
-                        help="run-name substrings to skip (e.g. 2026_06_15 left-drift batch)")
-    parser.add_argument("--default-throttle", type=float, default=1.0,
-                        help="throttle to assign when a run's labels lack it (default 1.0)")
+    parser.add_argument(
+        "--runs",
+        nargs="*",
+        help="specific run dirs (default: every folder in media/photos that has a label json)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["symlink", "copy"],
+        default="symlink",
+        help="symlink (default; local, space-saving) or copy (portable across machines)",
+    )
+    parser.add_argument(
+        "--aggregate",
+        nargs="?",
+        const="sidewalkpilot_dataset",
+        default=None,
+        metavar="DIRNAME",
+        help="merge all selected runs into ONE series_3_and_4 folder (default name "
+        "'sidewalkpilot_dataset') with a single combined labels.json",
+    )
+    parser.add_argument(
+        "--exclude",
+        nargs="*",
+        default=[],
+        help="run-name substrings to skip (e.g. 2026_06_15 left-drift batch)",
+    )
+    parser.add_argument(
+        "--default-throttle",
+        type=float,
+        default=1.0,
+        help="throttle to assign when a run's labels lack it (default 1.0)",
+    )
     args = parser.parse_args()
 
     if args.runs:
@@ -220,13 +245,19 @@ def main():
             total_images += count
             runs_done += 1
 
-    print(f"\nDone: {runs_done} run(s), {total_images} labeled images "
-          f"-> {DATASET_DIR.relative_to(REPO)}/dataset_real_*")
+    print(
+        f"\nDone: {runs_done} run(s), {total_images} labeled images "
+        f"-> {DATASET_DIR.relative_to(REPO)}/dataset_real_*"
+    )
     if not runs_done:
-        print("(No runs had a label json — old runs predate label saving; new runs will have <run>.json.)")
+        print(
+            "(No runs had a label json — old runs predate label saving; new runs will have <run>.json.)"
+        )
     if args.mode == "symlink" and total_images:
-        print("Note: symlinks are local — use --mode copy (or run this on the training machine) "
-              "before syncing the dataset to the PC.")
+        print(
+            "Note: symlinks are local — use --mode copy (or run this on the training machine) "
+            "before syncing the dataset to the PC."
+        )
 
 
 if __name__ == "__main__":

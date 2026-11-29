@@ -145,12 +145,10 @@ def main() -> int:
     socket_output = str(sockets.get("output", ""))
     address_output = str(addresses.get("output", ""))
     port_listening = any(
-        f":{args.port}" in line and "LISTEN" in line
-        for line in socket_output.splitlines()
+        f":{args.port}" in line and "LISTEN" in line for line in socket_output.splitlines()
     )
     expected_ip_present = any(
-        token.split("/", 1)[0] == args.expected_ip
-        for token in address_output.split()
+        token.split("/", 1)[0] == args.expected_ip for token in address_output.split()
     )
     nvidia_skill_roots = installed_nvidia_skill_roots()
 

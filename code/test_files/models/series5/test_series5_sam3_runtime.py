@@ -16,8 +16,11 @@ if args.runtime is None:
         parser.error("supply --runtime or SAM3_TEST_RUNTIME")
     raise unittest.SkipTest("set SAM3_TEST_RUNTIME to the isolated SAM 3 runtime")
 sys.path.insert(0, str(args.runtime.resolve()))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets" / "series_5" / "tools"))
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets" / "series_5" / "tools")
+)
 from workspace import activate
+
 activate()
 
 import numpy as np
@@ -33,38 +36,44 @@ class Sam3RuntimeTests(unittest.TestCase):
         self.assertEqual(transformers.__version__, TRANSFORMERS_VERSION)
         self.processor = Sam3ImageProcessor()
         self.outputs = SimpleNamespace(
-            pred_logits=torch.tensor([[10., -10.]]),
-            presence_logits=torch.tensor([[10.]]),
-            pred_boxes=torch.tensor([[[.25, .25, .75, .75], [0., 0., 1., 1.]]]),
-            pred_masks=torch.full((1, 2, 2, 2), 10.),
-            semantic_seg=torch.tensor([[[[10., -10.], [10., -10.]]]]),
+            pred_logits=torch.tensor([[10.0, -10.0]]),
+            presence_logits=torch.tensor([[10.0]]),
+            pred_boxes=torch.tensor([[[0.25, 0.25, 0.75, 0.75], [0.0, 0.0, 1.0, 1.0]]]),
+            pred_masks=torch.full((1, 2, 2, 2), 10.0),
+            semantic_seg=torch.tensor([[[[10.0, -10.0], [10.0, -10.0]]]]),
         )
 
     def instances(self):
         return self.processor.post_process_instance_segmentation(
-            self.outputs, threshold=.5, mask_threshold=.5, target_sizes=[(4, 6)],
+            self.outputs,
+            threshold=0.5,
+            mask_threshold=0.5,
+            target_sizes=[(4, 6)],
         )[0]
 
     def test_score_filter_resize_and_box_coordinates(self):
         result = self.instances()
         self.assertEqual(tuple(result["masks"].shape), (1, 4, 6))
         self.assertTrue(union_instances(result["masks"].numpy(), (4, 6)).all())
-        torch.testing.assert_close(result["boxes"], torch.tensor([[1.5, 1., 4.5, 3.]]))
-        expected = torch.sigmoid(torch.tensor(10.)) ** 2
+        torch.testing.assert_close(result["boxes"], torch.tensor([[1.5, 1.0, 4.5, 3.0]]))
+        expected = torch.sigmoid(torch.tensor(10.0)) ** 2
         torch.testing.assert_close(result["scores"], expected.reshape(1))
 
     def test_empty_instances_yield_original_size_empty_union(self):
-        self.outputs.presence_logits.fill_(-10.)
+        self.outputs.presence_logits.fill_(-10.0)
         result = self.instances()
         self.assertEqual(len(result["masks"]), 0)
         np.testing.assert_array_equal(
-            union_instances(result["masks"].numpy(), (4, 6)), np.zeros((4, 6), bool),
+            union_instances(result["masks"].numpy(), (4, 6)),
+            np.zeros((4, 6), bool),
         )
 
     def test_semantic_head_is_separate_from_presence_gate(self):
-        self.outputs.presence_logits.fill_(-10.)
+        self.outputs.presence_logits.fill_(-10.0)
         mask = self.processor.post_process_semantic_segmentation(
-            self.outputs, threshold=.5, target_sizes=[(4, 6)],
+            self.outputs,
+            threshold=0.5,
+            target_sizes=[(4, 6)],
         )[0]
         actual = binary_mask(mask.numpy(), (4, 6))
         expected = np.zeros((4, 6), bool)
@@ -72,18 +81,24 @@ class Sam3RuntimeTests(unittest.TestCase):
         np.testing.assert_array_equal(actual, expected)
 
     def test_sam31_joint_confidence_is_not_multiplied_twice(self):
-        raw = {"pred_logits": torch.logit(torch.tensor([[[.6]]])),
-               "presence_logit_dec": torch.logit(torch.tensor([[.7]])),
-               "pred_masks": torch.full((1, 1, 2, 2), 10.),
-               "pred_boxes": torch.tensor([[[.5, .5, .5, .5]]])}
+        raw = {
+            "pred_logits": torch.logit(torch.tensor([[[0.6]]])),
+            "presence_logit_dec": torch.logit(torch.tensor([[0.7]])),
+            "pred_masks": torch.full((1, 1, 2, 2), 10.0),
+            "pred_boxes": torch.tensor([[[0.5, 0.5, 0.5, 0.5]]]),
+        }
         out = hf_outputs(raw, joint_scores=True)
         self.assertIsNone(out.presence_logits)
-        torch.testing.assert_close(out.pred_boxes, torch.tensor([[[.25, .25, .75, .75]]]))
-        result = self.processor.post_process_instance_segmentation(out, threshold=.5, target_sizes=[(4, 6)])[0]
-        torch.testing.assert_close(result["scores"], torch.tensor([.6]))
+        torch.testing.assert_close(out.pred_boxes, torch.tensor([[[0.25, 0.25, 0.75, 0.75]]]))
+        result = self.processor.post_process_instance_segmentation(
+            out, threshold=0.5, target_sizes=[(4, 6)]
+        )[0]
+        torch.testing.assert_close(result["scores"], torch.tensor([0.6]))
         self.assertEqual(tuple(result["masks"].shape), (1, 4, 6))
         independent = hf_outputs(raw, joint_scores=False)
-        result = self.processor.post_process_instance_segmentation(independent, threshold=.5, target_sizes=[(4, 6)])[0]
+        result = self.processor.post_process_instance_segmentation(
+            independent, threshold=0.5, target_sizes=[(4, 6)]
+        )[0]
         self.assertEqual(len(result["masks"]), 0)
 
     def test_sam31_adapter_rejects_ambiguous_shape_or_policy(self):
@@ -103,12 +118,12 @@ class Sam3RuntimeTests(unittest.TestCase):
 
     def test_prompt_settings_preserve_defaults_and_reject_invalid_values(self):
         for prompt in ("sidewalk", "sidewalk pavement", "concrete sidewalk"):
-            for threshold in (.4, .5):
+            for threshold in (0.4, 0.5):
                 validate_prompt_settings(prompt, threshold)
         for prompt in (None, "", " ", " sidewalk", "sidewalk "):
             with self.assertRaises(ValueError):
-                validate_prompt_settings(prompt, .4)
-        for threshold in (0, 1, -.1, 1.1, float("nan"), float("inf")):
+                validate_prompt_settings(prompt, 0.4)
+        for threshold in (0, 1, -0.1, 1.1, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
                 validate_prompt_settings("sidewalk", threshold)
 

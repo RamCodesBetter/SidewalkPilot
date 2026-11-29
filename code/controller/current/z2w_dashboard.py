@@ -51,15 +51,15 @@ TEXT_CYAN: Color = (0, 180, 255)
 TEXT_GREEN: Color = (0, 255, 0)
 TEXT_ORANGE: Color = (255, 120, 0)
 TEXT_WHITE: Color = (220, 220, 220)
-LIDAR_POINT_RED: Color = (255, 0, 0)        # < 0.6 m  (danger)
-LIDAR_POINT_ORANGE: Color = (255, 120, 0)    # < 0.9 m
-LIDAR_POINT_YELLOW: Color = (255, 220, 0)    # < 1.2 m
-LIDAR_POINT_GREEN: Color = (0, 255, 70)      # < 2.0 m
-LIDAR_POINT_CYAN: Color = (0, 220, 220)      # < 3.0 m
-LIDAR_POINT_BLUE: Color = (0, 120, 255)      # >= 3.0 m (far)
+LIDAR_POINT_RED: Color = (255, 0, 0)  # < 0.6 m  (danger)
+LIDAR_POINT_ORANGE: Color = (255, 120, 0)  # < 0.9 m
+LIDAR_POINT_YELLOW: Color = (255, 220, 0)  # < 1.2 m
+LIDAR_POINT_GREEN: Color = (0, 255, 70)  # < 2.0 m
+LIDAR_POINT_CYAN: Color = (0, 220, 220)  # < 3.0 m
+LIDAR_POINT_BLUE: Color = (0, 120, 255)  # >= 3.0 m (far)
 LIDAR_CENTER_GUIDE: Color = (48, 144, 240)
 LIDAR_LANE_CLEAR: Color = LIDAR_POINT_BLUE
-LIDAR_CORRIDOR_HALF_WIDTH_M = 0.762          # full 5ft scan preview, including side telemetry
+LIDAR_CORRIDOR_HALF_WIDTH_M = 0.762  # full 5ft scan preview, including side telemetry
 LIDAR_CENTER_HALF_WIDTH_M = LIDAR_CORRIDOR_HALF_WIDTH_M / 3.0
 LIDAR_PREVIEW_SIDE_PADDING_PX = 6
 LIDAR_PREVIEW_X = (LIDAR_PREVIEW_SIDE_PADDING_PX, PANEL_WIDTH - 1 - LIDAR_PREVIEW_SIDE_PADDING_PX)
@@ -68,10 +68,10 @@ LIDAR_FORWARD_SCALE_PX_PER_M = 11.0
 # Horizontal rungs across the corridor at the LiDAR avoidance distances -- MIRROR config.py
 # (EMERGENCY 1.05 / GOV_STOP 1.25 / WARN 1.40 / GOV_FULL 1.65); update here if those change.
 LIDAR_RUNG_DISTANCES = [
-    (1.05, LIDAR_POINT_RED),      # emergency hard-stop
-    (1.25, LIDAR_POINT_ORANGE),   # governor stop
-    (1.40, LIDAR_POINT_YELLOW),   # warn / react
-    (1.65, LIDAR_POINT_GREEN),    # governor full-throttle above
+    (1.05, LIDAR_POINT_RED),  # emergency hard-stop
+    (1.25, LIDAR_POINT_ORANGE),  # governor stop
+    (1.40, LIDAR_POINT_YELLOW),  # warn / react
+    (1.65, LIDAR_POINT_GREEN),  # governor full-throttle above
 ]
 LIDAR_CAR: Color = (255, 255, 255)
 RIGHT_TURN_SIGNAL_INDEX = 28
@@ -98,12 +98,13 @@ def lidar_lane_zone_color(forward_m: float) -> Color:
             return color
     return LIDAR_LANE_CLEAR
 
+
 def load_glyphs_from_header(path: Path) -> List[Glyph]:
     text = path.read_text(encoding="utf-8")
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
-    return [values[index:index + 8] for index in range(0, len(values), 8)]
+    return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
 def build_digit_map() -> Dict[str, Glyph]:
@@ -194,7 +195,9 @@ class DashboardRenderer:
         if 0 <= x < PANEL_WIDTH and 0 <= y < PANEL_HEIGHT:
             self.canvas.SetPixel(x, y, *color)
 
-    def _draw_glyph(self, glyph: Sequence[int], cell_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_glyph(
+        self, glyph: Sequence[int], cell_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = cell_index * CELL_SIZE
         base_y = y_offset_px
         for row in range(8):
@@ -231,17 +234,23 @@ class DashboardRenderer:
                 if row_bits & (1 << (7 - bit)):
                     self._set_pixel(base_x + bit, base_y + row, color)
 
-    def _draw_decimal_point_at(self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_decimal_point_at(
+        self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = col_index * CELL_SIZE
         base_y = (row_index * CELL_SIZE) + y_offset_px
         self._set_pixel(base_x + 7, base_y + 7, color)
 
-    def _draw_model_decimal_at(self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_model_decimal_at(
+        self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = col_index * CELL_SIZE
         base_y = (row_index * CELL_SIZE) + y_offset_px
         self._set_pixel(base_x + 7, base_y + 4, color)
 
-    def _draw_vertical_bar_at(self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0):
+    def _draw_vertical_bar_at(
+        self, row_index: int, col_index: int, color: Color, y_offset_px: int = 0
+    ):
         base_x = col_index * CELL_SIZE
         base_y = (row_index * CELL_SIZE) + y_offset_px
         for row in range(1, 7):
@@ -253,7 +262,9 @@ class DashboardRenderer:
         for i in range(6):
             self._set_pixel(base_x + 1 + i, base_y + 6 - i, color)
 
-    def _draw_notification_row(self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0):
+    def _draw_notification_row(
+        self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0
+    ):
         for col_index, raw_cell in enumerate(list(cells)[:8]):
             cell = str(raw_cell)
             if not cell:
@@ -268,16 +279,40 @@ class DashboardRenderer:
                 self._draw_slash_at(row_index, col_index, color, y_offset_px)
                 continue
             if cell == "10":
-                self._draw_glyph_at(self.digit_map.get("10", self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get("10", self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 continue
             if len(cell) == 2 and cell[0].isdigit() and cell[1] == ".":
-                self._draw_glyph_at(self.digit_map.get(cell[0], self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get(cell[0], self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 self._draw_decimal_point_at(row_index, col_index, color, y_offset_px)
                 continue
             if cell.isdigit():
-                self._draw_glyph_at(self.digit_map.get(cell, self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get(cell, self.letter_map[" "]),
+                    row_index,
+                    col_index,
+                    color,
+                    y_offset_px,
+                )
                 continue
-            self._draw_glyph_at(self.letter_map.get(cell, self.letter_map[" "]), row_index, col_index, color, y_offset_px)
+            self._draw_glyph_at(
+                self.letter_map.get(cell, self.letter_map[" "]),
+                row_index,
+                col_index,
+                color,
+                y_offset_px,
+            )
 
     def _clear_row(self, row_index: int, y_offset_px: int = 0):
         y_origin = (row_index * CELL_SIZE) + y_offset_px
@@ -340,7 +375,7 @@ class DashboardRenderer:
             number = int(round(float(value)))
         except (TypeError, ValueError):
             number = 0
-        number = max(0, min((10 ** width) - 1, number))
+        number = max(0, min((10**width) - 1, number))
         return list(f"{number:0{width}d}")
 
     def _meters_cells(self, value: object, width: int = 4) -> List[str]:
@@ -355,7 +390,9 @@ class DashboardRenderer:
         seconds = min(59, seconds % 60)
         return [*list(f"{minutes:03d}"), "m", "", *list(f"{seconds:02d}"), "s"]
 
-    def _latlon_rows(self, label: str, value: object, positive_hemi: str, negative_hemi: str) -> Tuple[List[str], List[str]]:
+    def _latlon_rows(
+        self, label: str, value: object, positive_hemi: str, negative_hemi: str
+    ) -> Tuple[List[str], List[str]]:
         try:
             coord = float(value)
         except (TypeError, ValueError):
@@ -373,7 +410,9 @@ class DashboardRenderer:
             [".", *list(f"{frac:07d}")],
         )
 
-    def _draw_text_row(self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0):
+    def _draw_text_row(
+        self, row_index: int, cells: Sequence[str], color: Color, y_offset_px: int = 0
+    ):
         self._draw_notification_row(row_index, cells, color, y_offset_px)
 
     def _draw_page_one(
@@ -390,14 +429,18 @@ class DashboardRenderer:
     ):
         speed_digits = self._speed_digits(speed_mph)
         for cell_index, char in enumerate(speed_digits):
-            self._draw_glyph(self.digit_map.get(char, self.letter_map[" "]), cell_index, TEXT_CYAN, y_offset_px)
+            self._draw_glyph(
+                self.digit_map.get(char, self.letter_map[" "]), cell_index, TEXT_CYAN, y_offset_px
+            )
 
         # Decimal point in bottom-right of R1C1.
         self._set_pixel(7, 7 + y_offset_px, TEXT_CYAN)
 
         for offset, gear_char in enumerate("PRND", start=4):
             color = GEAR_GREEN_ACTIVE if gear == gear_char else GEAR_RED_DIM
-            self._draw_glyph(self.letter_map.get(gear_char, self.letter_map[" "]), offset, color, y_offset_px)
+            self._draw_glyph(
+                self.letter_map.get(gear_char, self.letter_map[" "]), offset, color, y_offset_px
+            )
 
         if left_signal_visible:
             self._draw_glyph_at(self.left_turn_signal, 3, 0, ARROW_YELLOW, y_offset_px)
@@ -406,18 +449,31 @@ class DashboardRenderer:
         alert_txt = str(dashboard_alert).strip()
         if alert_txt:
             for offset, char in enumerate(alert_txt[:4], start=2):
-                self._draw_glyph_at(self.letter_map.get(char, self.letter_map[" "]), 3, offset, ALERT_RED_DIM, y_offset_px)
+                self._draw_glyph_at(
+                    self.letter_map.get(char, self.letter_map[" "]),
+                    3,
+                    offset,
+                    ALERT_RED_DIM,
+                    y_offset_px,
+                )
         else:
             # no WARN/STOP active -> show total odometer (m) in the same 4 cells as WARN/STOP
             odo = max(0, min(9999, int(float(odometer_total_m))))
             for offset, char in enumerate(f"{odo:04d}", start=2):
-                self._draw_glyph_at(self.digit_map.get(char, self.letter_map[" "]), 3, offset, TEXT_WHITE, y_offset_px)
+                self._draw_glyph_at(
+                    self.digit_map.get(char, self.letter_map[" "]),
+                    3,
+                    offset,
+                    TEXT_WHITE,
+                    y_offset_px,
+                )
         # Row 2 (idx 1): run number today "R###"  ·  Row 3 (idx 2): clock HH:MM:SS (24h).
         # (Replaces the old transient notification rows.)
         rn = f"R{max(0, int(run_number)) % 1000:03d}"
-        pad = (8 - len(rn)) // 2                       # center R### across the 8-cell row
-        self._draw_text_row(1, [""] * pad + list(rn) + [""] * (8 - pad - len(rn)),
-                            NOTIFICATION_WHITE, y_offset_px)
+        pad = (8 - len(rn)) // 2  # center R### across the 8-cell row
+        self._draw_text_row(
+            1, [""] * pad + list(rn) + [""] * (8 - pad - len(rn)), NOTIFICATION_WHITE, y_offset_px
+        )
         hms = str(clock_hms).strip()
         if len(hms) == 8:
             self._draw_text_row(2, list(hms), TEXT_CYAN, y_offset_px)
@@ -437,7 +493,9 @@ class DashboardRenderer:
         self._draw_text_row(0, ["S", "R", "V", "O", ":", *servo_cells], TEXT_CYAN, y_offset_px)
         self._draw_text_row(1, ["T", "T", "L", "E", ":", *throttle_cells], TEXT_GREEN, y_offset_px)
         self._draw_text_row(2, ["B", "R", "K", "E", ":", *brake_cells], TEXT_ORANGE, y_offset_px)
-        self._draw_text_row(3, ["M", "O", "D", "E", ":", mode[0], mode[1], mode[2]], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            3, ["M", "O", "D", "E", ":", mode[0], mode[1], mode[2]], ARROW_YELLOW, y_offset_px
+        )
 
     def _draw_autonomy_page(self, payload: Dict[str, object], y_offset_px: int = 0):
         # V2H2 autonomy metrics: ICSE (cause code), ADT (dist m), IPKM (interv/km), AUT (avg uptime MM.SS).
@@ -446,13 +504,17 @@ class DashboardRenderer:
         ipkm = max(0, min(999, round(float(payload.get("autonomy_interv_per_km", 0.0)))))
         aut = max(0, int(float(payload.get("autonomy_avg_uptime_s", 0))))
         mm, ss = min(99, aut // 60), aut % 60
-        self._draw_text_row(0, ["I", "C", "S", "E", ":", code[0], code[1], code[2]], TEXT_CYAN, y_offset_px)
+        self._draw_text_row(
+            0, ["I", "C", "S", "E", ":", code[0], code[1], code[2]], TEXT_CYAN, y_offset_px
+        )
         self._draw_text_row(1, ["A", "D", "T", ":", *list(f"{adt:04d}")], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["I", "P", "K", "M", ":", *list(f"{ipkm:3d}")], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            2, ["I", "P", "K", "M", ":", *list(f"{ipkm:3d}")], ARROW_YELLOW, y_offset_px
+        )
         m1, m2 = f"{mm:02d}"
         s1, s2 = f"{ss:02d}"
         self._draw_text_row(3, ["A", "U", "T", ":", m1, m2, s1, s2], TEXT_ORANGE, y_offset_px)
-        self._draw_decimal_point_at(3, 5, TEXT_ORANGE, y_offset_px)           # dot between MM and SS
+        self._draw_decimal_point_at(3, 5, TEXT_ORANGE, y_offset_px)  # dot between MM and SS
 
     def _draw_page_three(self, payload: Dict[str, object], y_offset_px: int = 0):
         # V3H1: photos this run / photos all / camera FPS / system status.
@@ -467,15 +529,35 @@ class DashboardRenderer:
             "CTRE": TEXT_CYAN,
             "SAVE": ARROW_YELLOW,
             "LINK": ALERT_RED_DIM,
-            "ERR":  ALERT_RED_DIM,
+            "ERR": ALERT_RED_DIM,
         }
         sts_color = sts_colors.get(sts, TEXT_GREEN)
         sts = (sts + "    ")[:4]
         # short labels + 5-digit counts so thousands of photos display correctly
-        self._draw_text_row(0, ["P", "R", ":", *self._digits(photos_run, 5)], TEXT_CYAN, y_offset_px)
-        self._draw_text_row(1, ["P", "A", ":", *self._digits(photos_all, 5)], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["F", "P", "S", ":", str(fps_int // 10), f"{fps_int % 10}.", str(fps_frac // 10), str(fps_frac % 10)], TEXT_ORANGE, y_offset_px)
-        self._draw_text_row(3, ["S", "T", "S", ":", sts[0], sts[1], sts[2], sts[3]], sts_color, y_offset_px)
+        self._draw_text_row(
+            0, ["P", "R", ":", *self._digits(photos_run, 5)], TEXT_CYAN, y_offset_px
+        )
+        self._draw_text_row(
+            1, ["P", "A", ":", *self._digits(photos_all, 5)], TEXT_GREEN, y_offset_px
+        )
+        self._draw_text_row(
+            2,
+            [
+                "F",
+                "P",
+                "S",
+                ":",
+                str(fps_int // 10),
+                f"{fps_int % 10}.",
+                str(fps_frac // 10),
+                str(fps_frac % 10),
+            ],
+            TEXT_ORANGE,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            3, ["S", "T", "S", ":", sts[0], sts[1], sts[2], sts[3]], sts_color, y_offset_px
+        )
 
     def _draw_lidar_page(self, payload: Dict[str, object], y_offset_px: int = 0):
         # Side returns remain visible, but only the blue center guides define the active
@@ -486,11 +568,9 @@ class DashboardRenderer:
         car_x = int(round(preview_center_x))
         car_y = (PANEL_HEIGHT - 1) + y_offset_px
         forward_scale = LIDAR_FORWARD_SCALE_PX_PER_M
-        lateral_scale = (
-            (preview_right_x - preview_left_x) / (2.0 * LIDAR_CORRIDOR_HALF_WIDTH_M)
-        )
+        lateral_scale = (preview_right_x - preview_left_x) / (2.0 * LIDAR_CORRIDOR_HALF_WIDTH_M)
         for gx in LIDAR_CENTER_GUIDE_X:
-            for gy in range(y_offset_px, car_y + 1):      # straight up the panel
+            for gy in range(y_offset_px, car_y + 1):  # straight up the panel
                 self._set_pixel(gx, gy, LIDAR_CENTER_GUIDE)
         # Horizontal rungs span only the active center corridor.
         for dist_m, rung_color in LIDAR_RUNG_DISTANCES:
@@ -522,7 +602,9 @@ class DashboardRenderer:
                     center_forward_m = min(center_forward_m, forward_m)
         point_count = max(0, int(payload.get("lidar_point_count", 0)))
         if not raw_points:
-            self._draw_text_row(0, ["L", "D", "R", ":", "N", "O", "N", "E"], ALERT_RED_DIM, y_offset_px)
+            self._draw_text_row(
+                0, ["L", "D", "R", ":", "N", "O", "N", "E"], ALERT_RED_DIM, y_offset_px
+            )
             count_cells = self._format_three_digits(point_count)
             self._draw_text_row(1, ["P", "T", "S", ":", "", *count_cells], TEXT_CYAN, y_offset_px)
         else:
@@ -547,9 +629,7 @@ class DashboardRenderer:
                 color = LIDAR_POINT_YELLOW
             if "C" in emergency_occupied:
                 color = LIDAR_POINT_RED
-            label_x = int(round(
-                ((center_left_x + center_right_x) / 2.0) - ((CELL_SIZE - 1) / 2.0)
-            ))
+            label_x = int(round(((center_left_x + center_right_x) / 2.0) - ((CELL_SIZE - 1) / 2.0)))
             self._draw_glyph_pixels(
                 self.letter_map.get("C", self.letter_map[" "]),
                 label_x,
@@ -581,7 +661,9 @@ class DashboardRenderer:
     def _draw_page_four(self, payload: Dict[str, object], y_offset_px: int = 0):
         model_cells = self._format_model_cells(str(payload.get("model_choice", "0.0")))
         pred_cells = self._format_three_digits(float(payload.get("servo_deg", 90.0)))
-        confidence_cells = self._format_percent_cells(float(payload.get("camera_confidence_percent", 0)))
+        confidence_cells = self._format_percent_cells(
+            float(payload.get("camera_confidence_percent", 0))
+        )
         ips = max(0.0, min(99.99, float(payload.get("infer_fps", 0.0))))
         ips_i = int(ips)
         ips_frac = min(99, int(round((ips - ips_i) * 100)))
@@ -593,10 +675,18 @@ class DashboardRenderer:
             row_cells = ["M", "O", "D", "L", ":", "", "", model_cells[1]]
             decimal_col = 6
         self._draw_text_row(0, row_cells, TEXT_CYAN, y_offset_px)
-        self._draw_glyph_at(self.digit_map.get(model_cells[0][0], self.letter_map[" "]), 0, decimal_col, TEXT_CYAN, y_offset_px)
+        self._draw_glyph_at(
+            self.digit_map.get(model_cells[0][0], self.letter_map[" "]),
+            0,
+            decimal_col,
+            TEXT_CYAN,
+            y_offset_px,
+        )
         self._draw_model_decimal_at(0, decimal_col, TEXT_CYAN, y_offset_px)
         self._draw_text_row(1, ["P", "R", "E", "D", ":", *pred_cells], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["C", "O", "N", "F", ":", *confidence_cells], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            2, ["C", "O", "N", "F", ":", *confidence_cells], ARROW_YELLOW, y_offset_px
+        )
         self._draw_text_row(3, ["I", "P", "S", ":", *ips_cells], TEXT_ORANGE, y_offset_px)
 
     def _read_zero_cpu_temp(self) -> float:
@@ -619,10 +709,31 @@ class DashboardRenderer:
         def tcells(v):
             t = max(0, min(99, int(round(float(v)))))
             return [str(t // 10), str(t % 10), "C"]
-        self._draw_text_row(0, ["R", "T", "M", "P", ":", *tcells(payload.get("cpu_temp_c", 0.0))], TEXT_CYAN, y_offset_px)
-        self._draw_text_row(1, ["J", "T", "M", "P", ":", *tcells(payload.get("jon_cpu_temp_c", 0.0))], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["G", "T", "M", "P", ":", *tcells(payload.get("jon_gpu_temp_c", 0.0))], ARROW_YELLOW, y_offset_px)
-        self._draw_text_row(3, ["Z", "T", "M", "P", ":", *tcells(self._read_zero_cpu_temp())], TEXT_ORANGE, y_offset_px)
+
+        self._draw_text_row(
+            0,
+            ["R", "T", "M", "P", ":", *tcells(payload.get("cpu_temp_c", 0.0))],
+            TEXT_CYAN,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            1,
+            ["J", "T", "M", "P", ":", *tcells(payload.get("jon_cpu_temp_c", 0.0))],
+            TEXT_GREEN,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            2,
+            ["G", "T", "M", "P", ":", *tcells(payload.get("jon_gpu_temp_c", 0.0))],
+            ARROW_YELLOW,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            3,
+            ["Z", "T", "M", "P", ":", *tcells(self._read_zero_cpu_temp())],
+            TEXT_ORANGE,
+            y_offset_px,
+        )
 
     def _draw_page_six(self, payload: Dict[str, object], y_offset_px: int = 0):
         rows = payload.get("camera_pixels", [])
@@ -689,12 +800,12 @@ class DashboardRenderer:
     def _signed_dd_d(self, value: float) -> List[str]:
         """Signed value -> 4 cells: sign, tens, ones(with dot), tenths  (e.g. +12.3)."""
         sign = "-" if float(value) < 0 else "+"
-        s = f"{min(99.9, abs(float(value))):04.1f}"   # 'dd.d'
+        s = f"{min(99.9, abs(float(value))):04.1f}"  # 'dd.d'
         return [sign, s[0], s[1] + ".", s[3]]
 
     def _d_dd(self, value: float) -> List[str]:
         """Unsigned 0..9.99 -> 3 cells: ones(with dot), tenths, hundredths (e.g. 1.42)."""
-        s = f"{min(9.99, max(0.0, float(value))):.2f}"   # 'd.dd'
+        s = f"{min(9.99, max(0.0, float(value))):.2f}"  # 'd.dd'
         return [s[0] + ".", s[2], s[3]]
 
     def _draw_yaw_page(self, payload: Dict[str, object], y_offset_px: int = 0):
@@ -704,13 +815,19 @@ class DashboardRenderer:
         #   COR : +/- dd.d   PID correction (deg)
         #   /III|OOO         input steer | output steer (servo deg)
         yaw = float(payload.get("yaw_rate_dps", 0.0))
-        spd_ms = float(payload.get("speed_mph", 0.0)) * 0.44704      # telemetry is mph -> show m/s
+        spd_ms = float(payload.get("speed_mph", 0.0)) * 0.44704  # telemetry is mph -> show m/s
         cor = float(payload.get("yaw_pid_correction_deg", 0.0))
         in_cells = self._format_three_digits(float(payload.get("steering_cmd_deg", 90.0)))
         out_cells = self._format_three_digits(float(payload.get("servo_deg", 90.0)))
-        self._draw_text_row(0, ["Y", "A", "W", ":", *self._signed_dd_d(yaw)], TEXT_CYAN, y_offset_px)
-        self._draw_text_row(1, ["S", "P", "D", ":", " ", *self._d_dd(spd_ms)], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(2, ["C", "O", "R", ":", *self._signed_dd_d(cor)], ARROW_YELLOW, y_offset_px)
+        self._draw_text_row(
+            0, ["Y", "A", "W", ":", *self._signed_dd_d(yaw)], TEXT_CYAN, y_offset_px
+        )
+        self._draw_text_row(
+            1, ["S", "P", "D", ":", " ", *self._d_dd(spd_ms)], TEXT_GREEN, y_offset_px
+        )
+        self._draw_text_row(
+            2, ["C", "O", "R", ":", *self._signed_dd_d(cor)], ARROW_YELLOW, y_offset_px
+        )
         self._draw_text_row(3, ["/", *in_cells, "|", *out_cells], TEXT_ORANGE, y_offset_px)
 
     def _draw_tuning_page(self, payload: Dict[str, object], y_offset_px: int = 0):
@@ -740,8 +857,12 @@ class DashboardRenderer:
         if bool(nav.get("arrived_visible", False)):
             node = self._node_cells(nav.get("arrived_node", nav.get("closest_node", "")))
             self._draw_text_row(0, ["", "", "E", "N", "D", "E", "D", ""], TEXT_GREEN, y_offset_px)
-            self._draw_text_row(2, ["A", "R", "R", "I", "V", "E", "D", "@"], TEXT_GREEN, y_offset_px)
-            self._draw_text_row(3, ["", "", "", node[0], node[1], node[2], "", ""], TEXT_GREEN, y_offset_px)
+            self._draw_text_row(
+                2, ["A", "R", "R", "I", "V", "E", "D", "@"], TEXT_GREEN, y_offset_px
+            )
+            self._draw_text_row(
+                3, ["", "", "", node[0], node[1], node[2], "", ""], TEXT_GREEN, y_offset_px
+            )
             return
 
         start_cells = self._node_cells(nav.get("start_id", ""))
@@ -776,7 +897,12 @@ class DashboardRenderer:
         sats_cells = self._digits(nav.get("sats", 0), 3)
         cnde = self._node_cells(nav.get("closest_node", ""))
         odo = self._meters_cells(nav.get("odometer_m", 0), 4)
-        self._draw_text_row(0, ["F", "I", "X", ":", "", *fix_cells], TEXT_GREEN if bool(nav.get("fix", False)) else ALERT_RED_DIM, y_offset_px)
+        self._draw_text_row(
+            0,
+            ["F", "I", "X", ":", "", *fix_cells],
+            TEXT_GREEN if bool(nav.get("fix", False)) else ALERT_RED_DIM,
+            y_offset_px,
+        )
         self._draw_text_row(1, ["S", "A", "T", "S", ":", *sats_cells], TEXT_CYAN, y_offset_px)
         self._draw_text_row(2, ["C", "N", "D", "E", ":", *cnde], ARROW_YELLOW, y_offset_px)
         self._draw_text_row(3, ["O", "D", "O", ":", *odo], TEXT_GREEN, y_offset_px)
@@ -812,19 +938,49 @@ class DashboardRenderer:
         sdt = nav.get("start_distance_m", 0) if active else None
         tdt = nav.get("total_distance_m", 0) if active else None
         blank = ["", "", "", ""]
-        self._draw_text_row(0, ["R", "D", "T", ":", *(self._meters_cells(rdt, 4) if rdt is not None else blank)], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(1, ["N", "D", "T", ":", *(self._meters_cells(ndt, 4) if ndt is not None else blank)], TEXT_CYAN, y_offset_px)
-        self._draw_text_row(2, ["S", "D", "T", ":", *(self._meters_cells(sdt, 4) if sdt is not None else blank)], ARROW_YELLOW, y_offset_px)
-        self._draw_text_row(3, ["T", "D", "T", ":", *(self._meters_cells(tdt, 4) if tdt is not None else blank)], TEXT_ORANGE, y_offset_px)
+        self._draw_text_row(
+            0,
+            ["R", "D", "T", ":", *(self._meters_cells(rdt, 4) if rdt is not None else blank)],
+            TEXT_GREEN,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            1,
+            ["N", "D", "T", ":", *(self._meters_cells(ndt, 4) if ndt is not None else blank)],
+            TEXT_CYAN,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            2,
+            ["S", "D", "T", ":", *(self._meters_cells(sdt, 4) if sdt is not None else blank)],
+            ARROW_YELLOW,
+            y_offset_px,
+        )
+        self._draw_text_row(
+            3,
+            ["T", "D", "T", ":", *(self._meters_cells(tdt, 4) if tdt is not None else blank)],
+            TEXT_ORANGE,
+            y_offset_px,
+        )
 
     def _draw_route_time_page(self, payload: Dict[str, object], y_offset_px: int = 0):
         nav = self._nav_payload(payload)
         active = bool(nav.get("active", False))
         blank = ["", "", "", "", "", "", "", ""]
         self._draw_text_row(0, ["R", "T", "M", ":", "", "", "", ""], TEXT_GREEN, y_offset_px)
-        self._draw_text_row(1, self._time_cells(nav.get("remaining_time_s", 0)) if active else blank, TEXT_GREEN, y_offset_px)
+        self._draw_text_row(
+            1,
+            self._time_cells(nav.get("remaining_time_s", 0)) if active else blank,
+            TEXT_GREEN,
+            y_offset_px,
+        )
         self._draw_text_row(2, ["N", "T", "M", ":", "", "", "", ""], TEXT_CYAN, y_offset_px)
-        self._draw_text_row(3, self._time_cells(nav.get("next_node_time_s", 0)) if active else blank, TEXT_CYAN, y_offset_px)
+        self._draw_text_row(
+            3,
+            self._time_cells(nav.get("next_node_time_s", 0)) if active else blank,
+            TEXT_CYAN,
+            y_offset_px,
+        )
 
     def _draw_page(
         self,
@@ -867,7 +1023,7 @@ class DashboardRenderer:
             self._draw_tuning_page(payload, y_offset_px)
             return
         if page == 14:
-            self._draw_page_three(payload, y_offset_px)   # V3H1 photo counters (PR/PA/FPS/STS)
+            self._draw_page_three(payload, y_offset_px)  # V3H1 photo counters (PR/PA/FPS/STS)
             return
         if page == 15:
             self._draw_yaw_page(payload, y_offset_px)
@@ -876,7 +1032,7 @@ class DashboardRenderer:
             self._draw_temps_page(payload, y_offset_px)
             return
         if page == 17:
-            self._draw_lidar_page(payload, y_offset_px)   # V7H1 lidar scan (forward +/-30 cone)
+            self._draw_lidar_page(payload, y_offset_px)  # V7H1 lidar scan (forward +/-30 cone)
             return
         self._draw_page_one(
             float(payload.get("speed_mph", 0.0)),
@@ -906,7 +1062,9 @@ class DashboardRenderer:
             self.render_x_offset_px = previous_x_offset
 
     def render(self, payload: Dict[str, object], notification_rows: Sequence[Sequence[str]]):
-        requested_page = max(1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", self.current_page))))
+        requested_page = max(
+            1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", self.current_page)))
+        )
         transition = str(payload.get("dashboard_page_transition", ""))
         if requested_page != self.current_page:
             self.previous_page = self.current_page
@@ -942,8 +1100,12 @@ class DashboardRenderer:
                 else:
                     previous_offset = shift_px
                     current_offset = -PANEL_WIDTH + shift_px
-                self._draw_page_with_offset(self.previous_page, payload, notification_rows, previous_offset, 0)
-                self._draw_page_with_offset(self.current_page, payload, notification_rows, current_offset, 0)
+                self._draw_page_with_offset(
+                    self.previous_page, payload, notification_rows, previous_offset, 0
+                )
+                self._draw_page_with_offset(
+                    self.current_page, payload, notification_rows, current_offset, 0
+                )
             else:
                 shift_px = int(round(progress * PANEL_HEIGHT))
                 if self.transition_direction > 0:
@@ -952,8 +1114,12 @@ class DashboardRenderer:
                 else:
                     previous_offset = shift_px
                     current_offset = -PANEL_HEIGHT + shift_px
-                self._draw_page_with_offset(self.previous_page, payload, notification_rows, 0, previous_offset)
-                self._draw_page_with_offset(self.current_page, payload, notification_rows, 0, current_offset)
+                self._draw_page_with_offset(
+                    self.previous_page, payload, notification_rows, 0, previous_offset
+                )
+                self._draw_page_with_offset(
+                    self.current_page, payload, notification_rows, 0, current_offset
+                )
 
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
@@ -971,7 +1137,9 @@ class DashboardRenderer:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Zero 2 W dashboard receiver for HUB75 and MAX7219 displays")
+    parser = argparse.ArgumentParser(
+        description="Zero 2 W dashboard receiver for HUB75 and MAX7219 displays"
+    )
     parser.add_argument("--transport", choices=("udp", "serial"), default="udp")
     parser.add_argument("--serial-port", default="/dev/ttyGS0")
     parser.add_argument("--baud-rate", type=int, default=115200)
@@ -1064,7 +1232,9 @@ def main():
     def update_notification_rows() -> List[List[str]]:
         now = time.monotonic()
         prune_expired_notifications(now)
-        return [list(notification.get("cells", [""] * 8))[:8] for notification in active_notifications]
+        return [
+            list(notification.get("cells", [""] * 8))[:8] for notification in active_notifications
+        ]
 
     def render_current_state(status_override: str | None = None) -> None:
         notification_rows = update_notification_rows()
@@ -1129,7 +1299,11 @@ def main():
 
     def handle_idle() -> int | None:
         nonlocal telemetry_stale_reported
-        if args.idle_exit_sec > 0.0 and have_received_payload and time.monotonic() - last_packet_time >= args.idle_exit_sec:
+        if (
+            args.idle_exit_sec > 0.0
+            and have_received_payload
+            and time.monotonic() - last_packet_time >= args.idle_exit_sec
+        ):
             if not telemetry_stale_reported:
                 print(
                     "Dashboard telemetry idle; exiting "
@@ -1202,20 +1376,30 @@ def main():
         left_signal_visible = bool(payload.get("left_signal_visible", left_signal_visible))
         right_signal_visible = bool(payload.get("right_signal_visible", right_signal_visible))
         dashboard_alert = str(payload.get("dashboard_alert", dashboard_alert))[:4]
-        brightness_percent = max(0, min(100, int(payload.get("brightness_percent", brightness_percent))))
-        dashboard_page = max(1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", dashboard_page))))
+        brightness_percent = max(
+            0, min(100, int(payload.get("brightness_percent", brightness_percent)))
+        )
+        dashboard_page = max(
+            1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", dashboard_page)))
+        )
         dashboard_page_transition = str(payload.get("dashboard_page_transition", ""))[:8]
         run_number = max(0, int(payload.get("run_number", run_number)))
         clock_hms = str(payload.get("clock_hms", clock_hms))[:8]
         servo_deg = max(0.0, min(180.0, float(payload.get("servo_deg", servo_deg))))
         yaw_rate_dps = float(payload.get("yaw_rate_dps", yaw_rate_dps))
-        yaw_pid_correction_deg = float(payload.get("yaw_pid_correction_deg", yaw_pid_correction_deg))
-        steering_cmd_deg = max(0.0, min(180.0, float(payload.get("steering_cmd_deg", steering_cmd_deg))))
+        yaw_pid_correction_deg = float(
+            payload.get("yaw_pid_correction_deg", yaw_pid_correction_deg)
+        )
+        steering_cmd_deg = max(
+            0.0, min(180.0, float(payload.get("steering_cmd_deg", steering_cmd_deg)))
+        )
         throttle_percent = max(0, min(100, int(payload.get("throttle_percent", throttle_percent))))
         brake_percent = max(0, min(100, int(payload.get("brake_percent", brake_percent))))
         drive_mode = str(payload.get("drive_mode", drive_mode)).upper()[:3]
         model_choice = str(payload.get("model_choice", model_choice))[:4]
-        camera_confidence_percent = max(0, min(100, int(payload.get("camera_confidence_percent", camera_confidence_percent))))
+        camera_confidence_percent = max(
+            0, min(100, int(payload.get("camera_confidence_percent", camera_confidence_percent)))
+        )
         cpu_temp_c = max(0.0, min(99.0, float(payload.get("cpu_temp_c", cpu_temp_c))))
         jon_cpu_temp_c = max(0.0, min(99.0, float(payload.get("jon_cpu_temp_c", jon_cpu_temp_c))))
         jon_gpu_temp_c = max(0.0, min(99.0, float(payload.get("jon_gpu_temp_c", jon_gpu_temp_c))))
@@ -1224,14 +1408,18 @@ def main():
         if isinstance(raw_lidar_points, list):
             lidar_points = raw_lidar_points[:180]
         lidar_point_count = max(0, int(payload.get("lidar_point_count", len(lidar_points))))
-        lidar_lane_occupancy = str(payload.get("lidar_lane_occupancy", lidar_lane_occupancy)).upper()[:1]
+        lidar_lane_occupancy = str(
+            payload.get("lidar_lane_occupancy", lidar_lane_occupancy)
+        ).upper()[:1]
         lidar_emergency_lane_occupancy = str(
             payload.get("lidar_emergency_lane_occupancy", lidar_emergency_lane_occupancy)
         ).upper()[:1]
         lidar_lane_action = str(payload.get("lidar_lane_action", lidar_lane_action)).lower()[:16]
         raw_camera_pixels = payload.get("camera_pixels", camera_pixels)
         if isinstance(raw_camera_pixels, list):
-            camera_pixels = [str(row)[: PANEL_WIDTH * 4] for row in raw_camera_pixels[:PANEL_HEIGHT]]
+            camera_pixels = [
+                str(row)[: PANEL_WIDTH * 4] for row in raw_camera_pixels[:PANEL_HEIGHT]
+            ]
         photos_run = max(0, int(payload.get("photos_run", photos_run)))
         photos_all = max(0, int(payload.get("photos_all", photos_all)))
         camera_fps = max(0.0, float(payload.get("camera_fps", camera_fps)))
@@ -1254,7 +1442,9 @@ def main():
         tune_selected_row = max(0, min(4, int(payload.get("tune_selected_row", tune_selected_row))))
         autonomy_cause_code = str(payload.get("autonomy_cause_code", autonomy_cause_code))[:3]
         autonomy_distance_m = float(payload.get("autonomy_distance_m", autonomy_distance_m))
-        autonomy_interv_per_km = float(payload.get("autonomy_interv_per_km", autonomy_interv_per_km))
+        autonomy_interv_per_km = float(
+            payload.get("autonomy_interv_per_km", autonomy_interv_per_km)
+        )
         autonomy_avg_uptime_s = float(payload.get("autonomy_avg_uptime_s", autonomy_avg_uptime_s))
         yaw_kp = max(0.0, float(payload.get("yaw_kp", yaw_kp)))
         yaw_ki = max(0.0, float(payload.get("yaw_ki", yaw_ki)))
@@ -1300,7 +1490,9 @@ def main():
                         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         sock.bind((args.udp_host, args.udp_port))
                         sock.settimeout(1.0)
-                        print(f"Dashboard receiver listening on UDP {args.udp_host}:{args.udp_port}")
+                        print(
+                            f"Dashboard receiver listening on UDP {args.udp_host}:{args.udp_port}"
+                        )
                         while True:
                             try:
                                 packet, _ = sock.recvfrom(65535)

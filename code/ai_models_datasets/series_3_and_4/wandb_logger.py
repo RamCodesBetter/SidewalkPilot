@@ -11,6 +11,7 @@ Disable explicitly with WANDB_DISABLED=1.
 
 Setup once:  pip install wandb   &&   wandb login   (paste your API key)
 """
+
 import os
 
 _ENTITY = "Sidewalk-Pilot"
@@ -18,18 +19,23 @@ _PROJECT = "SidewalkPilot"
 
 
 class WandbLogger:
-    def __init__(self, run_label, config=None, *, required=False, skip_logged_epochs=False, **init_options):
+    def __init__(
+        self, run_label, config=None, *, required=False, skip_logged_epochs=False, **init_options
+    ):
         self.run = None
         self.required = required
         self.skip_logged_epochs = skip_logged_epochs
         self.last_epoch = 0
         if os.environ.get("WANDB_DISABLED", "").strip().lower() in ("1", "true", "yes"):
             if required:
-                raise RuntimeError("W&B was requested but WANDB_DISABLED is set; use --no-wandb for local-only training")
+                raise RuntimeError(
+                    "W&B was requested but WANDB_DISABLED is set; use --no-wandb for local-only training"
+                )
             print("[wandb] disabled via WANDB_DISABLED", flush=True)
             return
         try:
             import wandb
+
             self.run = wandb.init(
                 entity=_ENTITY,
                 project=_PROJECT,
@@ -42,13 +48,18 @@ class WandbLogger:
             if skip_logged_epochs and getattr(self.run, "resumed", False):
                 self.last_epoch = int(self.run.summary.get("epoch", 0))
             print(f"[wandb] tracking run '{run_label}' -> {self.run.url}", flush=True)
-        except Exception as exc:                      # not installed / not logged in / offline
+        except Exception as exc:  # not installed / not logged in / offline
             if required:
                 if self.run is not None:
                     self.finish(exit_code=1)
-                raise RuntimeError("W&B connection failed; authenticate with wandb login or use --no-wandb") from exc
-            print(f"[wandb] disabled ({type(exc).__name__}: {exc}); "
-                  f"run `pip install wandb && wandb login` to enable.", flush=True)
+                raise RuntimeError(
+                    "W&B connection failed; authenticate with wandb login or use --no-wandb"
+                ) from exc
+            print(
+                f"[wandb] disabled ({type(exc).__name__}: {exc}); "
+                f"run `pip install wandb && wandb login` to enable.",
+                flush=True,
+            )
             self.run = None
 
     @property
@@ -74,7 +85,9 @@ class WandbLogger:
             return True
         except Exception as exc:
             if self.required:
-                raise RuntimeError("W&B metric logging failed; local training checkpoints/history remain available") from exc
+                raise RuntimeError(
+                    "W&B metric logging failed; local training checkpoints/history remain available"
+                ) from exc
             print(f"[wandb] log failed: {type(exc).__name__}: {exc}", flush=True)
             return False
 

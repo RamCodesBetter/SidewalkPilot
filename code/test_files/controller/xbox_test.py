@@ -13,7 +13,7 @@ try:
     pygame.init()
     pygame.display.set_caption(WINDOW_TITLE)
     screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-    font = pygame.font.SysFont(None, 30) # Default font, size 30
+    font = pygame.font.SysFont(None, 30)  # Default font, size 30
     print("Pygame initialized successfully.")
 except Exception as e:
     print(f"FATAL: Pygame initialization failed: {e}")
@@ -28,7 +28,7 @@ print(f"Detected {joystick_count} joystick(s).")
 joystick = None
 if joystick_count > 0:
     try:
-        joystick = pygame.joystick.Joystick(0) # Get the first joystick
+        joystick = pygame.joystick.Joystick(0)  # Get the first joystick
         joystick.init()
         print(f"Initialized joystick: {joystick.get_name()}")
         print(f"Number of axes: {joystick.get_numaxes()}")
@@ -51,11 +51,13 @@ BLUE = (0, 0, 200)
 messages = []
 MAX_MESSAGES = 15
 
+
 def add_message(msg, color=WHITE):
     """Adds a message to the display list."""
     messages.append({"text": msg, "color": color, "timestamp": time.time()})
     if len(messages) > MAX_MESSAGES:
-        messages.pop(0) # Remove oldest message if list is full
+        messages.pop(0)  # Remove oldest message if list is full
+
 
 # --- MAIN LOOP ---
 running = True
@@ -70,7 +72,7 @@ while running:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 running = False
-        
+
         # --- Joystick Events ---
         if joystick:
             if event.type == pygame.JOYBUTTONDOWN:
@@ -105,10 +107,10 @@ while running:
             elif event.type == pygame.JOYDEVICEREMOVED:
                 add_message("Joystick disconnected!", RED)
                 print("Joystick disconnected!")
-                joystick = None # Clear joystick reference
+                joystick = None  # Clear joystick reference
 
     # --- Drawing ---
-    screen.fill(BLACK) # Clear screen
+    screen.fill(BLACK)  # Clear screen
 
     y_offset = 50
     for msg_data in messages:
@@ -117,7 +119,7 @@ while running:
         y_offset += text_surface.get_height() + 5
 
     pygame.display.flip()
-    pygame.time.Clock().tick(30) # Limit frame rate
+    pygame.time.Clock().tick(30)  # Limit frame rate
 
 # --- Cleanup ---
 print("Exiting controller tester...")

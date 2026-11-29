@@ -43,51 +43,91 @@ from pathlib import Path
 try:
     import serial  # pyserial
 except ImportError:
-    print("pyserial missing -> pip install pyserial"); raise SystemExit(1)
+    print("pyserial missing -> pip install pyserial")
+    raise SystemExit(1)
 
 try:
     from gpiozero import PWMOutputDevice, DigitalInputDevice, Device
+
     try:
         from gpiozero.pins.lgpio import LGPIOFactory
+
         Device.pin_factory = LGPIOFactory()
     except Exception:
         pass
 except ImportError:
-    print("gpiozero missing"); raise SystemExit(1)
+    print("gpiozero missing")
+    raise SystemExit(1)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "controller" / "current"))
 from rc_car_app.config import (
-    MOTOR_LEFT_FWD_PIN, MOTOR_LEFT_BWD_PIN, MOTOR_RIGHT_FWD_PIN, MOTOR_RIGHT_BWD_PIN,
-    HALL_SENSOR_GPIO_PIN, WHEEL_DIAMETER_CM, PULSES_PER_REVOLUTION,
-    PCA9685_FREQUENCY_HZ, PCA9685_I2C_ADDRESS, PCA9685_SERVO_CHANNEL,
-    STEERING_SERVO_ACTUATION_RANGE_DEG, STEERING_SERVO_MAX_PULSE_US, STEERING_SERVO_MIN_PULSE_US,
+    MOTOR_LEFT_FWD_PIN,
+    MOTOR_LEFT_BWD_PIN,
+    MOTOR_RIGHT_FWD_PIN,
+    MOTOR_RIGHT_BWD_PIN,
+    HALL_SENSOR_GPIO_PIN,
+    WHEEL_DIAMETER_CM,
+    PULSES_PER_REVOLUTION,
+    PCA9685_FREQUENCY_HZ,
+    PCA9685_I2C_ADDRESS,
+    PCA9685_SERVO_CHANNEL,
+    STEERING_SERVO_ACTUATION_RANGE_DEG,
+    STEERING_SERVO_MAX_PULSE_US,
+    STEERING_SERVO_MIN_PULSE_US,
 )
 from rc_car_app.hardware import PCA9685SteeringServo
 
-DIST_PER_PULSE_M = (math.pi * (WHEEL_DIAMETER_CM / 100.0)) / PULSES_PER_REVOLUTION  # both-edge count
+DIST_PER_PULSE_M = (
+    math.pi * (WHEEL_DIAMETER_CM / 100.0)
+) / PULSES_PER_REVOLUTION  # both-edge count
 RANGE = STEERING_SERVO_ACTUATION_RANGE_DEG
 CENTER = RANGE / 2.0
 
 
 def parse_args():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--port", default="/dev/ttyAMA3", help="IMU UART port")
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--axis", type=int, default=2, help="yaw axis 0=X 1=Y 2=Z (default 2)")
-    p.add_argument("--throttle", type=float, default=1.0, help="motor duty for the whole test (default 1.0 = FULL)")
-    p.add_argument("--angles", default="0,15,30,45,60,75,90,105,120,135,150,165,180", help="base servo angles")
-    p.add_argument("--split", type=float, default=None, help="angle that splits the ascending phase's two halves (default = center)")
-    p.add_argument("--one-way", action="store_true",
-                   help="only the ascending 0->180 phase. Default ALSO runs the 180->0 phase so every "
-                        "angle is measured from BOTH approach directions.")
-    p.add_argument("--settle", type=float, default=0.5, help="s to reach steady turn before measuring")
+    p.add_argument(
+        "--throttle",
+        type=float,
+        default=1.0,
+        help="motor duty for the whole test (default 1.0 = FULL)",
+    )
+    p.add_argument(
+        "--angles", default="0,15,30,45,60,75,90,105,120,135,150,165,180", help="base servo angles"
+    )
+    p.add_argument(
+        "--split",
+        type=float,
+        default=None,
+        help="angle that splits the ascending phase's two halves (default = center)",
+    )
+    p.add_argument(
+        "--one-way",
+        action="store_true",
+        help="only the ascending 0->180 phase. Default ALSO runs the 180->0 phase so every "
+        "angle is measured from BOTH approach directions.",
+    )
+    p.add_argument(
+        "--settle", type=float, default=0.5, help="s to reach steady turn before measuring"
+    )
     p.add_argument("--window", type=float, default=1.0, help="s to average yaw+speed per angle")
-    p.add_argument("--seat", type=float, default=2.0, help="s to seat at the extreme AND to reach the target")
+    p.add_argument(
+        "--seat", type=float, default=2.0, help="s to seat at the extreme AND to reach the target"
+    )
     p.add_argument("--median", type=int, default=5)
     p.add_argument("--ema", type=float, default=0.3)
-    p.add_argument("--trim", type=float, default=17.0, help="+D center trim baked into the servo mapping")
+    p.add_argument(
+        "--trim", type=float, default=17.0, help="+D center trim baked into the servo mapping"
+    )
     p.add_argument("--out", default="imu_calib.csv")
-    p.add_argument("--resume", action="store_true", help="load --out CSV and only run hops not already in it")
+    p.add_argument(
+        "--resume", action="store_true", help="load --out CSV and only run hops not already in it"
+    )
     p.add_argument("--dry-run", action="store_true", help="NO motors — just sweep servo + read yaw")
     return p.parse_args()
 
@@ -99,16 +139,20 @@ def build_hops(base, split, both_ways):
     Ascending phase 0->180 gives every angle one approach; the descending phase
     180->0 gives the OTHER approach, so each angle is measured from both sides."""
     asc = sorted(set(base))
-    lo = [a for a in asc if a <= split]          # 0..90
-    hi = [a for a in asc if a >= split]          # 90..180  (split in both)
+    lo = [a for a in asc if a <= split]  # 0..90
+    hi = [a for a in asc if a >= split]  # 90..180  (split in both)
     # Phase A: targets climb 0 -> 180
-    hops = [(a, RANGE, "R") for a in lo]         # 0..90  from the right
-    hops += [(a, 0.0, "L") for a in hi]          # 90..180 from the left  (split measured both R+L here)
+    hops = [(a, RANGE, "R") for a in lo]  # 0..90  from the right
+    hops += [(a, 0.0, "L") for a in hi]  # 90..180 from the left  (split measured both R+L here)
     if both_ways:
         # Phase B: targets descend 180 -> 0, the OPPOSITE approach for each angle
         # (exclude the split so it isn't measured a 3rd/4th time)
-        hops += [(a, RANGE, "R") for a in reversed([x for x in hi if x > split])]   # 180..105 from the right
-        hops += [(a, 0.0, "L") for a in reversed([x for x in lo if x < split])]     # 75..0   from the left
+        hops += [
+            (a, RANGE, "R") for a in reversed([x for x in hi if x > split])
+        ]  # 180..105 from the right
+        hops += [
+            (a, 0.0, "L") for a in reversed([x for x in lo if x < split])
+        ]  # 75..0   from the left
     return hops
 
 
@@ -130,13 +174,20 @@ def main():
     # --- hardware ---
     center_offset = args.trim / (RANGE / 2.0)
     servo = PCA9685SteeringServo(
-        channel=PCA9685_SERVO_CHANNEL, address=PCA9685_I2C_ADDRESS, frequency_hz=PCA9685_FREQUENCY_HZ,
-        min_pulse_us=STEERING_SERVO_MIN_PULSE_US, max_pulse_us=STEERING_SERVO_MAX_PULSE_US,
+        channel=PCA9685_SERVO_CHANNEL,
+        address=PCA9685_I2C_ADDRESS,
+        frequency_hz=PCA9685_FREQUENCY_HZ,
+        min_pulse_us=STEERING_SERVO_MIN_PULSE_US,
+        max_pulse_us=STEERING_SERVO_MAX_PULSE_US,
         actuation_range_deg=RANGE,
-        center_offset=center_offset, center_preload=0.0, center_preload_window=0.0,
+        center_offset=center_offset,
+        center_preload=0.0,
+        center_preload_window=0.0,
     )
-    lf = PWMOutputDevice(MOTOR_LEFT_FWD_PIN);  lb = PWMOutputDevice(MOTOR_LEFT_BWD_PIN)
-    rf = PWMOutputDevice(MOTOR_RIGHT_FWD_PIN); rb = PWMOutputDevice(MOTOR_RIGHT_BWD_PIN)
+    lf = PWMOutputDevice(MOTOR_LEFT_FWD_PIN)
+    lb = PWMOutputDevice(MOTOR_LEFT_BWD_PIN)
+    rf = PWMOutputDevice(MOTOR_RIGHT_FWD_PIN)
+    rb = PWMOutputDevice(MOTOR_RIGHT_BWD_PIN)
 
     pulse_count = {"n": 0}
     hall = DigitalInputDevice(HALL_SENSOR_GPIO_PIN, pull_up=True)
@@ -144,17 +195,28 @@ def main():
     hall.when_deactivated = lambda: pulse_count.__setitem__("n", pulse_count["n"] + 1)
 
     ser = serial.Serial(args.port, args.baud, timeout=0.2)
-    time.sleep(0.3); ser.reset_input_buffer()
+    time.sleep(0.3)
+    ser.reset_input_buffer()
 
-    def motors_stop():                  # coast / release the brake (all inputs low)
-        for d in (lf, lb, rf, rb): d.value = 0.0
-    def motors_forward(duty):           # forward = right FWD + left BWD (left motor is mirror-mounted) — matches runtime
-        lf.value = 0.0; rb.value = 0.0; rf.value = duty; lb.value = duty
-    def motors_brake():                 # AT8236 hard brake: all four inputs HIGH clamps the motor outputs low
-        for d in (lf, lb, rf, rb): d.value = 1.0
+    def motors_stop():  # coast / release the brake (all inputs low)
+        for d in (lf, lb, rf, rb):
+            d.value = 0.0
+
+    def motors_forward(
+        duty,
+    ):  # forward = right FWD + left BWD (left motor is mirror-mounted) — matches runtime
+        lf.value = 0.0
+        rb.value = 0.0
+        rf.value = duty
+        lb.value = duty
+
+    def motors_brake():  # AT8236 hard brake: all four inputs HIGH clamps the motor outputs low
+        for d in (lf, lb, rf, rb):
+            d.value = 1.0
 
     med = collections.deque(maxlen=max(1, args.median))
     ema = {"v": 0.0}
+
     def read_yaw():
         """One filtered yaw sample (median + EMA, NO deadband — we want the small
         near-center values too). Returns None if no fresh line."""
@@ -169,7 +231,8 @@ def main():
         except (ValueError, IndexError):
             return None
         med.append(v)
-        s = sorted(med); m = s[len(s) // 2]
+        s = sorted(med)
+        m = s[len(s) // 2]
         ema["v"] = args.ema * m + (1.0 - args.ema) * ema["v"]
         return ema["v"]
 
@@ -185,64 +248,79 @@ def main():
         if got is not None:
             break
     if got is None:
-        print("No IMU data on", args.port, "- fix that before calibrating. Aborting (motors never armed).")
+        print(
+            "No IMU data on",
+            args.port,
+            "- fix that before calibrating. Aborting (motors never armed).",
+        )
         motors_stop()
         return
     print("IMU OK.")
 
     if not args.dry_run:
-        print("\n*** Per-hop GO (small-room friendly): position the car + clear ahead, type GO,"
-              " it does ONE full-speed burst, stops, then waits for GO again. Ctrl-C stops anytime. ***")
-        phase = "0->180 only (--one-way)" if args.one_way else "0->180 then 180->0 (both approaches)"
-        print(f"{len(hops)} hops, {phase}. Each hop REFRESHES to the opposite extreme, then comes to the"
-              " value, so the slop is always seated the same firm way.")
+        print(
+            "\n*** Per-hop GO (small-room friendly): position the car + clear ahead, type GO,"
+            " it does ONE full-speed burst, stops, then waits for GO again. Ctrl-C stops anytime. ***"
+        )
+        phase = (
+            "0->180 only (--one-way)" if args.one_way else "0->180 then 180->0 (both approaches)"
+        )
+        print(
+            f"{len(hops)} hops, {phase}. Each hop REFRESHES to the opposite extreme, then comes to the"
+            " value, so the slop is always seated the same firm way."
+        )
     else:
         print("DRY RUN: motors stay OFF; it just runs the refresh + move for every hop.")
 
     def measure(ang, refresh, pass_tag):
         """One hop: snap to the opposite extreme (refresh), come to the target, drive,
         measure yaw+speed, hard-brake. Returns (ang, yaw, speed, curv, pass)."""
-        med.clear(); ema["v"] = 0.0                   # fresh filter for this hop
+        med.clear()
+        ema["v"] = 0.0  # fresh filter for this hop
         # REFRESH: snap to the opposite extreme first so the long final move into the
         # target fully takes up the backlash the SAME way every time.
         motors_stop()
         servo.value = max(0.0, min(RANGE, refresh))
-        time.sleep(args.seat)                         # seat hard against the opposite extreme
+        time.sleep(args.seat)  # seat hard against the opposite extreme
         target = max(0.0, min(RANGE, ang))
         servo.value = target
-        time.sleep(args.seat)                         # let the servo FULLY reach the target before launch
+        time.sleep(args.seat)  # let the servo FULLY reach the target before launch
         if not args.dry_run:
-            motors_forward(args.throttle)             # full speed for the whole burst
+            motors_forward(args.throttle)  # full speed for the whole burst
         # SETTLE: keep READING the IMU (don't just sleep) so the serial buffer stays
         # drained and the filter tracks the LIVE turn -- otherwise stale launch-phase
         # lines pile up and the window averages garbage.
         t_settle = time.time() + args.settle
         while time.time() < t_settle:
             read_yaw()
-        ser.reset_input_buffer()                      # drop any leftover backlog -> measure fresh
+        ser.reset_input_buffer()  # drop any leftover backlog -> measure fresh
         yaw_sum, n = 0.0, 0
         p_start = pulse_count["n"]
         t_end = time.time() + args.window
         while time.time() < t_end:
             y = read_yaw()
             if y is not None:
-                yaw_sum += y; n += 1
+                yaw_sum += y
+                n += 1
         pulses = pulse_count["n"] - p_start
         if not args.dry_run:
-            motors_brake(); time.sleep(0.3)           # HARD BRAKE so it doesn't coast into a wall
-        motors_stop()                                 # release the brake
+            motors_brake()
+            time.sleep(0.3)  # HARD BRAKE so it doesn't coast into a wall
+        motors_stop()  # release the brake
         avg_yaw = (yaw_sum / n) if n else 0.0
-        speed = (pulses * DIST_PER_PULSE_M) / args.window      # m/s
+        speed = (pulses * DIST_PER_PULSE_M) / args.window  # m/s
         curv = (avg_yaw / speed) if speed > 0.05 else float("nan")  # deg per metre
-        print(f"  [{pass_tag} from {refresh:.0f}] servo {ang:5.1f}  yaw={avg_yaw:+6.1f} deg/s  "
-              f"speed={speed:4.2f} m/s  curvature={curv:+7.1f} deg/m")
-        time.sleep(0.3)                               # already braked; brief pause
+        print(
+            f"  [{pass_tag} from {refresh:.0f}] servo {ang:5.1f}  yaw={avg_yaw:+6.1f} deg/s  "
+            f"speed={speed:4.2f} m/s  curvature={curv:+7.1f} deg/m"
+        )
+        time.sleep(0.3)  # already braked; brief pause
         return (ang, avg_yaw, speed, curv, pass_tag)
 
     results = [None] * len(hops)
     if args.resume and Path(args.out).exists():
         rows = []
-        for ln in Path(args.out).read_text().splitlines()[1:]:   # skip header
+        for ln in Path(args.out).read_text().splitlines()[1:]:  # skip header
             cols = ln.split(",")
             if len(cols) < 4:
                 continue
@@ -251,26 +329,39 @@ def main():
             except ValueError:
                 continue
             ps = cols[4].strip() if len(cols) > 4 else ""
-            rows.append([sv, yw, sp, cv, ps, False])     # last = "used"
+            rows.append([sv, yw, sp, cv, ps, False])  # last = "used"
         loaded = 0
         for idx, (a, _r, pt) in enumerate(hops):
             for r in rows:
                 if not r[5] and abs(a - r[0]) < 0.51 and (r[4] == "" or r[4] == pt):
-                    results[idx] = (a, r[1], r[2], r[3], pt); r[5] = True; loaded += 1; break
+                    results[idx] = (a, r[1], r[2], r[3], pt)
+                    r[5] = True
+                    loaded += 1
+                    break
         print(f"Resumed {loaded} hop(s) from {args.out}; only the missing ones will run.")
     try:
         i = 0
         while i < len(hops):
             ang, refresh, pt = hops[i]
-            if results[i] is not None:                # already measured (resumed) -> skip
-                i += 1; continue
+            if results[i] is not None:  # already measured (resumed) -> skip
+                i += 1
+                continue
             if args.dry_run:
-                results[i] = measure(ang, refresh, pt); i += 1; continue
-            prev = f"{hops[i-1][0]:.0f}" if i > 0 else "-"
-            resp = input(f"\nReposition car + clear ahead. GO for [{pt} refresh→{refresh:.0f}] servo {ang:.0f}  "
-                         f"(hop {i+1}/{len(hops)}; REDO = redo prev servo {prev}, Q = finish): ").strip().lower()
+                results[i] = measure(ang, refresh, pt)
+                i += 1
+                continue
+            prev = f"{hops[i - 1][0]:.0f}" if i > 0 else "-"
+            resp = (
+                input(
+                    f"\nReposition car + clear ahead. GO for [{pt} refresh→{refresh:.0f}] servo {ang:.0f}  "
+                    f"(hop {i + 1}/{len(hops)}; REDO = redo prev servo {prev}, Q = finish): "
+                )
+                .strip()
+                .lower()
+            )
             if resp == "go":
-                results[i] = measure(ang, refresh, pt); i += 1
+                results[i] = measure(ang, refresh, pt)
+                i += 1
             elif resp == "redo" or resp.startswith("redo "):
                 parts = resp.split()
                 tgt = None
@@ -281,8 +372,14 @@ def main():
                         tgt = None
                 if tgt is not None:
                     # redo the most recent ALREADY-DONE hop at that angle
-                    idx = next((j for j in range(i - 1, -1, -1)
-                                if results[j] is not None and abs(hops[j][0] - tgt) < 0.51), None)
+                    idx = next(
+                        (
+                            j
+                            for j in range(i - 1, -1, -1)
+                            if results[j] is not None and abs(hops[j][0] - tgt) < 0.51
+                        ),
+                        None,
+                    )
                     if idx is None:
                         print(f"  no measured hop at servo {tgt:.0f} to redo yet.")
                     else:
@@ -296,19 +393,24 @@ def main():
                 else:
                     print("  nothing to redo yet.")
             elif resp in ("q", "quit", "done", "finish", "exit", "stop"):
-                print("Finishing with the hops done so far."); break
+                print("Finishing with the hops done so far.")
+                break
             else:
                 print("  ? type 'go', 'redo', or 'q' — a typo won't quit/lose progress.")
     except KeyboardInterrupt:
         print("\nSTOPPED.")
     finally:
         try:
-            motors_brake(); time.sleep(0.3)   # hard emergency brake on finish / Ctrl-C
+            motors_brake()
+            time.sleep(0.3)  # hard emergency brake on finish / Ctrl-C
         except Exception:
             pass
-        motors_stop(); servo.value = CENTER
-        try: servo.close()
-        except Exception: pass
+        motors_stop()
+        servo.value = CENTER
+        try:
+            servo.close()
+        except Exception:
+            pass
 
     # write CSV (in order, with the pass tag: p1 = approached from 180/right, p2 = from 0/left)
     done = [r for r in results if r is not None]
@@ -319,22 +421,30 @@ def main():
     print(f"\nwrote {args.out}")
 
     # centers per APPROACH direction (across the whole range when both-ways was run)
-    R = [(a, y) for a, y, _, _, pt in done if pt == "R"]   # approached from the RIGHT (refresh 180)
-    L = [(a, y) for a, y, _, _, pt in done if pt == "L"]   # approached from the LEFT  (refresh 0)
+    R = [(a, y) for a, y, _, _, pt in done if pt == "R"]  # approached from the RIGHT (refresh 180)
+    L = [(a, y) for a, y, _, _, pt in done if pt == "L"]  # approached from the LEFT  (refresh 0)
     cR, cL = zero_cross(R), zero_cross(L)
     if cR is not None:
-        print(f"RIGHT-approach center (yaw=0): servo ~= {cR:.1f}   (delta {cR - CENTER:+.1f} from {CENTER:.0f})")
+        print(
+            f"RIGHT-approach center (yaw=0): servo ~= {cR:.1f}   (delta {cR - CENTER:+.1f} from {CENTER:.0f})"
+        )
     if cL is not None:
-        print(f"LEFT-approach  center (yaw=0): servo ~= {cL:.1f}   (delta {cL - CENTER:+.1f} from {CENTER:.0f})")
+        print(
+            f"LEFT-approach  center (yaw=0): servo ~= {cL:.1f}   (delta {cL - CENTER:+.1f} from {CENTER:.0f})"
+        )
     # hysteresis at the split angle: yaw from each side at the same servo command
     yR = next((y for a, y in R if abs(a - split) < 0.51), None)
     yL = next((y for a, y in L if abs(a - split) < 0.51), None)
     if yR is not None and yL is not None:
-        print(f"At servo {split:.0f}: from right = {yR:+.1f} deg/s, from left = {yL:+.1f} deg/s "
-              f"-> HYSTERESIS at center = {abs(yR - yL):.1f} deg/s of yaw.")
+        print(
+            f"At servo {split:.0f}: from right = {yR:+.1f} deg/s, from left = {yL:+.1f} deg/s "
+            f"-> HYSTERESIS at center = {abs(yR - yL):.1f} deg/s of yaw."
+        )
     if cR is not None and cL is not None:
-        print(f"Band between the two centers = {abs(cR - cL):.1f} deg of servo slop. "
-              f"Mid-center ~= {(cR + cL) / 2.0:.1f} -> PID setpoint; the loop holds yaw=0 across the slop.")
+        print(
+            f"Band between the two centers = {abs(cR - cL):.1f} deg of servo slop. "
+            f"Mid-center ~= {(cR + cL) / 2.0:.1f} -> PID setpoint; the loop holds yaw=0 across the slop."
+        )
     elif cR is None and cL is None:
         print("No yaw zero-crossing found — widen --angles around center.")
 

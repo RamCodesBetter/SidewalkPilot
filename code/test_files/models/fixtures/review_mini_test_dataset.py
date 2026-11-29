@@ -67,9 +67,7 @@ def load_records(dataset_dir: Path) -> list[dict]:
         if not (dataset_dir / record["file"]).is_file()
     ]
     if missing:
-        raise FileNotFoundError(
-            f"{len(missing)} manifest images are missing; first: {missing[0]}"
-        )
+        raise FileNotFoundError(f"{len(missing)} manifest images are missing; first: {missing[0]}")
     return records
 
 
@@ -155,9 +153,7 @@ def copy_to_clipboard(output: Path) -> None:
 
 def prompt_for_decision() -> tuple[str, str] | None:
     while True:
-        raw = input(
-            "Enter=keep | d=drop | 0-180=correct steering | q=save and quit: "
-        ).strip()
+        raw = input("Enter=keep | d=drop | 0-180=correct steering | q=save and quit: ").strip()
         if not raw:
             return "keep", ""
         if raw.lower() == "d":

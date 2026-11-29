@@ -38,7 +38,11 @@ class Hub75DashboardSender:
     def _ensure_connected(self):
         if self.transport == "serial" and self.serial_handle is not None:
             return True
-        if self.transport == "udp" and self.socket_handle is not None and self.udp_target is not None:
+        if (
+            self.transport == "udp"
+            and self.socket_handle is not None
+            and self.udp_target is not None
+        ):
             return True
 
         now = time.monotonic()
@@ -64,14 +68,18 @@ class Hub75DashboardSender:
                 print(f"Hub75 dashboard telemetry sending UDP to {self.udp_host}:{self.udp_port}.")
                 return True
             except Exception as exc:
-                print(f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}")
+                print(
+                    f"Hub75 dashboard telemetry UDP setup failed for {self.udp_host}:{self.udp_port}: {exc}"
+                )
                 self.socket_handle = None
                 self.udp_target = None
                 return False
 
         if self.transport != "serial":
             if not self.import_error_reported:
-                print(f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'.")
+                print(
+                    f"Hub75 dashboard telemetry disabled: unsupported transport '{self.transport}'."
+                )
                 self.import_error_reported = True
             return False
 
@@ -82,7 +90,9 @@ class Hub75DashboardSender:
             return False
 
         try:
-            self.serial_handle = serial.Serial(self.serial_port, self.baud_rate, timeout=0, write_timeout=0)
+            self.serial_handle = serial.Serial(
+                self.serial_port, self.baud_rate, timeout=0, write_timeout=0
+            )
             print(f"Hub75 dashboard telemetry connected on {self.serial_port} @ {self.baud_rate}.")
             return True
         except Exception as exc:

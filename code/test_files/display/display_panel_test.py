@@ -60,7 +60,7 @@ def load_glyphs_from_header(path: Path) -> List[Glyph]:
     values = [int(match.group(1), 2) for match in re.finditer(r"0b([01]{8})", text)]
     if len(values) % 8 != 0:
         raise ValueError(f"{path} does not contain a whole number of 8-row glyphs")
-    return [values[index:index + 8] for index in range(0, len(values), 8)]
+    return [values[index : index + 8] for index in range(0, len(values), 8)]
 
 
 class Hub75MatrixTest:
@@ -120,10 +120,7 @@ class Hub75MatrixTest:
             except Exception as exc:
                 print(f"HUB75: lgpio unavailable, falling back to default gpiozero backend: {exc}")
 
-        self.outputs = {
-            pin: self._create_output(pin)
-            for pin in self.all_pins
-        }
+        self.outputs = {pin: self._create_output(pin) for pin in self.all_pins}
         self.outputs[self.pin_oe].on()
 
     def cleanup(self) -> None:
@@ -316,7 +313,9 @@ def install_signal_handlers(cleanups: Iterable) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="LED matrix panel tester for Raspberry Pi Zero 2 W")
+    parser = argparse.ArgumentParser(
+        description="LED matrix panel tester for Raspberry Pi Zero 2 W"
+    )
     parser.add_argument(
         "--glyph-set",
         choices=["digits", "letters", "signs", "all", "none"],

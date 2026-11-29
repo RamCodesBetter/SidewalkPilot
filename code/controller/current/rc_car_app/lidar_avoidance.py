@@ -65,21 +65,15 @@ def governor_target(front_m: float) -> float:
         return C.LIDAR_GOV_MIN_PWM
     if front_m >= C.LIDAR_GOV_FULL_M:
         return C.AUTONOMOUS_CRUISE_PWM
-    fraction = (front_m - C.LIDAR_GOV_STOP_M) / (
-        C.LIDAR_GOV_FULL_M - C.LIDAR_GOV_STOP_M
-    )
-    return C.LIDAR_GOV_MIN_PWM + fraction * (
-        C.AUTONOMOUS_CRUISE_PWM - C.LIDAR_GOV_MIN_PWM
-    )
+    fraction = (front_m - C.LIDAR_GOV_STOP_M) / (C.LIDAR_GOV_FULL_M - C.LIDAR_GOV_STOP_M)
+    return C.LIDAR_GOV_MIN_PWM + fraction * (C.AUTONOMOUS_CRUISE_PWM - C.LIDAR_GOV_MIN_PWM)
 
 
 def evaluate(scan, enabled: bool = True, scan_fresh: bool = True) -> dict:
     """Return the center-corridor throttle/stop decision for manual or autonomous use."""
     front_m = center_forward_distance(scan)
     occupancy = "C" if front_m <= C.LIDAR_GOV_FULL_M else ""
-    emergency_occupancy = (
-        "C" if front_m <= C.LIDAR_OVERRIDE_EMERGENCY_STOP_M else ""
-    )
+    emergency_occupancy = "C" if front_m <= C.LIDAR_OVERRIDE_EMERGENCY_STOP_M else ""
 
     if not enabled:
         return {

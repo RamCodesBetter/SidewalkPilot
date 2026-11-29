@@ -28,14 +28,7 @@ import numpy as np
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[3]
-SERVER = (
-    REPO_ROOT
-    / "code"
-    / "controller"
-    / "current"
-    / "rc_car_app"
-    / "jetson_inference_server.py"
-)
+SERVER = REPO_ROOT / "code" / "controller" / "current" / "rc_car_app" / "jetson_inference_server.py"
 CLIENT_DIR = SERVER.parent
 DEFAULT_IMAGES = SCRIPT_DIR.parent / "mini_test_dataset"
 DEFAULT_MODEL_DIRS = [
@@ -87,16 +80,12 @@ def _load_frames(image_dir: Path) -> tuple[list[np.ndarray], str]:
     manifest = json.loads((image_dir / "manifest.json").read_text(encoding="utf-8"))
     records = manifest.get("records", [])
     if not records:
-        raise SystemExit(
-            f"No mini test dataset records in {image_dir / 'manifest.json'}"
-        )
+        raise SystemExit(f"No mini test dataset records in {image_dir / 'manifest.json'}")
     frames = []
     for record in records:
         frame = cv2.imread(str(image_dir / str(record["file"])), cv2.IMREAD_COLOR)
         if frame is None:
-            raise SystemExit(
-                f"Could not decode mini test dataset image {record['file']}"
-            )
+            raise SystemExit(f"Could not decode mini test dataset image {record['file']}")
         frames.append(cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_CUBIC))
     return frames, _mini_dataset_hash(records, image_dir)
 
@@ -105,9 +94,7 @@ def _wait_for_server(port: int, process: subprocess.Popen[Any], timeout: float) 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(
-                f"Inference server exited with code {process.returncode}"
-            )
+            raise RuntimeError(f"Inference server exited with code {process.returncode}")
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.1):
                 return
@@ -135,9 +122,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     model_dirs = [path.expanduser().resolve() for path in args.models_dir]
     models = _discover_models(model_dirs)
     released_models_dir = (REPO_ROOT / "code" / "ai_models").resolve()
-    extra_model_dirs = [
-        directory for directory in model_dirs if directory != released_models_dir
-    ]
+    extra_model_dirs = [directory for directory in model_dirs if directory != released_models_dir]
     if len(extra_model_dirs) > 1:
         raise SystemExit(
             "The production inference server accepts one extra model directory; "
@@ -146,9 +131,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if args.versions.strip().lower() == "all":
         versions = sorted(models, key=_version_key)
     else:
-        versions = [
-            value.strip() for value in args.versions.split(",") if value.strip()
-        ]
+        versions = [value.strip() for value in args.versions.split(",") if value.strip()]
     missing = [version for version in versions if version not in models]
     if missing:
         raise SystemExit(f"Missing ONNX models: {missing}")
@@ -185,10 +168,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             _wait_for_server(args.port, process, args.timeout)
             reports = []
             for model_index, version in enumerate(versions, start=1):
-                print(
-                    f"[{model_index:02d}/{len(versions):02d}] "
-                    f"runtime path v{version}"
-                )
+                print(f"[{model_index:02d}/{len(versions):02d}] runtime path v{version}")
                 history = [90.0, 90.0, 90.0]
                 for index in range(args.warmup):
                     result = client.infer(
@@ -223,8 +203,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                         "series": int(version.split(".", 1)[0]),
                         "model_path": str(models[version]),
                         "model_sha256": _sha256(models[version]),
-                        "model_size_mib": models[version].stat().st_size
-                        / (1024.0 * 1024.0),
+                        "model_size_mib": models[version].stat().st_size / (1024.0 * 1024.0),
                         "warmup_runs": args.warmup,
                         "measured_runs": args.runs,
                         "input_bgr_shape": [1, 720, 1280, 3],
@@ -267,9 +246,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     }
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"Saved runtime-path report: {output}")
     return report
 
@@ -278,9 +255,7 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if args.runs <= 0 or args.warmup < 0:
         raise SystemExit("--runs must be positive and --warmup cannot be negative")
     if args.status_runs <= 0 or args.status_warmup < 0:
-        raise SystemExit(
-            "--status-runs must be positive and --status-warmup cannot be negative"
-        )
+        raise SystemExit("--status-runs must be positive and --status-warmup cannot be negative")
     if args.target_hz <= 0.0:
         raise SystemExit("--target-hz must be positive")
     versions = [value.strip() for value in args.versions.split(",") if value.strip()]
@@ -303,9 +278,7 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     try:
         for index in range(args.status_warmup + args.status_runs):
             if not client.poll_status():
-                raise RuntimeError(
-                    f"Status request failed for {args.host}:{args.port}"
-                )
+                raise RuntimeError(f"Status request failed for {args.host}:{args.port}")
             if index >= args.status_warmup:
                 status_ms.append(client.status_round_trip_ms)
     finally:
@@ -376,9 +349,7 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 "jpeg_encode_ms": _stats(encode_ms),
                 "socket_round_trip_ms": _stats(socket_ms),
                 "server_preprocess_and_model_ms": _stats(server_ms),
-                "transport_decode_and_reply_ms": _stats(
-                    transport_decode_reply_ms
-                ),
+                "transport_decode_and_reply_ms": _stats(transport_decode_reply_ms),
                 "total_inference_request_ms": total_stats,
                 "sequential_request_ips": sequential_ips,
                 "payload_mbps_at_target_hz": (
@@ -425,13 +396,10 @@ def run_remote_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     }
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     status = report["status_round_trip_ms"]
     print(
-        f"Status RTT p50/p95/p99: {status['median']:.2f}/"
-        f"{status['p95']:.2f}/{status['p99']:.2f} ms"
+        f"Status RTT p50/p95/p99: {status['median']:.2f}/{status['p95']:.2f}/{status['p99']:.2f} ms"
     )
     print(f"Saved remote runtime-path report: {output}")
     return report
@@ -472,11 +440,7 @@ def compare_reports(args: argparse.Namespace) -> None:
             f"{total_reduction:9.1f} {pi_server:10.2f} {jet_server:10.2f} "
             f"{server_reduction:10.1f}"
         )
-        group = (
-            "Series 1/2"
-            if int(version.split(".", 1)[0]) <= 2
-            else "Series 3/4"
-        )
+        group = "Series 1/2" if int(version.split(".", 1)[0]) <= 2 else "Series 3/4"
         family[group].append((total_reduction, server_reduction))
     print("\nFamily means (each model weighted equally)")
     for name, values in family.items():

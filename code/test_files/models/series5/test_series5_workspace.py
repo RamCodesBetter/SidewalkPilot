@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools"
 sys.path.insert(0, str(ROOT))
 from workspace import activate, source_path
+
 activate()
 from label_grounded_sam2 import DEFAULT_SOURCE
 
@@ -15,17 +16,30 @@ from label_grounded_sam2 import DEFAULT_SOURCE
 class WorkspaceTests(unittest.TestCase):
     def test_entry_points_work_from_an_unrelated_directory(self):
         paths = [ROOT.parent / f"series_5_{name}_sidewalkpilot_trainer.py" for name in "ABCE"]
-        paths += [source_path(f"{name}.py") for name in (
-            "convert_series5_checkpoint_to_onnx", "screen_full_inventory",
-            "package_model_lab", "serve_df_history", "prepare_series5_pseudo_dataset")]
+        paths += [
+            source_path(f"{name}.py")
+            for name in (
+                "convert_series5_checkpoint_to_onnx",
+                "screen_full_inventory",
+                "package_model_lab",
+                "serve_df_history",
+                "prepare_series5_pseudo_dataset",
+            )
+        ]
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         with tempfile.TemporaryDirectory() as directory:
             for path in paths:
                 with self.subTest(script=path.name):
-                    result = subprocess.run([sys.executable, str(path), "--help"], cwd=directory,
-                                            env=env, capture_output=True, text=True, timeout=60)
+                    result = subprocess.run(
+                        [sys.executable, str(path), "--help"],
+                        cwd=directory,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("usage:", result.stdout.lower())
 

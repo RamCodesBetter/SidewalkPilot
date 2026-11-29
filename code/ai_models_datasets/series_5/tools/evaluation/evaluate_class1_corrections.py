@@ -3,8 +3,10 @@
 
 import sys as _sys
 from pathlib import Path as _Path
+
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 import workspace as _workspace
+
 _workspace.activate()
 
 import argparse
@@ -30,9 +32,15 @@ def decode_runs(runs, shape):
     pixels = np.empty(size, dtype=np.uint8)
     offset = 0
     for value, count in zip(runs[::2], runs[1::2]):
-        if type(value) is not int or value not in (0, 1, 255) or type(count) is not int or count <= 0 or offset + count > size:
+        if (
+            type(value) is not int
+            or value not in (0, 1, 255)
+            or type(count) is not int
+            or count <= 0
+            or offset + count > size
+        ):
             raise ValueError("Invalid reference pixel run")
-        pixels[offset:offset + count] = value
+        pixels[offset : offset + count] = value
         offset += count
     if offset != size:
         raise ValueError("Incomplete reference pixel runs")
@@ -45,19 +53,23 @@ def metric_counts(prediction, reference):
     if not np.isin(reference, (0, 1, 255)).all():
         raise ValueError("Invalid reference labels")
     positive, negative = reference == 1, reference == 0
-    return {"tp": int(np.count_nonzero(prediction & positive)),
-            "fp": int(np.count_nonzero(prediction & negative)),
-            "fn": int(np.count_nonzero(~prediction & positive)),
-            "tn": int(np.count_nonzero(~prediction & negative)),
-            "ignored": int(np.count_nonzero(reference == 255))}
+    return {
+        "tp": int(np.count_nonzero(prediction & positive)),
+        "fp": int(np.count_nonzero(prediction & negative)),
+        "fn": int(np.count_nonzero(~prediction & positive)),
+        "tn": int(np.count_nonzero(~prediction & negative)),
+        "ignored": int(np.count_nonzero(reference == 255)),
+    }
 
 
 def ratios(counts):
     tp, fp, fn = (counts[k] for k in ("tp", "fp", "fn"))
-    return {"iou": tp / (tp + fp + fn) if tp + fp + fn else None,
-            "precision": tp / (tp + fp) if tp + fp else None,
-            "recall": tp / (tp + fn) if tp + fn else None,
-            "f1": 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else None}
+    return {
+        "iou": tp / (tp + fp + fn) if tp + fp + fn else None,
+        "precision": tp / (tp + fp) if tp + fp else None,
+        "recall": tp / (tp + fn) if tp + fn else None,
+        "f1": 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else None,
+    }
 
 
 def metrics(prediction, reference):
@@ -75,12 +87,16 @@ def candidate_diagnostics(candidates, reference):
     detection, scores = tied[0]
     class1 = [s["iou"] for d, s in scored if d["class_id"] == 1]
     best_class1 = max(class1) if class1 else None
-    return {"candidate": detection["raw_sam_mask"], "assigned_class": detection["class_id"],
-            "phrase": detection["phrase"], "metrics": scores,
-            "equally_best_class_ids": sorted({d["class_id"] for d, _ in tied}),
-            "best_class1_iou": best_class1,
-            "class1_iou_gap": best_score - best_class1 if best_class1 is not None else None,
-            "note": "Representative candidate may tie across class IDs; do not count it as a unique wrong-class assignment."}
+    return {
+        "candidate": detection["raw_sam_mask"],
+        "assigned_class": detection["class_id"],
+        "phrase": detection["phrase"],
+        "metrics": scores,
+        "equally_best_class_ids": sorted({d["class_id"] for d, _ in tied}),
+        "best_class1_iou": best_class1,
+        "class1_iou_gap": best_score - best_class1 if best_class1 is not None else None,
+        "note": "Representative candidate may tie across class IDs; do not count it as a unique wrong-class assignment.",
+    }
 
 
 def read_mask(path, shape, allowed):
@@ -105,9 +121,16 @@ def load_references(path, selection, include_drafts):
     baseline = Path(selection["baseline"])
     manifest = json.loads((baseline / "manifest.json").read_text())
     key = "sp-review:" + manifest["created_utc"] + ":" + manifest["contract"]["source_names_sha256"]
-    if value.get("schema") != "sidewalkpilot-class1-corrections-v1" or value.get("dataset_key") != key:
+    if (
+        value.get("schema") != "sidewalkpilot-class1-corrections-v1"
+        or value.get("dataset_key") != key
+    ):
         raise ValueError("Correction export belongs to another dataset/schema")
-    if value.get("annotation_scope") != {"kind": "binary_class_reference", "positive_class_id": 1, "not_a_12_class_mask": True}:
+    if value.get("annotation_scope") != {
+        "kind": "binary_class_reference",
+        "positive_class_id": 1,
+        "not_a_12_class_mask": True,
+    }:
         raise ValueError("Expected binary class-1 references")
     entries = value.get("entries")
     if not isinstance(entries, list) or len(entries) != len(selection["images"]):
@@ -120,12 +143,18 @@ def load_references(path, selection, include_drafts):
     result = []
     for frame in selection["frames"]:
         row, record = by_name[frame["image"]], frame["record"]
-        if row.get("source_sha256") != record["source_sha256"] or row.get("base_mask_sha256") != record["mask_sha256"] or row.get("size") != record["size"]:
+        if (
+            row.get("source_sha256") != record["source_sha256"]
+            or row.get("base_mask_sha256") != record["mask_sha256"]
+            or row.get("size") != record["size"]
+        ):
             raise ValueError("Reference source/proposal hash or dimensions differ")
         if row.get("status") not in ("draft", "reviewed"):
             raise ValueError("Invalid reference status")
         if row["status"] != "reviewed" and not include_drafts:
-            raise ValueError("Export contains drafts; explicit --include-drafts required for provisional analysis")
+            raise ValueError(
+                "Export contains drafts; explicit --include-drafts required for provisional analysis"
+            )
         for key in ("created_utc", "updated_utc"):
             if not isinstance(row.get(key), str):
                 raise ValueError("Missing reference timestamp")
@@ -161,36 +190,60 @@ def automatic_masks(audit, number, frame, shape, cfg, taxonomy):
             if detection["accepted"]:
                 accepted |= mask
         if detection["accepted"]:
-            candidates.append((cid, mask, detection["detector_score"] * min(detection["sam_quality"], 1.0)))
-    composed = compose_mask(candidates, shape, taxonomy, cfg["class_conflict_margin"], cfg["overlap_mode"])
-    for kind, expected in (("raw-sidewalk-union", raw), ("accepted-sidewalk-union", accepted), ("composed", composed)):
+            candidates.append(
+                (cid, mask, detection["detector_score"] * min(detection["sam_quality"], 1.0))
+            )
+    composed = compose_mask(
+        candidates, shape, taxonomy, cfg["class_conflict_margin"], cfg["overlap_mode"]
+    )
+    for kind, expected in (
+        ("raw-sidewalk-union", raw),
+        ("accepted-sidewalk-union", accepted),
+        ("composed", composed),
+    ):
         path = root / "masks" / f"{number:02d}-{kind}.png"
         actual = read_mask(path, shape, (*range(12), 255))
         if not np.array_equal(actual if kind == "composed" else actual == 1, expected):
             raise ValueError("Saved stage mask differs from reconstructed candidates")
         hashes[str(path.relative_to(audit))] = sha256(path)
-    return {"automatic_raw_union": raw, "automatic_accepted_union": accepted, "automatic_composed": composed == 1}, composed, all_masks, hashes
+    return (
+        {
+            "automatic_raw_union": raw,
+            "automatic_accepted_union": accepted,
+            "automatic_composed": composed == 1,
+        },
+        composed,
+        all_masks,
+        hashes,
+    )
 
 
 def overlay(image, labels):
     rgb = np.array(image, dtype=np.float32)
     for value, color in ((1, (50, 197, 144)), (255, (237, 182, 73))):
         hit = labels == value
-        rgb[hit] = .55 * rgb[hit] + .45 * np.asarray(color)
+        rgb[hit] = 0.55 * rgb[hit] + 0.45 * np.asarray(color)
     return Image.fromarray(rgb.astype(np.uint8))
 
 
 def panel(path, image, reference, predictions, heading):
-    views = [("SOURCE", image), ("USER REFERENCE (export status: draft unless noted)", overlay(image, reference))]
+    views = [
+        ("SOURCE", image),
+        ("USER REFERENCE (export status: draft unless noted)", overlay(image, reference)),
+    ]
     for key in ("assisted_v16", "automatic_raw_union", "automatic_composed"):
         score = metrics(predictions[key], reference)["iou"]
         label = f"{key}: IoU {score:.3f}" if score is not None else f"{key}: IoU undefined"
         views.append((label, overlay(image, predictions[key].astype(np.uint8))))
     error = np.array(image, dtype=np.float32)
-    for hit, color in (((reference == 1) & ~predictions["automatic_composed"], (255, 163, 48)),
-                       ((reference == 0) & predictions["automatic_composed"], (234, 62, 147))):
-        error[hit] = .35 * error[hit] + .65 * np.asarray(color)
-    views.append(("COMPOSED ERRORS: orange=missed, pink=extra", Image.fromarray(error.astype(np.uint8))))
+    for hit, color in (
+        ((reference == 1) & ~predictions["automatic_composed"], (255, 163, 48)),
+        ((reference == 0) & predictions["automatic_composed"], (234, 62, 147)),
+    ):
+        error[hit] = 0.35 * error[hit] + 0.65 * np.asarray(color)
+    views.append(
+        ("COMPOSED ERRORS: orange=missed, pink=extra", Image.fromarray(error.astype(np.uint8)))
+    )
     canvas = Image.new("RGB", (1280, 1180), "white")
     draw = ImageDraw.Draw(canvas)
     draw.text((8, 5), heading, fill="black")
@@ -205,21 +258,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corrections", type=Path, required=True)
     parser.add_argument("--audit", type=Path, required=True)
-    parser.add_argument("--taxonomy", type=Path, required=True, help="Frozen taxonomy used by the automatic-stage audit")
+    parser.add_argument(
+        "--taxonomy",
+        type=Path,
+        required=True,
+        help="Frozen taxonomy used by the automatic-stage audit",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--include-drafts", action="store_true")
     parser.add_argument("--completion-note", default="")
     args = parser.parse_args()
     selection_path = args.audit / "comparison" / "selection.json"
     selection = json.loads(selection_path.read_text())
-    if tuple(f["prior_index"] for f in selection["frames"]) != INDICES or selection["images"] != [f["image"] for f in selection["frames"]]:
+    if tuple(f["prior_index"] for f in selection["frames"]) != INDICES or selection["images"] != [
+        f["image"] for f in selection["frames"]
+    ]:
         raise ValueError("Unexpected audit selection")
     baseline, source = Path(selection["baseline"]), Path(selection["source"])
     if sha256(baseline / "manifest.json") != selection["baseline_manifest_sha256"]:
         raise ValueError("Baseline manifest changed")
     config = json.loads((args.audit / "automatic-stages" / "config.json").read_text())
     taxonomy_path = args.taxonomy
-    if config["selection_sha256"] != sha256(selection_path) or config["taxonomy_sha256"] != sha256(taxonomy_path):
+    if config["selection_sha256"] != sha256(selection_path) or config["taxonomy_sha256"] != sha256(
+        taxonomy_path
+    ):
         raise ValueError("Stage trace inputs do not match")
     if config["labeler_sha256"] != sha256(_workspace.source_path("label_grounded_sam2.py")):
         raise ValueError("Composition helper changed since audit")
@@ -236,20 +298,31 @@ def main():
         (out / folder).mkdir()
     shutil.copy2(args.corrections, out / "original-corrections.json")
     shutil.copy2(Path(__file__), out / Path(__file__).name)
-    hashes = {str(selection_path): sha256(selection_path), str(args.corrections): sha256(args.corrections),
-              str(taxonomy_path): sha256(taxonomy_path), str(baseline / "manifest.json"): sha256(baseline / "manifest.json")}
-    report = {"created_utc": utc_now(), "exported_utc": export["exported_utc"],
-              "export_status_counts": dict(Counter(r[1]["status"] for r in references)),
-              "completion_note": args.completion_note, "original_statuses_modified": False,
-              "provisional": any(r[1]["status"] != "reviewed" for r in references),
-              "scope": "Ten purposive development frames, not an independent accuracy estimate. References were edited from assisted-v16 proposals, which may bias comparison toward that baseline.",
-              "prediction_policy": "Only class 1 predicts sidewalk. Other IDs, including predicted ignore=255, are not positive. Only reference=255 is excluded; missed sidewalk in unassigned predictions remains a false negative.",
-              "oracle_note": "Best single candidate selected using the reference is diagnostic only, not an executable automatic policy or a measured improvement.",
-              "runner_sha256": sha256(Path(__file__)), "images": []}
+    hashes = {
+        str(selection_path): sha256(selection_path),
+        str(args.corrections): sha256(args.corrections),
+        str(taxonomy_path): sha256(taxonomy_path),
+        str(baseline / "manifest.json"): sha256(baseline / "manifest.json"),
+    }
+    report = {
+        "created_utc": utc_now(),
+        "exported_utc": export["exported_utc"],
+        "export_status_counts": dict(Counter(r[1]["status"] for r in references)),
+        "completion_note": args.completion_note,
+        "original_statuses_modified": False,
+        "provisional": any(r[1]["status"] != "reviewed" for r in references),
+        "scope": "Ten purposive development frames, not an independent accuracy estimate. References were edited from assisted-v16 proposals, which may bias comparison toward that baseline.",
+        "prediction_policy": "Only class 1 predicts sidewalk. Other IDs, including predicted ignore=255, are not positive. Only reference=255 is excluded; missed sidewalk in unassigned predictions remains a false negative.",
+        "oracle_note": "Best single candidate selected using the reference is diagnostic only, not an executable automatic policy or a measured improvement.",
+        "runner_sha256": sha256(Path(__file__)),
+        "images": [],
+    }
     taxonomy = json.loads(taxonomy_path.read_text())
     for number, (frame, row, reference) in enumerate(references, 1):
         shape = reference.shape
-        predictions, composed, candidates, candidate_hashes = automatic_masks(args.audit, number, frame, shape, config["automatic_recipe"], taxonomy)
+        predictions, composed, candidates, candidate_hashes = automatic_masks(
+            args.audit, number, frame, shape, config["automatic_recipe"], taxonomy
+        )
         hashes.update({str(args.audit / k): v for k, v in candidate_hashes.items()})
         base_path = safe_file(baseline, frame["record"]["mask"])
         predictions["assisted_v16"] = read_mask(base_path, shape, (1, 255)) == 1
@@ -259,28 +332,58 @@ def main():
         lost = predictions["automatic_accepted_union"] & ~predictions["automatic_composed"]
         reference_path = out / "references" / (Path(frame["image"]).stem + ".png")
         Image.fromarray(reference).save(reference_path)
-        summary = {"image": frame["image"], "prior_index": frame["prior_index"], "export_status": row["status"],
-                   "reference": {"path": str(reference_path.relative_to(out)), "sha256": sha256(reference_path), "pixels_sha256": row["pixels_sha256"],
-                                 "positive_pixels": int((reference == 1).sum()), "negative_pixels": int((reference == 0).sum()), "uncertain_pixels": int((reference == 255).sum())},
-                   "changed_from_seed_pixels": int(np.count_nonzero(reference != predictions["assisted_v16"].astype(np.uint8))),
-                   "added_sidewalk_pixels": int(np.count_nonzero((reference == 1) & ~predictions["assisted_v16"])),
-                   "removed_sidewalk_pixels": int(np.count_nonzero((reference == 0) & predictions["assisted_v16"])),
-                   "metrics": {k: metrics(v, reference) for k, v in predictions.items()},
-                   "composition_lost_true_sidewalk": int(np.count_nonzero(lost & (reference == 1))),
-                   "composition_removed_false_sidewalk": int(np.count_nonzero(lost & (reference == 0))),
-                   "composed_unassigned_valid_pixels": int(np.count_nonzero((composed == 255) & (reference != 255))),
-                   "oracle_best_single_any_class": best}
-        write_json(out / "records" / f"{number:02d}.json", {**summary, "annotation": {k:v for k,v in row.items() if k != "pixels_rle"}})
+        summary = {
+            "image": frame["image"],
+            "prior_index": frame["prior_index"],
+            "export_status": row["status"],
+            "reference": {
+                "path": str(reference_path.relative_to(out)),
+                "sha256": sha256(reference_path),
+                "pixels_sha256": row["pixels_sha256"],
+                "positive_pixels": int((reference == 1).sum()),
+                "negative_pixels": int((reference == 0).sum()),
+                "uncertain_pixels": int((reference == 255).sum()),
+            },
+            "changed_from_seed_pixels": int(
+                np.count_nonzero(reference != predictions["assisted_v16"].astype(np.uint8))
+            ),
+            "added_sidewalk_pixels": int(
+                np.count_nonzero((reference == 1) & ~predictions["assisted_v16"])
+            ),
+            "removed_sidewalk_pixels": int(
+                np.count_nonzero((reference == 0) & predictions["assisted_v16"])
+            ),
+            "metrics": {k: metrics(v, reference) for k, v in predictions.items()},
+            "composition_lost_true_sidewalk": int(np.count_nonzero(lost & (reference == 1))),
+            "composition_removed_false_sidewalk": int(np.count_nonzero(lost & (reference == 0))),
+            "composed_unassigned_valid_pixels": int(
+                np.count_nonzero((composed == 255) & (reference != 255))
+            ),
+            "oracle_best_single_any_class": best,
+        }
+        write_json(
+            out / "records" / f"{number:02d}.json",
+            {**summary, "annotation": {k: v for k, v in row.items() if k != "pixels_rle"}},
+        )
         with Image.open(source / frame["image"]) as image:
-            panel(out / "panels" / f"{number:02d}.jpg", image.convert("RGB"), reference, predictions,
-                  f'{number:02d} / prior {frame["prior_index"]}: {frame["image"]} / {row["status"]}')
+            panel(
+                out / "panels" / f"{number:02d}.jpg",
+                image.convert("RGB"),
+                reference,
+                predictions,
+                f"{number:02d} / prior {frame['prior_index']}: {frame['image']} / {row['status']}",
+            )
         report["images"].append(summary)
     aggregate = {}
     for variant in report["images"][0]["metrics"]:
         scores = [r["metrics"][variant] for r in report["images"]]
         total = {k: sum(s[k] for s in scores) for k in ("tp", "fp", "fn", "tn", "ignored")}
-        aggregate[variant] = {"micro": {**total, **ratios(total)},
-                              "macro_iou": float(np.mean([s["iou"] for s in scores if s["iou"] is not None])) if any(s["iou"] is not None for s in scores) else None}
+        aggregate[variant] = {
+            "micro": {**total, **ratios(total)},
+            "macro_iou": float(np.mean([s["iou"] for s in scores if s["iou"] is not None]))
+            if any(s["iou"] is not None for s in scores)
+            else None,
+        }
     report["aggregate"] = aggregate
     for path, expected in hashes.items():
         if sha256(Path(path)) != expected:
@@ -288,12 +391,48 @@ def main():
     report["input_sha256"] = hashes
     write_json(out / "report.json", report)
     with (out / "per-image.csv").open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["image", "prior_index", "export_status", "variant", "tp", "fp", "fn", "tn", "ignored", "iou", "precision", "recall", "f1"])
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "image",
+                "prior_index",
+                "export_status",
+                "variant",
+                "tp",
+                "fp",
+                "fn",
+                "tn",
+                "ignored",
+                "iou",
+                "precision",
+                "recall",
+                "f1",
+            ],
+        )
         writer.writeheader()
         for row in report["images"]:
             for variant, values in row["metrics"].items():
-                writer.writerow({"image": row["image"], "prior_index": row["prior_index"], "export_status": row["export_status"], "variant": variant, **values})
-    print(json.dumps({"output": str(out), "images": len(references), "statuses": report["export_status_counts"], "provisional": report["provisional"], "aggregate": aggregate}, indent=2))
+                writer.writerow(
+                    {
+                        "image": row["image"],
+                        "prior_index": row["prior_index"],
+                        "export_status": row["export_status"],
+                        "variant": variant,
+                        **values,
+                    }
+                )
+    print(
+        json.dumps(
+            {
+                "output": str(out),
+                "images": len(references),
+                "statuses": report["export_status_counts"],
+                "provisional": report["provisional"],
+                "aggregate": aggregate,
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

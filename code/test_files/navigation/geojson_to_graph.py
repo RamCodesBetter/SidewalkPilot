@@ -60,7 +60,7 @@ OVERRIDE_FILE = ROOT / "house_stop_overrides.json"
 def label(i):
     base = len(ALNUM)
     if LABEL_MODE == "3":
-        if i >= base ** 3:
+        if i >= base**3:
             raise ValueError("Too many nodes for 3-character alphanumeric IDs")
         region = i // REGION_SIZE
         suffix = i % (base * base)
@@ -68,10 +68,10 @@ def label(i):
 
     unique_base = len(ALNUM)
     region_base = len(REGION_LETTERS)
-    region_size = unique_base ** 2
+    region_size = unique_base**2
     region = i // region_size
     unique = i % region_size
-    if region >= region_base ** 2:
+    if region >= region_base**2:
         raise ValueError("Too many nodes for 4-character region/unique IDs")
     return (
         f"{REGION_LETTERS[region // region_base]}"
@@ -416,7 +416,9 @@ def nearest_way_point(point, way_points):
 def nearest_road(point, ways, street=None):
     normalized_street = normalize_name(street)
     road_ways = [(wid, way) for wid, way in ways.items() if is_road_way(way)]
-    named_candidates = [(wid, way) for wid, way in road_ways if normalize_name(way["name"]) == normalized_street]
+    named_candidates = [
+        (wid, way) for wid, way in road_ways if normalize_name(way["name"]) == normalized_street
+    ]
 
     best_any = (None, None, None, float("inf"), 0)
     for wid, way in road_ways:
@@ -438,12 +440,9 @@ def nearest_road(point, ways, street=None):
     # usable pedestrian access is on a small local road/path next to the house.
     # Use the address road when it is plausibly local; otherwise use the nearest
     # physical road so connectors do not fan across the map to an entrance.
-    if (
-        best_named[0] is not None
-        and (
-            best_named[3] <= ADDRESS_ROAD_MAX_DIST_M
-            or best_named[3] <= best_any[3] + ADDRESS_ROAD_MAX_EXTRA_M
-        )
+    if best_named[0] is not None and (
+        best_named[3] <= ADDRESS_ROAD_MAX_DIST_M
+        or best_named[3] <= best_any[3] + ADDRESS_ROAD_MAX_EXTRA_M
     ):
         return best_named
 
@@ -486,7 +485,9 @@ def nearest_sidewalk_to_point(point, ways, preferred_point=None):
     return best
 
 
-def nearest_sidewalk_vertex_to_point(point, ways, preferred_point=None, road_segment=None, preferred_side=0):
+def nearest_sidewalk_vertex_to_point(
+    point, ways, preferred_point=None, road_segment=None, preferred_side=0
+):
     best = None
     best_score = float("inf")
     for wid, way in ways.items():
@@ -509,7 +510,9 @@ def nearest_sidewalk_vertex_to_point(point, ways, preferred_point=None, road_seg
     return best
 
 
-def address_road_access_sidewalk(road_id, ways, preferred_point=None, road_segment=None, preferred_side=0):
+def address_road_access_sidewalk(
+    road_id, ways, preferred_point=None, road_segment=None, preferred_side=0
+):
     """Find the sidewalk nearest the address road's access endpoint.
 
     Some short residential courts do not have mapped sidewalks. For those,
@@ -527,7 +530,9 @@ def address_road_access_sidewalk(road_id, ways, preferred_point=None, road_segme
     best_dist = float("inf")
     best_preferred_dist = float("inf")
     for endpoint in (road["nodes"][0], road["nodes"][-1]):
-        candidate = nearest_sidewalk_vertex_to_point(endpoint, ways, preferred_point, road_segment, preferred_side)
+        candidate = nearest_sidewalk_vertex_to_point(
+            endpoint, ways, preferred_point, road_segment, preferred_side
+        )
         if not candidate:
             continue
         preferred_dist = haversine(preferred_point, candidate[2]) if preferred_point else 0.0
@@ -593,8 +598,12 @@ def choose_sidewalk_stop(house, ways, overrides=None):
         if choice:
             return choice
 
-    road_id, _, road_point, road_dist, _ = nearest_address_road(house["point"], ways, house.get("street"))
-    road_name = normalize_name(ways[road_id]["name"]) if road_id else normalize_name(house.get("street"))
+    road_id, _, road_point, road_dist, _ = nearest_address_road(
+        house["point"], ways, house.get("street")
+    )
+    road_name = (
+        normalize_name(ways[road_id]["name"]) if road_id else normalize_name(house.get("street"))
+    )
     house_street = normalize_name(house.get("street"))
     road_segment = None
     house_side = 0
@@ -652,17 +661,21 @@ def choose_sidewalk_stop(house, ways, overrides=None):
     if access_sidewalk:
         access_wid, access_idx, access_projected, access_dist, access_t = access_sidewalk
         access_way = ways[access_wid]
-        address_has_local_sidewalk = (
-            best_related
-            and (
-                normalize_name(access_way["name"]) == house_street
-                or best_related_dist <= LOCAL_HOUSE_SIDEWALK_MAX_M
-            )
+        address_has_local_sidewalk = best_related and (
+            normalize_name(access_way["name"]) == house_street
+            or best_related_dist <= LOCAL_HOUSE_SIDEWALK_MAX_M
         )
         if not address_has_local_sidewalk and access_dist <= ADDRESS_SIDEWALK_MAX_M:
             connector_dist = haversine(house["point"], access_projected)
             if connector_dist <= ADDRESS_ACCESS_MAX_CONNECTOR_M:
-                return (access_wid, access_idx, access_projected, connector_dist, access_t, "address_road_access")
+                return (
+                    access_wid,
+                    access_idx,
+                    access_projected,
+                    connector_dist,
+                    access_t,
+                    "address_road_access",
+                )
 
     if best_related and best_related_dist <= MAX_HOUSE_CONNECTOR_M:
         return (*best_related, "direct")
@@ -874,13 +887,21 @@ def build(ways, houses, overrides=None):
                         "type": "crosswalk" if role == "crosswalk" else way["type"],
                         "street": house.get("street"),
                         "way_role": role,
-                        "crosswalk_endpoint": role == "crosswalk" and segment_index in {0, len(way["nodes"]) - 1},
+                        "crosswalk_endpoint": role == "crosswalk"
+                        and segment_index in {0, len(way["nodes"]) - 1},
                     },
                 )
                 endpoint_ids.append(endpoint_id)
             for endpoint_id in endpoint_ids:
                 endpoint = (nodes[endpoint_id]["lon"], nodes[endpoint_id]["lat"])
-                add_edge(edges, existing_edges, stop_id, endpoint_id, haversine(stop_point, endpoint), "sidewalk_split")
+                add_edge(
+                    edges,
+                    existing_edges,
+                    stop_id,
+                    endpoint_id,
+                    haversine(stop_point, endpoint),
+                    "sidewalk_split",
+                )
 
     add_osm_gap_transfers(nodes, edges, existing_edges)
     add_inferred_crosswalk_transfers(nodes, edges, existing_edges)
@@ -919,9 +940,9 @@ def add_osm_gap_transfers(nodes, edges, existing_edges, threshold_m=OSM_GAP_JOIN
                         continue
                     a_crosswalk = a["type"] == "crosswalk"
                     b_crosswalk = b["type"] == "crosswalk"
-                    if (a.get("way_role") == "house_stop" or b.get("way_role") == "house_stop") and not (
-                        a_crosswalk or b_crosswalk
-                    ):
+                    if (
+                        a.get("way_role") == "house_stop" or b.get("way_role") == "house_stop"
+                    ) and not (a_crosswalk or b_crosswalk):
                         continue
                     if a.get("way_id") == b.get("way_id"):
                         continue
@@ -1016,10 +1037,10 @@ def add_inferred_crosswalk_transfers(
             connected_ids.update(component)
 
 
-
-
 def parse_args():
-    parser = argparse.ArgumentParser(description="Build a sidewalk navigation graph from exported OSM GeoJSON.")
+    parser = argparse.ArgumentParser(
+        description="Build a sidewalk navigation graph from exported OSM GeoJSON."
+    )
     parser.add_argument("--input", default=INPUT_GEOJSON, help="Input GeoJSON file")
     parser.add_argument("--output", default=OUTPUT_GRAPH, help="Output graph JSON file")
     parser.add_argument(
@@ -1045,8 +1066,18 @@ def main():
     nodes, edges = build(ways, houses, overrides)
     home_key = normalize_address_key("2019 264th Place Southeast")
     dest_key = normalize_address_key("2028 263rd Place Southeast")
-    home = [nid for nid, node in nodes.items() if node.get("type") == "house" and normalize_address_key(f"{node.get('house', '')} {node.get('street', '')}") == home_key]
-    dest = [nid for nid, node in nodes.items() if node.get("type") == "house" and normalize_address_key(f"{node.get('house', '')} {node.get('street', '')}") == dest_key]
+    home = [
+        nid
+        for nid, node in nodes.items()
+        if node.get("type") == "house"
+        and normalize_address_key(f"{node.get('house', '')} {node.get('street', '')}") == home_key
+    ]
+    dest = [
+        nid
+        for nid, node in nodes.items()
+        if node.get("type") == "house"
+        and normalize_address_key(f"{node.get('house', '')} {node.get('street', '')}") == dest_key
+    ]
     with open(OUTPUT_GRAPH, "w") as f:
         json.dump(
             {

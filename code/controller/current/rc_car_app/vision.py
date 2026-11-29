@@ -105,6 +105,7 @@ except ImportError:
     Picamera2 = None
     Transform = None
 
+
 class _PiCameraCapture:
     def __init__(self, camera_num):
         self.camera_num = camera_num
@@ -126,7 +127,9 @@ class _PiCameraCapture:
             "controls": {"FrameRate": float(CAMERA_FPS)},
         }
         if Transform is not None:
-            config_kwargs["transform"] = Transform(hflip=PI_CAMERA_ROTATE_180, vflip=PI_CAMERA_ROTATE_180)
+            config_kwargs["transform"] = Transform(
+                hflip=PI_CAMERA_ROTATE_180, vflip=PI_CAMERA_ROTATE_180
+            )
         config = self.camera.create_video_configuration(**config_kwargs)
         self.camera.configure(config)
         self.camera.start()
@@ -149,6 +152,7 @@ class _PiCameraCapture:
         self.camera = None
         self.started = False
         if camera is not None:
+
             def close_camera():
                 try:
                     camera.stop()
@@ -276,7 +280,10 @@ def _extract_yolo_component(frame, model):
     roi_height, roi_width = roi.shape[:2]
 
     confs = None
-    if getattr(result, "boxes", None) is not None and getattr(result.boxes, "conf", None) is not None:
+    if (
+        getattr(result, "boxes", None) is not None
+        and getattr(result.boxes, "conf", None) is not None
+    ):
         confs = result.boxes.conf.detach().cpu().numpy()
 
     for idx, mask_tensor in enumerate(masks.data):
@@ -487,10 +494,7 @@ def estimate_path_bias_from_frame(frame):
     a = lab[:, :, 1].astype(np.float32) - 128.0
     b = lab[:, :, 2].astype(np.float32) - 128.0
     chroma = np.sqrt((a * a) + (b * b))
-    bgr_spread = (
-        roi.astype(np.float32).max(axis=2)
-        - roi.astype(np.float32).min(axis=2)
-    )
+    bgr_spread = roi.astype(np.float32).max(axis=2) - roi.astype(np.float32).min(axis=2)
 
     neutral_mask = (chroma < 18.0).astype(np.uint8) * 255
     low_color_spread_mask = (bgr_spread < 55.0).astype(np.uint8) * 255
@@ -501,7 +505,9 @@ def estimate_path_bias_from_frame(frame):
     candidate_mask = cv2.morphologyEx(candidate_mask, cv2.MORPH_OPEN, kernel)
     candidate_mask = cv2.morphologyEx(candidate_mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     seeded_mask, seeded_score = _extract_seeded_component(candidate_mask, roi_width, roi_height)
-    component_mask, component_score = _find_sidewalk_component(candidate_mask, roi_width, roi_height)
+    component_mask, component_score = _find_sidewalk_component(
+        candidate_mask, roi_width, roi_height
+    )
 
     if seeded_mask is not None:
         if component_mask is None:
@@ -539,11 +545,18 @@ def estimate_path_bias_from_frame(frame):
                 / 180.0,
             )
             coverage_bonus = min(0.25, component_score / 2.5)
-            width_bonus = 0.25 if 0.24 <= width_ratio <= 0.9 else max(0.0, 0.08 - abs(width_ratio - 0.45))
-            perspective_bonus = 0.18 if 0.35 <= mask_edges["width_ratio_top_to_bottom"] <= 0.95 else 0.0
+            width_bonus = (
+                0.25 if 0.24 <= width_ratio <= 0.9 else max(0.0, 0.08 - abs(width_ratio - 0.45))
+            )
+            perspective_bonus = (
+                0.18 if 0.35 <= mask_edges["width_ratio_top_to_bottom"] <= 0.95 else 0.0
+            )
             mask_confidence = max(
                 0.0,
-                min(0.92, 0.28 + coverage_bonus + width_bonus + perspective_bonus - stability_penalty),
+                min(
+                    0.92,
+                    0.28 + coverage_bonus + width_bonus + perspective_bonus - stability_penalty,
+                ),
             )
 
     fallback_edges = _edge_fallback(normalized)
@@ -612,7 +625,9 @@ def annotate_sidewalk_edges(frame, analysis):
     corridor_center_x = analysis.get("corridor_center_x")
 
     if left_edge_x is not None:
-        cv2.rectangle(annotated, (left_edge_x - 8, roi_top), (left_edge_x + 8, roi_bottom), (0, 255, 0), 2)
+        cv2.rectangle(
+            annotated, (left_edge_x - 8, roi_top), (left_edge_x + 8, roi_bottom), (0, 255, 0), 2
+        )
         cv2.putText(
             annotated,
             "Left sidewalk edge",
@@ -625,7 +640,9 @@ def annotate_sidewalk_edges(frame, analysis):
         )
 
     if right_edge_x is not None:
-        cv2.rectangle(annotated, (right_edge_x - 8, roi_top), (right_edge_x + 8, roi_bottom), (0, 200, 255), 2)
+        cv2.rectangle(
+            annotated, (right_edge_x - 8, roi_top), (right_edge_x + 8, roi_bottom), (0, 200, 255), 2
+        )
         cv2.putText(
             annotated,
             "Right sidewalk edge",
@@ -660,8 +677,12 @@ def annotate_sidewalk_edges(frame, analysis):
     ]
     y = 25
     for line in overlay_lines:
-        cv2.putText(annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 3, cv2.LINE_AA)
-        cv2.putText(annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA)
+        cv2.putText(
+            annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 3, cv2.LINE_AA
+        )
+        cv2.putText(
+            annotated, line, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA
+        )
         y += 28
 
     return annotated
@@ -770,10 +791,7 @@ class WebcamVisionProcessor:
             self.model_choice = requested_choice
             self.analysis = _empty_analysis()
             self.analysis["method"] = "camera_capture"
-        print(
-            f"Model choice -> {requested_choice} "
-            "(inference runs on the Jetson Orin Nano)."
-        )
+        print(f"Model choice -> {requested_choice} (inference runs on the Jetson Orin Nano).")
         return True
 
     def stop(self):
@@ -781,7 +799,7 @@ class WebcamVisionProcessor:
         if self.thread:
             self.thread.join(timeout=1.0)
         if self._save_thread:
-            self._save_thread.join(timeout=3.0)   # let queued frames flush to disk
+            self._save_thread.join(timeout=3.0)  # let queued frames flush to disk
         if self.capture:
             self.capture.release()
             self.capture = None

@@ -138,9 +138,7 @@ def _cuda_memory_snapshot(enabled: bool) -> dict[str, Any]:
         return {"available": False, "reason": _CUDART_ERROR}
     free_bytes = ctypes.c_size_t()
     total_bytes = ctypes.c_size_t()
-    status = library.cudaMemGetInfo(
-        ctypes.byref(free_bytes), ctypes.byref(total_bytes)
-    )
+    status = library.cudaMemGetInfo(ctypes.byref(free_bytes), ctypes.byref(total_bytes))
     if status != 0:
         return {"available": False, "reason": f"cudaMemGetInfo status {status}"}
     return {
@@ -181,14 +179,14 @@ def _onnx_initializer_stats(path: Path) -> dict[str, Any]:
         }
     model = onnx.load(str(path), load_external_data=False)
     bytes_per_element = {
-        1: 4,   # FLOAT
-        2: 1,   # UINT8
-        3: 1,   # INT8
-        4: 2,   # UINT16
-        5: 2,   # INT16
-        6: 4,   # INT32
-        7: 8,   # INT64
-        9: 1,   # BOOL
+        1: 4,  # FLOAT
+        2: 1,  # UINT8
+        3: 1,  # INT8
+        4: 2,  # UINT16
+        5: 2,  # INT16
+        6: 4,  # INT32
+        7: 8,  # INT64
+        9: 1,  # BOOL
         10: 2,  # FLOAT16
         11: 8,  # DOUBLE
         12: 4,  # UINT32
@@ -261,16 +259,12 @@ def _load_mini_dataset_manifest(
         ) from exc
     records = manifest.get("records")
     if not isinstance(records, list) or not records:
-        raise SystemExit(
-            f"Mini test dataset manifest has no image records: {manifest_path}"
-        )
+        raise SystemExit(f"Mini test dataset manifest has no image records: {manifest_path}")
     for record in records:
         path = image_dir / str(record.get("file", ""))
         history = record.get("target_history")
         if not path.is_file() or not isinstance(history, list) or len(history) != 3:
-            raise SystemExit(
-                f"Invalid mini test dataset record in {manifest_path}: {record}"
-            )
+            raise SystemExit(f"Invalid mini test dataset record in {manifest_path}: {record}")
     return records, _mini_dataset_hash(records, image_dir)
 
 
@@ -333,9 +327,7 @@ def _validate_contract(session: "ort.InferenceSession") -> dict[str, Any]:
         details = [(item.name, item.shape) for item in inputs]
         raise SystemExit(f"Unsupported extra model inputs: {details}")
     if output.type != "tensor(float)":
-        raise SystemExit(
-            f"Expected an FP32 model output, got {output.name}: {output.type}"
-        )
+        raise SystemExit(f"Expected an FP32 model output, got {output.name}: {output.type}")
     return {
         "image_name": image.name,
         "width": int(width),
@@ -416,9 +408,7 @@ def _delta(after: dict[str, float], before: dict[str, float], key: str) -> float
     return float(after[key] - before[key])
 
 
-def _cuda_used_delta(
-    after: dict[str, Any], before: dict[str, Any]
-) -> float | None:
+def _cuda_used_delta(after: dict[str, Any], before: dict[str, Any]) -> float | None:
     after_cuda = after.get("cuda_visible", {})
     before_cuda = before.get("cuda_visible", {})
     if not after_cuda.get("available") or not before_cuda.get("available"):
@@ -442,17 +432,13 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
     load_started = time.perf_counter()
-    session = ort.InferenceSession(
-        str(model_path), sess_options=options, providers=providers
-    )
+    session = ort.InferenceSession(str(model_path), sess_options=options, providers=providers)
     load_seconds = time.perf_counter() - load_started
     contract = _validate_contract(session)
     providers_used = session.get_providers()
     primary_provider = providers_used[0]
     if args.provider == "cuda" and primary_provider != "CUDAExecutionProvider":
-        raise SystemExit(
-            f"CUDA was requested but the active provider is {providers_used}"
-        )
+        raise SystemExit(f"CUDA was requested but the active provider is {providers_used}")
     memory_after_load = _memory_snapshot(cuda_enabled)
 
     records, mini_dataset_hash = _load_mini_dataset_manifest(image_dir)
@@ -542,17 +528,11 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "input_dtype": "float32",
             "image_shape": [1, 3, contract["height"], contract["width"]],
             "history_shape": (
-                [1, contract["history_steps"]]
-                if contract["history_name"] is not None
-                else None
+                [1, contract["history_steps"]] if contract["history_name"] is not None else None
             ),
             "output_shape": output_shape,
             "batch_size": 1,
-            "preprocessing": (
-                "HSV/CLAHE then normalized BGR"
-                if use_clahe
-                else "normalized BGR"
-            ),
+            "preprocessing": ("HSV/CLAHE then normalized BGR" if use_clahe else "normalized BGR"),
             "onnx_initializers": initializer_stats,
         },
         "mini_test_dataset": {
@@ -568,8 +548,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "session_load_seconds": load_seconds,
             "inference_seconds": inference_seconds,
             "inference_process_cpu_seconds": inference_cpu_seconds,
-            "inference_effective_cpu_cores": inference_cpu_seconds
-            / inference_seconds,
+            "inference_effective_cpu_cores": inference_cpu_seconds / inference_seconds,
             "local_pipeline_seconds": local_pipeline_seconds,
             "local_pipeline_process_cpu_seconds": local_pipeline_cpu_seconds,
             "local_pipeline_effective_cpu_cores": local_pipeline_cpu_seconds
@@ -583,9 +562,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "latency_p99_ms": _percentile(latencies_ms, 99.0),
             "latency_min_ms": min(latencies_ms),
             "latency_max_ms": max(latencies_ms),
-            "preprocessing_mean_ms_excluded_from_ips": statistics.fmean(
-                preprocessing_ms
-            ),
+            "preprocessing_mean_ms_excluded_from_ips": statistics.fmean(preprocessing_ms),
         },
         "memory": {
             "before_model_load": memory_before_load,
@@ -630,15 +607,9 @@ def _print_report(report: dict[str, Any]) -> None:
         f"  Mini dataset: {report['mini_test_dataset']['image_count']} real images "
         f"(set {report['mini_test_dataset']['set_sha256']})"
     )
-    print(
-        f"  Runs:         {perf['measured_runs']} "
-        f"(+{perf['warmup_runs']} warm-up)"
-    )
+    print(f"  Runs:         {perf['measured_runs']} (+{perf['warmup_runs']} warm-up)")
     print(f"  IPS:          {perf['ips']:.2f}")
-    print(
-        f"  Local IPS:    {perf['local_image_pipeline_ips']:.2f} "
-        "including image prep"
-    )
+    print(f"  Local IPS:    {perf['local_image_pipeline_ips']:.2f} including image prep")
     print(
         "  Latency:      "
         f"mean {perf['latency_mean_ms']:.2f} ms | "
@@ -664,23 +635,12 @@ def _print_report(report: dict[str, Any]) -> None:
             f"  Parameters:   {initializers['element_count']:,} ONNX initializer "
             f"elements ({initializers['storage_mib']:.2f} MiB stored)"
         )
-    print(
-        f"  Warm RSS:     {warm['process_rss_mib']:.2f} MiB total process memory"
-    )
-    print(
-        f"  RSS increase: {memory['warm_process_rss_delta_mib']:+.2f} MiB "
-        "from pre-load"
-    )
-    print(
-        f"  System delta: {memory['warm_system_used_delta_mib']:+.2f} MiB "
-        "from pre-load"
-    )
+    print(f"  Warm RSS:     {warm['process_rss_mib']:.2f} MiB total process memory")
+    print(f"  RSS increase: {memory['warm_process_rss_delta_mib']:+.2f} MiB from pre-load")
+    print(f"  System delta: {memory['warm_system_used_delta_mib']:+.2f} MiB from pre-load")
     cuda_delta = memory.get("warm_cuda_visible_used_delta_mib")
     if cuda_delta is not None:
-        print(
-            f"  CUDA delta:   {cuda_delta:+.2f} MiB CUDA-visible shared memory "
-            "from pre-load"
-        )
+        print(f"  CUDA delta:   {cuda_delta:+.2f} MiB CUDA-visible shared memory from pre-load")
 
 
 def _load_report(path: Path) -> dict[str, Any]:
@@ -699,20 +659,13 @@ def compare_reports(first_path: Path, second_path: Path) -> None:
         raise SystemExit("Reports used different model files; comparison rejected.")
     if first["model"]["batch_size"] != second["model"]["batch_size"]:
         raise SystemExit("Reports used different batch sizes; comparison rejected.")
-    if (
-        first["mini_test_dataset"]["set_sha256"]
-        != second["mini_test_dataset"]["set_sha256"]
-    ):
-        raise SystemExit(
-            "Reports used different sidewalk image sets; comparison rejected."
-        )
+    if first["mini_test_dataset"]["set_sha256"] != second["mini_test_dataset"]["set_sha256"]:
+        raise SystemExit("Reports used different sidewalk image sets; comparison rejected.")
 
     a_perf, b_perf = first["performance"], second["performance"]
     speedup = b_perf["ips"] / a_perf["ips"]
     throughput_gain = 100.0 * (speedup - 1.0)
-    mean_latency_reduction = 100.0 * (
-        1.0 - b_perf["latency_mean_ms"] / a_perf["latency_mean_ms"]
-    )
+    mean_latency_reduction = 100.0 * (1.0 - b_perf["latency_mean_ms"] / a_perf["latency_mean_ms"])
     median_latency_reduction = 100.0 * (
         1.0 - b_perf["latency_median_ms"] / a_perf["latency_median_ms"]
     )
@@ -747,8 +700,7 @@ def compare_reports(first_path: Path, second_path: Path) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Benchmark SidewalkPilot ONNX models identically on Raspberry Pi 5 "
-            "and Jetson."
+            "Benchmark SidewalkPilot ONNX models identically on Raspberry Pi 5 and Jetson."
         )
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -763,9 +715,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--output", type=Path)
 
     compare = subparsers.add_parser("compare", help="compare two saved JSON reports")
-    compare.add_argument(
-        "first", type=Path, help="baseline report, normally Raspberry Pi 5"
-    )
+    compare.add_argument("first", type=Path, help="baseline report, normally Raspberry Pi 5")
     compare.add_argument("second", type=Path, help="comparison report, normally Jetson")
     return parser
 
@@ -781,9 +731,7 @@ def main() -> None:
     if args.output:
         output = args.output.expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"  JSON report:  {output}")
 
 

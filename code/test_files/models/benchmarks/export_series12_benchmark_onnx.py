@@ -69,9 +69,9 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
         raise SystemExit(f"No Series 1/2 checkpoints found in {models_dir}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    example = torch.linspace(
-        -1.0, 1.0, steps=3 * 66 * 200, dtype=torch.float32
-    ).reshape(1, 3, 66, 200)
+    example = torch.linspace(-1.0, 1.0, steps=3 * 66 * 200, dtype=torch.float32).reshape(
+        1, 3, 66, 200
+    )
     for index, (version, source) in enumerate(sources, start=1):
         scale = 85.0 if version.startswith("2.") else 86.0
         model = SteeringAutonomyV2(output_scale_deg=scale)
@@ -101,9 +101,7 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
         except ImportError:
             ort = None
         if ort is not None:
-            session = ort.InferenceSession(
-                str(destination), providers=["CPUExecutionProvider"]
-            )
+            session = ort.InferenceSession(str(destination), providers=["CPUExecutionProvider"])
             actual = torch.from_numpy(
                 session.run(None, {session.get_inputs()[0].name: example.numpy()})[0]
             )
@@ -114,9 +112,7 @@ def export_models(models_dir: Path, output_dir: Path, opset: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description=(
-            "Export SidewalkPilot Series 1/2 checkpoints to benchmark-only ONNX."
-        )
+        description=("Export SidewalkPilot Series 1/2 checkpoints to benchmark-only ONNX.")
     )
     parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)

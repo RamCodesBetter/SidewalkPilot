@@ -75,10 +75,7 @@ def haversine(a, b):
     dlat = lat2 - lat1
     dlon = lon2 - lon1
 
-    x = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    )
+    x = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     return 2 * radius_m * math.asin(math.sqrt(x))
 
 
@@ -93,12 +90,18 @@ def edge_allowed(edge, nodes):
         return is_sidewalk_node(nodes[a]) and is_sidewalk_node(nodes[b])
 
     if kind in {"intersection", "crosswalk_transfer", "osm_gap"}:
-        return is_sidewalk_node(nodes[a]) and is_sidewalk_node(nodes[b]) and helper_edge_allowed(kind, nodes[a], nodes[b])
+        return (
+            is_sidewalk_node(nodes[a])
+            and is_sidewalk_node(nodes[b])
+            and helper_edge_allowed(kind, nodes[a], nodes[b])
+        )
 
     if kind in {"house_access", "house_access_fallback"}:
         return (
-            nodes[a].get("type") == "house" and is_sidewalk_node(nodes[b])
-            or nodes[b].get("type") == "house" and is_sidewalk_node(nodes[a])
+            nodes[a].get("type") == "house"
+            and is_sidewalk_node(nodes[b])
+            or nodes[b].get("type") == "house"
+            and is_sidewalk_node(nodes[a])
         )
 
     return False
@@ -204,10 +207,9 @@ def smooth_path(path, nodes):
         cur_node = nodes[cur_id]
         next_node = nodes[next_id]
 
-        road_changes = (
-            display_road(cur_node) != display_road(prev_node)
-            or display_road(cur_node) != display_road(next_node)
-        )
+        road_changes = display_road(cur_node) != display_road(prev_node) or display_road(
+            cur_node
+        ) != display_road(next_node)
         important_node = cur_node.get("type") == "house"
         sharp_turn = turn_amount(prev_node, cur_node, next_node) >= 28
         long_skip = haversine(prev_node, next_node) > 85
@@ -225,10 +227,7 @@ def bearing(a, b):
     dlon = math.radians(b["lon"] - a["lon"])
 
     x = math.sin(dlon) * math.cos(lat2)
-    y = (
-        math.cos(lat1) * math.sin(lat2)
-        - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
-    )
+    y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
 
@@ -636,11 +635,13 @@ def snap_endpoint_to_sidewalk(nid, nodes, verbose=True):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Plan a Trossachs sidewalk route with A*."
+    parser = argparse.ArgumentParser(description="Plan a Trossachs sidewalk route with A*.")
+    parser.add_argument(
+        "start", help='Start node ID, house number, HOME, or quoted address like "2059 264th Pl SE"'
     )
-    parser.add_argument("start", help='Start node ID, house number, HOME, or quoted address like "2059 264th Pl SE"')
-    parser.add_argument("goal", help='Goal node ID, house number, or quoted address like "2028 263rd Pl SE"')
+    parser.add_argument(
+        "goal", help='Goal node ID, house number, or quoted address like "2028 263rd Pl SE"'
+    )
     parser.add_argument(
         "--human",
         action="store_true",

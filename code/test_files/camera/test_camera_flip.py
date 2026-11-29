@@ -13,11 +13,13 @@ picam2 = None
 try:
     # Initialize Picamera2
     picam2 = Picamera2()
-    camera_config = picam2.create_still_configuration(main={"size": (1280, 720)}) # Use a common resolution
+    camera_config = picam2.create_still_configuration(
+        main={"size": (1280, 720)}
+    )  # Use a common resolution
     picam2.configure(camera_config)
     picam2.start()
     print("Picamera2 initialized and started.")
-    time.sleep(2) # Allow camera to warm up
+    time.sleep(2)  # Allow camera to warm up
 
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     original_filename = os.path.join(PHOTO_DIR, f"test_original_{timestamp}.jpg")
@@ -33,15 +35,18 @@ try:
 
     if img is not None:
         # -1 means flip both horizontally and vertically (180 degree rotation)
-        flipped_img = cv2.flip(img, -1) 
+        flipped_img = cv2.flip(img, -1)
         cv2.imwrite(flipped_filename, flipped_img)
         print(f"Flipped photo saved: {flipped_filename}")
     else:
-        print(f"ERROR: Could not read original photo {original_filename} for flipping. Is it corrupted or empty?")
+        print(
+            f"ERROR: Could not read original photo {original_filename} for flipping. Is it corrupted or empty?"
+        )
 
 except Exception as e:
     print(f"An error occurred during camera test: {e}")
     import traceback
+
     traceback.print_exc()
 finally:
     if picam2:
@@ -52,4 +57,3 @@ finally:
         except Exception as e_close:
             print(f"Error closing camera: {e_close}")
     print("--- Camera Flip Test Script Finished ---")
-
