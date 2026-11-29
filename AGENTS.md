@@ -10,8 +10,16 @@
 
 When editing first-party code, use explicit names and separate logical steps with a blank line.
 Use spaced Python assignments and named arguments (`target = 1`, `dtype = torch.float32`).
-Comment where data changes meaning: units, tensor axes, class IDs, thresholds, hardware
-conventions, and failure or recovery decisions. Keep comments next to the relevant operation.
+Every logical block of first-party code must have a leading comment. Put the blank line
+*before* the comment, then keep the comment directly against the code it explains.
+A block is a group of statements doing one job. If a function loads inputs, validates them,
+and computes a result, those are three blocks; one function-level explanation is not enough.
+A nested branch or loop that introduces a separate decision needs its own comment too.
+
+Explain why the block exists or what its input becomes. For an unfamiliar API, identify
+the object, the important arguments and their units or shapes, and what the call returns.
+For example, write `# Exclude 255 from the loss: it means the reviewer was unsure, not background.`
+rather than `# Make a mask.` Keep existing accurate comments instead of duplicating them.
 Leave generated assets, archived run snapshots, and third-party code out of formatting passes.
 
 ## Model contracts
