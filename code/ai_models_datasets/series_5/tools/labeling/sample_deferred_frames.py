@@ -1,4 +1,5 @@
-"""Build a reproducible diagnostic queue without changing any screening decision."""
+"""Sample a reproducible, reason-balanced review set from the deferred-frame ledgers."""
+
 import argparse
 from collections import defaultdict
 import json
@@ -13,9 +14,13 @@ def build(history, seed=20261124):
         raise ValueError("Full screening is not complete")
     groups = defaultdict(list)
     seen = set()
-    for root, identity in [(history / "strict-pass-10000", json.loads(
-            (history / "strict-pass-10000/policy.json").read_text())["identity"]),
-            (full, progress["identity"])]:
+    for root, identity in [
+        (
+            history / "strict-pass-10000",
+            json.loads((history / "strict-pass-10000/policy.json").read_text())["identity"],
+        ),
+        (full, progress["identity"]),
+    ]:
         for path in sorted((root / "loops").glob("*.json")):
             receipt = json.loads(path.read_text())
             if receipt["identity"] != identity:
@@ -26,12 +31,15 @@ def build(history, seed=20261124):
                 seen.add(row["id"])
                 if row["status"] == "deferred":
                     groups[tuple(sorted(row["reasons"]))].append(row)
-    if sum(map(len, groups.values())) != progress["needs_repair"] or len(seen) != progress["unique"]:
+    if (
+        sum(map(len, groups.values())) != progress["needs_repair"]
+        or len(seen) != progress["unique"]
+    ):
         raise ValueError("Receipt totals disagree with screen progress")
     rng = random.Random(seed)
     samples = {}
     for key, records in sorted(groups.items()):
-        rows = sorted(records, key=lambda r:r["id"])
+        rows = sorted(records, key=lambda r: r["id"])
         rng.shuffle(rows)
         samples[key] = iter(rows)
     pilot = []
@@ -40,9 +48,13 @@ def build(history, seed=20261124):
             row = next(it, None)
             if row and len(pilot) < 30:
                 pilot.append(row)
-    return dict(stage="diagnosis_only", seed=seed, screening_identity=progress["identity"],
-                reason_groups={" + ".join(k):len(v) for k,v in sorted(groups.items())},
-                sample=pilot)
+    return dict(
+        stage="diagnosis_only",
+        seed=seed,
+        screening_identity=progress["identity"],
+        reason_groups={" + ".join(k): len(v) for k, v in sorted(groups.items())},
+        sample=pilot,
+    )
 
 
 if __name__ == "__main__":
