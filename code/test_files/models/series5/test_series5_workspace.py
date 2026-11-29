@@ -17,12 +17,16 @@ class WorkspaceTests(unittest.TestCase):
     def test_entry_points_work_from_an_unrelated_directory(self):
         # Import paths should be relative to the tool location. A successful run from inside its
         # own folder would not detect a working-directory dependency.
-        paths = [ROOT.parent / f"series_5_{name}_sidewalkpilot_trainer.py" for name in "ABCE"]
+        paths = [ROOT.parent / f"series_5_{name}_sidewalkpilot_trainer.py" for name in "ABCDE"]
         paths += [
             source_path(f"{name}.py")
             for name in (
                 "convert_series5_checkpoint_to_onnx",
                 "screen_full_inventory",
+                "screen_deferred_proposals",
+                "trace_deferred_corridor",
+                "replay_deferred_pilot",
+                "build_5d_dataset",
                 "package_model_lab",
                 "serve_df_history",
                 "prepare_series5_pseudo_dataset",
@@ -65,6 +69,15 @@ class WorkspaceTests(unittest.TestCase):
             if path.suffix in (".py", ".json") and "__pycache__" not in path.parts:
                 with self.subTest(path = path):
                     self.assertEqual(source_path(path.name), path)
+
+    def test_viewer_resource_lookup(self):
+        # These pages are templates, not Python imports; moving them must not
+        # break the offline packagers or the dashboard's startup template.
+        from serve_df_history import TEMPLATE
+
+        self.assertEqual(TEMPLATE, source_path("campaign-history.html"))
+        for name in ("deferred-diagnostics.html", "beta.html", "model_metrics.js", "lucide.min.js"):
+            self.assertTrue(source_path(name).is_file())
 
 
 if __name__ == "__main__":

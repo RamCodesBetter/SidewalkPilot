@@ -3,8 +3,11 @@ import sys
 import unittest
 
 sys.path.insert(
-    0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools/datasets")
+    0, str(Path(__file__).resolve().parents[3] / "ai_models_datasets/series_5/tools")
 )
+import workspace
+
+workspace.activate()
 from campaign10k import allocate
 from series_5_sidewalkpilot_trainer import CampaignSampler
 

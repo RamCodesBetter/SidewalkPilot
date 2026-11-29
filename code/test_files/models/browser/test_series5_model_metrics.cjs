@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const {
   score,
   higherDisplayed,
-} = require("../../../ai_models_datasets/series_5/tools/review/assets/model_metrics.js");
+} = require("../../../ai_models_datasets/series_5/tools/outputs/mask_viewers/assets/model_metrics.js");
 
 const p = [1, 1, 0, 0, 1, 0],
   r = [1, 0, 1, 0, 255, 255];
