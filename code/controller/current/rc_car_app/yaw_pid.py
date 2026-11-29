@@ -3,7 +3,7 @@
 Two pieces:
   * ImuReader      — background thread that reads the MG24 gyro CSV on a serial
                      port (default /dev/ttyAMA3), filters the yaw axis, exposes
-                     the latest filtered yaw rate (deg/s, + = turning LEFT).
+                     the latest filtered yaw rate (deg/s, sign set by mounting configuration).
   * YawController  — turns a commanded logical steering angle (0..180) into the
                      angle to ACTUALLY send, by closing a PID loop on yaw rate.
 
@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - runtime import guard
     serial = None
 
 
-def _clamp(v, lo, hi):
+def _clamp(v: float, lo: float, hi: float) -> float:
     return lo if v < lo else hi if v > hi else v
 
 
@@ -38,11 +38,20 @@ class ImuReader:
     """Background reader for the MG24 gyro stream `gx,gy,gz` (deg/s, bias-corrected
     by the firmware). Mirrors the LidarParser/GpsReader thread pattern."""
 
-    def __init__(self, port = "/dev/ttyAMA3", baud = 115200, axis = 2, sign = 1.0, median = 5, ema = 0.3):
+    def __init__(
+        self,
+        port: str = "/dev/ttyAMA3",
+        baud: int = 115200,
+        axis: int = 2,
+        sign: float = 1.0,
+        median: int = 5,
+        ema: float = 0.3,
+    ) -> None:
+        # Read the configured gyro column and convert its mounting orientation to the controller convention.
         self.port = port
         self.baud = baud
         self.axis = axis
-        self.sign = float(sign)  # flips raw gyro so the controller sees + = LEFT
+        self.sign = float(sign)
         self._median_n = max(1, int(median))
         self._ema_a = float(ema)
         self._med = collections.deque(maxlen = self._median_n)
@@ -51,13 +60,13 @@ class ImuReader:
         self._bias = 0.0  # residual gyro zero-offset, learned while stopped
         self._ok = False
         self._last_rx = 0.0
-        # Create a lock shared by cooperating threads.
-        # Code holding the same lock can update related fields as one logical operation; the lock does not protect accesses that bypass it.
+
+        # The serial thread publishes readings while the control loop reads yaw and adjusts stationary bias.
         self.lock = threading.Lock()
         self.running = False
         self.thread = None
 
-    def start(self):
+    def start(self) -> bool:
         if serial is None:
             print("IMU disabled: pyserial unavailable.")
             return False
@@ -70,15 +79,14 @@ class ImuReader:
         self.thread.start()
         return True
 
-    def stop(self):
+    def stop(self) -> None:
         self.running = False
         if self.thread:
             self.thread.join(timeout = 1.0)
 
-    def _run(self):
+    def _run(self) -> None:
         try:
-            # Open a serial-port connection.
-            # The device identifies the endpoint and the baud rate sets the bit rate; a successful open does not prove that incoming bytes are complete, valid sensor packets.
+            # Time out idle reads so the thread can observe a stop request even with a disconnected sensor.
             ser = serial.Serial(self.port, self.baud, timeout = 0.2)
         except Exception as exc:
             print(f"IMU disabled: failed to open {self.port}: {exc}")
@@ -127,12 +135,12 @@ class ImuReader:
         except Exception:
             pass
 
-    def get_yaw(self):
-        """Latest filtered yaw rate (deg/s), residual-bias corrected. + = LEFT."""
+    def get_yaw(self) -> float:
+        """Return filtered, bias-corrected deg/s after applying the configured axis sign."""
         with self.lock:
             return self._yaw - self._bias
 
-    def note_stationary(self):
+    def note_stationary(self) -> None:
         """Call each loop while the car is KNOWN to be stopped: the true yaw is 0,
         so slowly pull the bias toward the current reading. Cancels the residual
         gyro zero-offset (e.g. the -2.2 dps the firmware bias-cal left behind) WITHOUT
@@ -141,7 +149,7 @@ class ImuReader:
         with self.lock:
             self._bias = 0.98 * self._bias + 0.02 * self._yaw
 
-    def is_fresh(self, max_age_sec = 0.5):
+    def is_fresh(self, max_age_sec: float = 0.5) -> bool:
         with self.lock:
             return self._ok and (time.time() - self._last_rx) < max_age_sec
 
@@ -239,7 +247,14 @@ class YawController:
         self.engaged = False
         self.last_correction = 0.0
 
-    def compute(self, commanded_deg, measured_yaw_dps, speed_mps, dt, allow = True):
+    def compute(
+        self,
+        commanded_deg: float,
+        measured_yaw_dps: float,
+        speed_mps: float,
+        dt: float,
+        allow: bool = True,
+    ) -> float:
         """commanded_deg: model/joystick logical target (0..180).
         measured_yaw_dps: filtered yaw rate (+ = right). speed_mps: forward speed.
         allow: external gate (autonomous-or-active-steering, no AEB/override/fault).
@@ -292,9 +307,8 @@ class YawController:
             self.last_target_yaw = target_yaw
             return _clamp(ff_servo, 0.0, self.range)
 
-        error = (
-            target_yaw - measured_yaw_dps
-        )  # + = yawing left of target -> raise servo (steer right)
+        # Both rates use controller deg/s: yaw left of the target needs a positive (rightward) correction.
+        error = target_yaw - measured_yaw_dps
 
         # (B) anti-windup: cap the integral so ki*integral alone can't exceed the correction clamp -- no unbounded windup, behaviour stays repeatable.
         self._integral = self._integral + error * dt

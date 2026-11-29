@@ -233,8 +233,7 @@ def freeze(root, dest, seed):
             path.write_text(json.dumps(v, indent = 2) + "\n")
             summary["partition_sha256"][k] = digest(path)
 
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Record the achieved partition sizes for later audit.
         (out / "summary.json").write_text(json.dumps(summary, indent = 2) + "\n")
         out.rename(dest)
 

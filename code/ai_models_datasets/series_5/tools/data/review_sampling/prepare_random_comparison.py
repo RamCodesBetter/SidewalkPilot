@@ -72,7 +72,7 @@ def main():
 
     names = sorted(p.name for p in source.glob("*.jpg"))
 
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Require the JPEG inventory and steering-label keys to describe the same source pool.
     if set(names) != set(json.loads((source / "labels.json").read_text())):
         raise ValueError("Source inventory differs from steering-label keys")
 

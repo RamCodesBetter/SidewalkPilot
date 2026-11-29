@@ -87,7 +87,7 @@ def build_backbone(model_version, device):
 
 
 def load_index(dataset_dir, limit):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Build the comparison index from labeled filenames.
     labels = json.loads((dataset_dir / "labels.json").read_text())
     names = []
     steers = []

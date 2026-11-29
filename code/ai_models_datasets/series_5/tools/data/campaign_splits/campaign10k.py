@@ -163,8 +163,8 @@ def build(root, out):
             campaign_sha256 = digest(root / "manifest.json"),
             review_package = read(root / "review30/manifest.json")["package_id"],
         )
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+        # Keep the frozen selection manifest together with its staged files.
         (stage / "manifest.json").write_text(json.dumps(m, indent = 2) + "\n")
         sp = dict(
             partitions = ids,

@@ -158,8 +158,8 @@ def print_paste_blocks(rows: list[dict[str, object]]) -> None:
     print("\nLABEL ORDER:")
     print(", ".join(f"{float(v):g}" for v in labels))
     print("\nJSON ENTRIES:")
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Print the tag records separately from the image display.
     print(json.dumps(rows, indent = 2))
 
 

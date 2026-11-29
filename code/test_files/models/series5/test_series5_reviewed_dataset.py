@@ -77,8 +77,7 @@ class ReviewedDatasetTests(unittest.TestCase):
                 ],
             }
 
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Persist fixture evidence for byte-level verification.
         evidence.write_text(json.dumps(value))
         return {
             "source_name": name,
@@ -192,8 +191,8 @@ class ReviewedDatasetTests(unittest.TestCase):
     def test_rle_draft_wrong_identity_or_invalid_runs_rejected(self):
         candidate = self.candidate([[0, 1, 255]], correction = True)
         path = Path(candidate["evidence_path"])
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+        # Retain original evidence before exercising the modification check.
         original = json.loads(path.read_text())
 
         for change in (

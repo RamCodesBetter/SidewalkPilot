@@ -28,8 +28,7 @@ class History:
         )
 
     def snapshot(self):
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Read the latest saved progress for this request.
         s = json.loads((self.root / "progress.json").read_text())
 
         while self.new_loops < s["new_loops"]:
@@ -82,8 +81,7 @@ def main():
                 body += "\n".join("  ".join(map(str, row)) for row in snapshot["rows"])
                 mime = "text/plain"
             else:
-                # Serialize Python values to JSON text.
-                # This returns a string; writing bytes to a file or a socket is a separate operation.
+                # Escape literal less-than signs before embedding the snapshot in HTML.
                 payload = json.dumps(snapshot, separators = (",", ":")).replace("<", r"\u003c")
                 body = template.replace('id="snapshot">null', 'id="snapshot">' + payload)
                 mime = "text/html"

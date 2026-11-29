@@ -404,8 +404,8 @@ def main():
     label.add_argument("--panels", type = int, default = 40)
     label.add_argument("--resume", action = "store_true")
     args = parser.parse_args()
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Report preparation or inference results according to the selected command.
     print(json.dumps(prepare(args) if args.command == "prepare" else run(args), indent = 2))
 
 

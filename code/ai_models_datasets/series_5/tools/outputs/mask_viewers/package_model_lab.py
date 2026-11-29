@@ -66,7 +66,8 @@ def sample_rows(data, seed, count, blocked = ()):
     # Use the frozen test identities for model comparison; choosing a different photo for each model would confuse model error with scene difficulty.
     split_path, manifest_path = data / "split.json", data / "manifest.json"
     split = json.loads(split_path.read_text())
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Load the manifest that maps selected IDs to model-lab frames.
     manifest = json.loads(manifest_path.read_text())
 
     if (

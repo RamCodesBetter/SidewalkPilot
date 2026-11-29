@@ -89,7 +89,7 @@ def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
 
 
 def _load_frames(image_dir: Path) -> tuple[list[np.ndarray], str]:
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Follow the fixture manifest order for repeatable timings.
     manifest = json.loads((image_dir / "manifest.json").read_text(encoding = "utf-8"))
     records = manifest.get("records", [])
 
@@ -291,8 +291,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     }
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents = True, exist_ok = True)
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Keep the measured runtime report for cross-device comparisons.
     output.write_text(json.dumps(report, indent = 2, sort_keys = True) + "\n", encoding = "utf-8")
     print(f"Saved runtime-path report: {output}")
     return report

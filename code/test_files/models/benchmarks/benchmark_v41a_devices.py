@@ -271,8 +271,8 @@ def _mini_dataset_hash(records: list[dict[str, Any]], image_dir: Path) -> str:
 
     for record in records:
         digest.update(str(record["file"]).encode("utf-8"))
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+        # Include target history in the identity because identical JPEGs may have different temporal inputs.
         digest.update(json.dumps(record["target_history"]).encode("utf-8"))
 
         with (image_dir / str(record["file"])).open("rb") as handle:
@@ -288,8 +288,7 @@ def _load_mini_dataset_manifest(
     manifest_path = image_dir / "manifest.json"
 
     try:
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Read the fixed benchmark inputs before measuring either device.
         manifest = json.loads(manifest_path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(

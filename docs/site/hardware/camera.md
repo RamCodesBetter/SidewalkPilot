@@ -34,8 +34,8 @@ connected to the Raspberry Pi 5 over the CSI ribbon and driven through Picamera2
 
 ## Verify Before a Run
 
-- Bench tests: `code/test_files/camera/test_camera_preview.py` (live preview) and
-  `code/test_files/camera/test_camera_flip.py` (confirm the 180 rotation is correct).
+- Bench commands: `code/test_files/camera/preview_live_camera.py` (live preview) and
+  `code/test_files/camera/check_camera_rotation.py` (capture and compare a 180-degree rotation).
 - A black or frozen preview can come from the ribbon, camera selection, device ownership,
   configuration, or driver state. An upside-down image indicates the configured transform
   does not match the physical mount.

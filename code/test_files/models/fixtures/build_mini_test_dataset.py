@@ -69,8 +69,7 @@ def load_candidates(dataset: Path) -> dict[int, list[dict[str, object]]]:
     label_path = dataset / "labels.json"
 
     try:
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Read existing steering targets before constructing the mini fixture.
         labels = json.loads(label_path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read {label_path}: {exc}") from exc

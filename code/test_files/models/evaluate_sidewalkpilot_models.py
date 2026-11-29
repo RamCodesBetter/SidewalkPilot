@@ -336,7 +336,7 @@ def resolve_image_path(corrections_path, item, dataset_dir):
 
 
 def load_samples(corrections_path, dataset_dir):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Load the reference corrections used to score steering predictions.
     items = json.loads(corrections_path.read_text())
 
     if not isinstance(items, list):
@@ -2000,8 +2000,8 @@ def main():
 
     args.json_out.parent.mkdir(parents = True, exist_ok = True)
     args.pdf_out.parent.mkdir(parents = True, exist_ok = True)
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Save numeric results separately from the human-readable report.
     args.json_out.write_text(json.dumps(results, indent = 2) + "\n")
     build_pdf(results, samples, s34_samples, args.pdf_out)
     print(f"[done] wrote {args.json_out}", flush = True)

@@ -132,8 +132,8 @@ class WandbTests(unittest.TestCase):
         self.assertIn("smoke", options["tags"])
         self.assertFalse(options["save_code"])
         self.assertTrue(options["settings"]["disable_git"])
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+        # Confirm that the local receipt identifies this run.
         receipt = json.loads((self.output / "wandb-run.json").read_text())
         self.assertEqual(receipt["url"], self.run.url)
         self.assertEqual(receipt["id"], options["id"])

@@ -25,6 +25,12 @@ For example, write `# Exclude 255 from the loss: it means the reviewer was unsur
 rather than `# Make a mask.` Keep existing accurate comments instead of duplicating them.
 Leave generated assets, archived run snapshots, and third-party code out of formatting passes.
 
+For new or substantially revised Python interfaces, annotate parameters and return values.
+At data boundaries, document units, tensor axes/dtype, dictionary keys and validity rules.
+Explain aliasing versus copying when it affects a caller; annotations alone neither copy
+an object nor validate its contents. Keep provenance and schema metadata with the artifact
+they describe; never silently rewrite a historical run to match a newer schema.
+
 ## Model contracts
 
 - Series 1 and 2 predict a continuous steering target from a camera frame. Preserve the preprocessing, output scale and steering convention of the specific export.

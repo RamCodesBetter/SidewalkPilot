@@ -56,7 +56,8 @@ def parse_args() -> argparse.Namespace:
 
 def load_records(dataset_dir: Path) -> list[dict]:
     manifest_path = dataset_dir / "manifest.json"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Use the prepared record order when displaying benchmark frames.
     payload = json.loads(manifest_path.read_text())
     records = payload.get("records")
 

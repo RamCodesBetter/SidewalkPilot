@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Series 5 training: networks, objectives, evaluation, training loop and fixed recipes."""
+"""Train Series 5 sidewalk segmentation models.
+
+Read the data path in this order: SidewalkDataset.__getitem__ -> train's DataLoader ->
+model.forward -> loss function -> optimizer. Validation converts logits to masks.
+The manifest locates image/mask pairs; its JSON is not a model input.
+"""
 
 import argparse
 from collections import Counter
@@ -8,13 +13,11 @@ from decimal import Decimal
 import errno
 import re
 import shutil
-from uuid import uuid4
-from scipy.ndimage import binary_dilation, generate_binary_structure
-from torchvision.models import ConvNeXt_Tiny_Weights, convnext_tiny
 import csv
 import json
 import math
 from pathlib import Path
+from typing import Sequence, TypedDict
 import random
 import sys
 import time
@@ -22,12 +25,13 @@ import uuid
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy.ndimage import binary_dilation, generate_binary_structure
 import torch
 from torch import nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset, Sampler
 import torchvision
-from torchvision.models import MobileNet_V3_Large_Weights
+from torchvision.models import ConvNeXt_Tiny_Weights, MobileNet_V3_Large_Weights, convnext_tiny
 from torchvision.models.segmentation import lraspp_mobilenet_v3_large
 from torchvision.transforms import functional as TVF
 
@@ -49,13 +53,29 @@ ENCODER_CHANNELS = (96, 192, 384, 768)
 DECODER_CHANNELS = (256, 128, 64, 32)
 
 
-def configure_fp32():
+# TypedDict describes ordinary Python dictionaries; it does not wrap, copy, or validate a record at runtime.
+class TrainingFrame(TypedDict):
+    """Fields read by SidewalkDataset; a full manifest row also carries provenance."""
+
+    image: str
+    mask: str
+    supervision: str
+
+
+class SegmentationOutput(TypedDict):
+    """The output dictionary contains raw class scores, not a PNG, probabilities, or class IDs."""
+
+    out: torch.Tensor  # [batch, class, row, column]
+
+
+def configure_fp32() -> None:
+    # Prevent CUDA from using reduced-mantissa TF32 for convolutions or matrix multiplies in this recipe.
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     torch.set_float32_matmul_precision("highest")
 
 
-def validate_precision(precision):
+def validate_precision(precision: str) -> None:
     if precision != "fp32":
         raise ValueError("ConvNeXt-Tiny U-Net requires explicit fp32; AMP/FP16/BF16 are disabled")
 
@@ -94,15 +114,19 @@ def validate_state(state):
 
 
 class ConvNeXtEncoder(nn.Module):
-    def __init__(self, weights):
+    """Return four spatial feature maps in shallow-to-deep order."""
+
+    def __init__(self, weights: ConvNeXt_Tiny_Weights | None) -> None:
         super().__init__()
         # convnext_tiny builds the encoder and loads the requested weights, or starts from scratch if weights is None.
         # Keep .features: the decoder needs a spatial grid, not one ImageNet class vector for the whole photo.
         self.features = convnext_tiny(weights = weights).features
 
-    def forward(self, image):
-        skips = []
+    def forward(self, image: torch.Tensor) -> list[torch.Tensor]:
+        # Keep the output of each resolution stage so the decoder can recover fine spatial detail.
+        skips: list[torch.Tensor] = []
 
+        # The even indices stem/downsample; the following odd indices finish the stage at that scale.
         for index, layer in enumerate(self.features):
             image = layer(image)
             if index in (1, 3, 5, 7):
@@ -111,7 +135,7 @@ class ConvNeXtEncoder(nn.Module):
         return skips
 
 
-def conv_block(inputs, outputs):
+def conv_block(inputs: int, outputs: int) -> nn.Sequential:
     # Mix neighboring decoder features with padded 3-by-3 convolutions while retaining spatial resolution.
     return nn.Sequential(
         nn.Conv2d(inputs, outputs, 3, padding = 1, bias = False),
@@ -124,22 +148,27 @@ def conv_block(inputs, outputs):
 
 
 class SkipBlock(nn.Module):
-    def __init__(self, inputs, skip_channels, outputs):
+    """Fuse a coarse decoder grid with a higher-resolution encoder grid from the same photo."""
+
+    def __init__(self, inputs: int, skip_channels: int, outputs: int) -> None:
         super().__init__()
         # skip_channels is the number of feature values at each encoder position. A 1-by-1 convolution converts that vector into outputs learned values without mixing neighboring positions.
         # The next layer can then fuse those channels with the upsampled decoder channels.
         self.skip_projection = nn.Conv2d(skip_channels, outputs, 1)
         self.fusion = conv_block(inputs + outputs, outputs)
 
-    def forward(self, value, skip):
-        # Resize to the skip tensor's actual height and width.
-        # Concatenation joins feature channels, so the two spatial grids must already match.
+    def forward(self, value: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
+        # Match the two spatial axes exactly; odd-sized images need not have a perfect 2:1 scale ratio.
         value = F.interpolate(value, size = skip.shape[-2:], mode = "bilinear", align_corners = False)
-        return self.fusion(torch.cat((value, self.skip_projection(skip)), dim = 1))
+
+        # Concatenate channels (axis 1), not pixels or batch examples, then learn how to combine them.
+        projected_skip = self.skip_projection(skip)
+        fused_input = torch.cat((value, projected_skip), dim = 1)
+        return self.fusion(fused_input)
 
 
 class UNetDecoder(nn.Module):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.bottleneck = nn.Conv2d(768, 256, 1)
         self.up16 = SkipBlock(256, 384, 128)
@@ -150,22 +179,23 @@ class UNetDecoder(nn.Module):
         # The same 66 numbers are reused everywhere; kernel size 1 does not mean only one input value.
         self.head = nn.Conv2d(32, 2, 1)
 
-    def forward(self, features, size):
+    def forward(self, features: list[torch.Tensor], size: tuple[int, int]) -> torch.Tensor:
+        # The backbone emits 96, 192, 384, then 768 channels as resolution decreases.
         low, middle, high, deepest = features
-        # "Deepest" has the coarsest spatial grid. Each skip restores detail
-        # from an earlier encoder stage before predicting the sidewalk boundary.
+
+        # Start at the coarsest grid, then recover resolution using the matching encoder stage at each step.
         value = self.up16(self.bottleneck(deepest), high)
         value = self.up8(value, middle)
         value = self.up4(value, low)
-        # Resize the two score maps, not an argmax mask: training needs both
-        # class logits at every target pixel to compute the loss.
-        # The head returns two scores per position.
-        # Upsample scores before choosing a class; interpolating integer class IDs would blend class names as if they were measurements.
+
+        # Upsample both class logits to input (height, width); interpolating class IDs would mix up labels.
         return F.interpolate(self.head(value), size = size, mode = "bilinear", align_corners = False)
 
 
 class ConvNeXtTinyUNet(nn.Module):
-    def __init__(self, weights = "imagenet"):
+    """FP32 RGB batch in; one background and one sidewalk score per pixel out."""
+
+    def __init__(self, weights: str = "imagenet") -> None:
         super().__init__()
         config(weights)
         # The enum member identifies torchvision's ImageNet-1K V1 initialization.
@@ -176,7 +206,8 @@ class ConvNeXtTinyUNet(nn.Module):
         self.classifier = UNetDecoder()
         self.float()
 
-    def forward(self, image):
+    def forward(self, image: torch.Tensor) -> SegmentationOutput:
+        # The encoder's coarsest grid has stride 32; each spatial axis needs at least one cell.
         if image.ndim != 4 or image.shape[1] != 3 or min(image.shape[-2:]) < 32:
             raise ValueError("Expected NCHW RGB input with height and width at least 32")
 
@@ -186,9 +217,11 @@ class ConvNeXtTinyUNet(nn.Module):
         if any(p.dtype != torch.float32 for p in self.parameters()):
             raise ValueError("All model parameters must remain FP32")
 
-        # A surrounding mixed-precision context must not change this model's contract.
+        # Keep both encoder and decoder in FP32, even if the caller enabled mixed precision elsewhere.
         with torch.autocast(device_type = image.device.type, enabled = False):
-            return {"out": self.classifier(self.backbone(image), image.shape[-2:])}
+            features = self.backbone(image)
+            logits = self.classifier(features, image.shape[-2:])
+            return {"out": logits}
 
 
 def make_convnext_model(weights = "imagenet"):
@@ -248,7 +281,14 @@ class ReviewedFocalLoss:
 
         self.last_metrics = {}
 
-    def __call__(self, logits, targets, strong, partial_weight = 0.5):
+    def __call__(
+        self,
+        logits: torch.Tensor,
+        targets: torch.Tensor,
+        strong: torch.Tensor,
+        partial_weight: float = 0.5,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Compare [N,2,H,W] logits to [N,H,W] class IDs; strong[N] picks each image's supervision group."""
         if not math.isfinite(partial_weight) or partial_weight < 0:
             raise ValueError("Weak-label weight must be finite and nonnegative")
 
@@ -343,7 +383,7 @@ def checkpoint_names(model_name):
 
 
 def snapshot(source, destination):
-    temporary = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
+    temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
     try:
         try:
             # Atomic checkpoint replacement leaves this inode intact; a symlink would move.
@@ -499,22 +539,36 @@ MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 
 class SidewalkDataset(Dataset):
-    def __init__(self, root, rows, size, augment = False, original_targets = False):
+    """Load photo pixels and label IDs from disk; rows are metadata, not features."""
+
+    def __init__(
+        self,
+        root: Path,
+        rows: Sequence[TrainingFrame],
+        size: tuple[int, int],
+        augment: bool = False,
+        original_targets: bool = False,
+    ) -> None:
+        # Pillow takes (width, height); the tensors returned below store height before width.
         self.root, self.rows, self.size = Path(root), rows, tuple(size)
         self.augment, self.original_targets = augment, original_targets
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.rows)
 
-    def __getitem__(self, index):
+    def __getitem__(
+        self, index: int | tuple[int, int]
+    ) -> tuple[torch.Tensor, torch.Tensor, bool, int]:
+        """Return normalized RGB [3,H,W], target IDs [Hmask,Wmask], strong-label flag, and row index."""
+        # A sampler may supply (row index, augmentation seed); plain integer indexing uses seed zero.
         index, seed = index if isinstance(index, tuple) else (index, 0)
-        # Construct a separate pseudorandom generator initialized from seed.
-        # Repeating its seed and input order reproduces its choices without having to reset the process-wide random stream.
         row, rng = self.rows[index], random.Random(seed)
 
+        # Read the actual JPEG pixels and resize RGB intensities with bilinear interpolation.
         with Image.open(safe_file(self.root, row["image"])) as source:
             image = source.convert("RGB").resize(self.size, Image.Resampling.BILINEAR)
 
+        # Preserve class IDs: nearest-neighbor resize never blends sidewalk (1) with ignored pixels (255).
         with Image.open(safe_file(self.root, row["mask"])) as source:
             mask = (
                 source.copy()
@@ -522,17 +576,20 @@ class SidewalkDataset(Dataset):
                 else source.resize(self.size, Image.Resampling.NEAREST)
             )
 
+        # Geometric augmentation must transform both grids together to preserve pixel alignment.
         if self.augment:
             if rng.random() < 0.5:
                 image, mask = TVF.hflip(image), TVF.hflip(mask)
 
+            # Lighting changes affect the camera signal, not which pixels are sidewalk.
             image = TVF.adjust_brightness(image, rng.uniform(0.8, 1.2))
             image = TVF.adjust_contrast(image, rng.uniform(0.85, 1.15))
             image = TVF.adjust_saturation(image, rng.uniform(0.9, 1.1))
 
+        # Convert RGB bytes to a channel-first float tensor and apply the encoder's per-channel normalization.
         image = TVF.normalize(TVF.to_tensor(image), MEAN, STD)
-        # Wrap np.array(mask, dtype=np.int64) as a PyTorch tensor.
-        # When the NumPy array and tensor share CPU storage, changing one can change the other; wrapping an array does not transfer it to the GPU.
+
+        # Cross-entropy indexes class logits by integer ID, so the target must not be normalized like the photo.
         target = torch.from_numpy(np.array(mask, dtype = np.int64))
         return image, target, row["supervision"] == "binary-reference", index
 
@@ -987,8 +1044,14 @@ def start_wandb(output, cfg, identity, metadata, partitions, history):
 
 
 def train(
-    args, *, partition_loader = None, sampler_class = None, loss_function = None, model_definition = None
+    args,
+    *,
+    partition_loader = None,
+    sampler_class = None,
+    loss_function = None,
+    model_definition = None,
 ):
+    # Guard the verified inputs against accidental overwrite before constructing a trainable model.
     dataset, output = args.dataset.resolve(), args.output.resolve()
 
     if output.is_relative_to(dataset) or (output.exists() and not args.resume):
@@ -996,16 +1059,21 @@ def train(
             "Use a new run directory outside the verified dataset, or explicit --resume"
         )
 
+    # Load the frozen split from disk; changing the sampler seed must never change the test partition.
     partitions = (partition_loader or load_partition)(dataset, args.split)
     device = torch.device(args.device)
     precision = select_precision(args.precision, device)
     cfg = training_config(args, precision, model_definition = model_definition)
     smart_selection = cfg.get("training_policy", {}).get("smart_selection") == SMART_RULE
     model_factory = model_definition.make_model if model_definition else make_model
+
+    # Bind a resumed run to the exact manifest and split bytes, not just filenames or image counts.
     identity = {
         "manifest_sha256": sha256(dataset / "manifest.json"),
         "split_sha256": sha256(args.split),
     }
+
+    # Fix training randomness and CUDA precision settings before creating or restoring the model.
     torch.manual_seed(args.seed)
     torch.set_num_threads(min(8, torch.get_num_threads()))
     torch.backends.cudnn.benchmark = False
@@ -1051,6 +1119,7 @@ def train(
         write_json(output / "config.json", cfg)
         write_json(output / "split.json", read_json(args.split))
 
+    # AdamW updates encoder and decoder separately because their learning rates can differ.
     model.to(device)
     optimizer = torch.optim.AdamW(
         [
@@ -1059,9 +1128,12 @@ def train(
         ],
         weight_decay = args.weight_decay,
     )
+
+    # Decay learning rates across epochs; gradient scaling is only enabled for the FP16 policy.
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max = args.epochs)
     scaler = torch.amp.GradScaler(device.type, enabled = precision == "fp16")
 
+    # A resumed optimizer needs its previous momentum, schedule and scale, not just the network weights.
     if state is not None:
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
@@ -1070,8 +1142,8 @@ def train(
     size = (args.width, args.height)
     sampler = (sampler_class or MixedBatchSampler)(partitions["train"], args.batch_size, args.seed)
     data = SidewalkDataset(dataset, partitions["train"], size, augment = True)
-    # Wrap a dataset in a batch iterator.
-    # The dataset defines one example; batching and sampling determine which examples are returned together. A loader does not decide which photos are legally in the test partition.
+
+    # The sampler chooses training rows; the loader fetches their tensors and stacks the batch.
     loader = DataLoader(
         data,
         batch_sampler = sampler,
@@ -1082,15 +1154,36 @@ def train(
     validation_rows = sorted(
         partitions["validation"], key = lambda row: row["supervision"] != "binary-reference"
     )
+    # Record the effective tensor layout beside provenance; it describes the run, not an extra model input.
     metadata = {
         **identity,
         "torch": str(torch.__version__),
         "torchvision": str(torchvision.__version__),
         "cuda_runtime": torch.version.cuda,
         "device": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
-        # Yield parameter tensors registered by the network's layers.
-        # An optimizer needs the parameters themselves, not just their names or copies of their current values.
         "parameters": sum(p.numel() for p in model.parameters()),
+        "tensor_contract": {
+            "schema_version": 1,
+            "image": {
+                "axes": ["batch", "channel", "height", "width"],
+                "channel_order": "RGB",
+                "height": args.height,
+                "width": args.width,
+                "normalization_mean": list(MEAN),
+                "normalization_std": list(STD),
+            },
+            "target": {
+                "axes": ["batch", "height", "width"],
+                "dtype": "int64",
+                "class_ids": {"0": "background", "1": "sidewalk"},
+                "ignore_id": 255,
+            },
+            "output": {
+                "key": "out",
+                "axes": ["batch", "class", "height", "width"],
+                "values": "logits",
+            },
+        },
         "precision": precision,
         "trainer_sha256": sha256(Path(__file__)),
         "config_sha256": digest_json(cfg),
@@ -1101,8 +1194,8 @@ def train(
         else "Binary development baseline; no automatic test evaluation",
     }
     write_json(output / "runtime.json", metadata)
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Mirror runtime.json in the terminal log so a console capture identifies the run.
     print(json.dumps(metadata, indent = 2), flush = True)
     tracker = None
 

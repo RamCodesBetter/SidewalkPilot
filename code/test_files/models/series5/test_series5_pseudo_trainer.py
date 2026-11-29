@@ -385,8 +385,8 @@ class PseudoTrainerTests(unittest.TestCase):
 
     def test_visual_exclusion_is_preserved_and_kept_out_of_training(self):
         args = self.export_fixture(101)
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+        # Bind the fixture's selected frame to the saved training contract.
         first = json.loads(args.selection.read_text())["frames"][0]
         contract = json.loads((args.run / "manifest.json").read_text())["contract_sha256"]
         args.visual_exclusions = self.root / "exclusions.json"

@@ -10,7 +10,8 @@ import random
 def build(history, seed = 20261124):
     # Sample by recorded rejection reason. A purely uniform draw could hide a rare failure mode behind many examples of the most common one.
     full = history / "series5-df-screen"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Check screen progress before sampling from its deferred frames.
     progress = json.loads((full / "progress.json").read_text())
 
     if progress["unscreened"] or progress["state"] != "requires_repair":

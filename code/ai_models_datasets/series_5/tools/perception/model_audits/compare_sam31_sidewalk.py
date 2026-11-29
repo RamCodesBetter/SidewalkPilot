@@ -179,7 +179,7 @@ def main():
     explicit_selection = bool(args.selection or args.random_selection or args.review_package)
 
     if args.review_package:
-        from sam3_assisted_review import load_selection
+        from paired_review_selection import load_selection
 
         selection = load_selection(args.review_package)
         selection_path, baseline = args.review_package / "manifest.json", None
@@ -231,7 +231,7 @@ def main():
     if head != COMMIT or dirty or sha256(args.checkpoint) != expected_hash:
         raise ValueError("Official source or checkpoint differs from the pinned diagnostic")
 
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Read the earlier SAM 3 settings before comparing SAM 3.1 results.
     old_config = json.loads((args.sam3_results / "config.json").read_text())
 
     for filename, digest in old_config["checkpoint_files"].items():

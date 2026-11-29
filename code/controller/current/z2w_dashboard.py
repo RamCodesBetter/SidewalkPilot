@@ -1651,7 +1651,7 @@ def main():
                                 continue
 
                             try:
-                                # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+                                # Discard packets that cannot be decoded as structured dashboard updates.
                                 payload = json.loads(packet.decode("utf-8").strip())
                             except json.JSONDecodeError:
                                 continue

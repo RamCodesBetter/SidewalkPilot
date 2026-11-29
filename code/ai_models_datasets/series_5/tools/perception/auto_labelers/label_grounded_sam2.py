@@ -48,8 +48,7 @@ def sha256(path):
 
 
 def digest_json(value):
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+    # Sort object keys so dictionary insertion order does not affect the content hash.
     return hashlib.sha256(json.dumps(value, sort_keys = True).encode()).hexdigest()
 
 
@@ -499,7 +498,7 @@ def verify_record(output, record, source):
 
 
 def run(args):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Read the class taxonomy separately from the detector settings.
     taxonomy = json.loads(args.taxonomy.read_text())
     config = json.loads(args.config.read_text())
     validate_taxonomy(taxonomy)

@@ -117,8 +117,7 @@ def prepare(args):
         groups.setdefault(digest, []).append(dict(image = path.name, recording_run = run, day = day))
 
         if n % 10000 == 0:
-            # Serialize Python values to JSON text.
-            # This returns a string; writing bytes to a file or a socket is a separate operation.
+            # Report inventory hashing progress without waiting for the full pass.
             print(json.dumps({"inventory_hashed": n}), flush = True)
 
     if not groups or not seed_frames.keys() <= groups.keys():

@@ -70,8 +70,7 @@ def load_annotations(directory, count):
     annotations = {}
 
     for path in sorted(directory.glob("annotations-*.json")):
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Reject duplicate annotation keys rather than silently keeping the last value.
         batch = json.loads(path.read_text(), object_pairs_hook = unique_object)
 
         if not isinstance(batch, dict) or set(batch) & set(annotations):
@@ -200,8 +199,8 @@ def main():
     selection["annotation_batch_sha256"] = {
         p.name: sha256(p) for p in sorted(args.annotations.glob("annotations-*.json"))
     }
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Encode the selection exactly as it will be written for byte-level verification.
     selection_bytes = (json.dumps(selection, indent = 2) + "\n").encode()
     taxonomy = json.loads(args.taxonomy.read_text())
     validate_taxonomy(taxonomy)

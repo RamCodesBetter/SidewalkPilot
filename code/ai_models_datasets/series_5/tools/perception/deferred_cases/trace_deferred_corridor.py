@@ -70,6 +70,6 @@ if __name__ == "__main__":
     parser.add_argument("images", nargs = "+", type = int)
     args = parser.parse_args()
     frames = c.read_json(args.raw / "manifest.json")["frames"]
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Translate one-based viewer numbers to the frozen manifest indices.
     print(json.dumps({i: trace(args.raw, frames[i - 1]) for i in args.images}, indent = 2))

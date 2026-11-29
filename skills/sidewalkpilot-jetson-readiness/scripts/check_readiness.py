@@ -88,7 +88,7 @@ def inspect_onnxruntime(candidates: list[Path]) -> dict[str, object]:
             continue
 
         try:
-            # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+            # Treat the last output line as the probe result; preceding lines may contain diagnostics.
             payload = json.loads(str(result["output"]).splitlines()[-1])
         except (json.JSONDecodeError, IndexError):
             attempt["error"] = "ONNX Runtime probe returned invalid JSON"
@@ -215,8 +215,8 @@ def main() -> int:
         "deployment_ready": deployment_ready,
         "runtime_healthy": runtime_healthy,
     }
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Use readable indentation only for human-facing output.
     print(json.dumps(payload, indent = 2 if args.human else None, sort_keys = args.human))
     return 0
 

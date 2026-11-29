@@ -234,8 +234,8 @@ class ConvNeXtTests(unittest.TestCase):
             row["loss"], row["binary_loss"] + 0.5 * row["partial_loss"], places = 6
         )
         self.assertEqual(state["scaler"], {})
-        # Yield parameter tensors registered by the network's layers.
-        # An optimizer needs the parameters themselves, not just their names or copies of their current values.
+
+        # A FP32 forward result alone cannot prove the checkpoint weights stayed in FP32.
         self.assertTrue(all(p.dtype == torch.float32 for p in model.parameters()))
 
         for values in state["optimizer"]["state"].values():
@@ -245,6 +245,14 @@ class ConvNeXtTests(unittest.TestCase):
 
         runtime = json.loads((args.output / "runtime.json").read_text())
         self.assertEqual(runtime["purpose"], "SMOKE TEST ONLY")
+
+        # The on-disk metadata must identify the actual input geometry, ignored target and model output key.
+        contract = runtime["tensor_contract"]
+        self.assertEqual((contract["image"]["height"], contract["image"]["width"]), (args.height, args.width))
+        self.assertEqual(contract["target"]["ignore_id"], 255)
+        self.assertEqual(contract["output"]["key"], "out")
+
+        # Resume must reject a changed loss even if the checkpoint and dataset otherwise match.
         args.resume = True
         args.focal_gamma += 0.5
 

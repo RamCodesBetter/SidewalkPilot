@@ -774,8 +774,7 @@ def main():
         print("\n".join(segment_plan_summary(segments)))
 
     if args.robot:
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Emit structured route data for the robot-facing output mode.
         print(json.dumps(payload, indent = 2))
 
     if selected_output:

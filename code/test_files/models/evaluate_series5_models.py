@@ -127,7 +127,8 @@ def evaluate(bundle, history):
         raise ValueError("Incomplete predictions")
 
     source = history / "series5-ce-grouped/campaign-only-v1"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Recover recording IDs for the per-drive evaluation breakdown.
     inventory = json.loads((source / "manifest.json").read_text())["records"]
     runs_by_id = {r["id"]: r["recording_run"] for r in inventory}
     test_ids = json.loads((source / "split.json").read_text())["partitions"]["test"]
@@ -401,8 +402,8 @@ def write_report(root, history, out):
     result = evaluate(root, history)
     out.mkdir(parents = True, exist_ok = True)
     render(result, out / "series_5_model_report.pdf", root)
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Keep machine-readable scores beside the rendered series report.
     (out / "series_5_evaluation.json").write_text(json.dumps(result, indent = 2) + "\n")
 
 

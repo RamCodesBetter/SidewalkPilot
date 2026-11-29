@@ -291,8 +291,7 @@ class Hub75DashboardSender:
     def _write_payload(self, payload, send_time_monotonic: float) -> bool:
         # Serialize a dashboard snapshot for transport. A failed write concerns the display link, not the validity of the original sensor measurements.
         try:
-            # Serialize Python values to JSON text.
-            # This returns a string; writing bytes to a file or a socket is a separate operation.
+            # Pack telemetry without formatting whitespace for transport.
             payload_json = json.dumps(payload, separators = (",", ":"), sort_keys = True)
             encoded = (payload_json + "\n").encode("utf-8")
 

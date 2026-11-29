@@ -40,8 +40,7 @@ class CheckpointNamesTests(unittest.TestCase):
         (self.root / "last.pt").write_bytes(b"end epoch 3")
 
     def write(self, name, value):
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Create the same on-disk metadata format consumed by checkpoint selection.
         (self.root / name).write_text(json.dumps(value))
 
     def test_names_support_beta_and_release_and_reject_paths_or_suffixes(self):
@@ -65,8 +64,8 @@ class CheckpointNamesTests(unittest.TestCase):
         self.assertFalse(record["test_used_for_selection"])
         self.assertEqual(record["artifacts"]["smart"]["status"], "reserved")
         self.assertFalse((self.root / "5.Cs.pt").exists())
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+        # Check that the persisted selection matches the record returned by the publisher.
         self.assertEqual(json.loads((self.root / "checkpoint-selection.json").read_text()), record)
         self.assertEqual(naming.publish_completed_run(self.root, "5.C"), record)
 

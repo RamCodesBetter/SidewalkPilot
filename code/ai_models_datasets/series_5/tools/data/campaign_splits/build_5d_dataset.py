@@ -234,8 +234,7 @@ def build(history, output):
                 )
 
         def save(name, data):
-            # Serialize Python values to JSON text.
-            # This returns a string; writing bytes to a file or a socket is a separate operation.
+            # Stage each dataset artifact before publishing the completed directory.
             (d / name).write_text(json.dumps(data, indent = 2) + "\n")
 
         save(

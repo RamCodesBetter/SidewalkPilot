@@ -288,6 +288,12 @@
     <li class="toctree-l2"><a class="reference internal" href="#runtime-starting-points">Runtime Starting Points</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#verification">Verification</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#trace-a-series-5-training-example">Trace a Series 5 training example</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#check-the-runtime-source">Check the runtime source</a>
+    </li>
+        </ul>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#configuration-functions-and-flags">Configuration, Functions, and Flags</a>
     </li>
@@ -386,9 +392,19 @@
 <td>320x180 families</td>
 </tr>
 <tr>
+<td><code>code/ai_models_datasets/series_5/</code></td>
+<td>Lettered recipe entry points and one shared segmentation trainer</td>
+<td>Outputs pixel scores, not servo commands</td>
+</tr>
+<tr>
 <td><code>code/test_files/models/evaluate_sidewalkpilot_models.py</code></td>
 <td>Common 52-checkpoint evaluator</td>
 <td>Produces JSON/PDF report</td>
+</tr>
+<tr>
+<td><code>code/test_files/models/evaluate_series5_models.py</code></td>
+<td>Segmentation evaluator</td>
+<td>Compares pixel predictions with reference masks</td>
 </tr>
 <tr>
 <td><code>code/test_files/</code></td>
@@ -465,6 +481,48 @@
 </tbody>
 </table>
 <h2 id="verification">Verification</h2>
+<h3 id="trace-a-series-5-training-example">Trace a Series 5 training example</h3>
+<p>Open <code>code/ai_models_datasets/series_5/series_5_sidewalkpilot_trainer.py</code>. Follow these symbols in order:</p>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>What to look for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TrainingFrame</code></td>
+<td>A type description for a normal dictionary. Its <code>image</code> and <code>mask</code> strings are filenames, not arrays.</td>
+</tr>
+<tr>
+<td><code>SidewalkDataset.__getitem__</code></td>
+<td>Opens those files and returns four objects: normalized photo tensor, integer mask tensor, supervision flag, row index. Only the photo is passed into the network.</td>
+</tr>
+<tr>
+<td><code>ConvNeXtEncoder.forward</code></td>
+<td>Builds a list of four feature tensors. Appending a tensor retains a reference to it; it does not copy the feature grid.</td>
+</tr>
+<tr>
+<td><code>SkipBlock.forward</code></td>
+<td>Resizes a decoder grid to match an encoder grid. <code>torch.cat(..., dim=1)</code> creates a <strong>new</strong> tensor by joining the channels; it does not add the values or join the photos end to end.</td>
+</tr>
+<tr>
+<td><code>ConvNeXtTinyUNet.forward</code></td>
+<td>Returns a dictionary. <code>output["out"][0, 1, 10, 20]</code> is the sidewalk score for the first photo at row 10, column 20. It is not a probability.</td>
+</tr>
+<tr>
+<td><code>ReviewedFocalLoss.__call__</code></td>
+<td>Uses both class scores and the separate target. ID 255 means unknown, not background. A hard mask from <code>argmax(dim=1)</code> is useful for evaluation, but discards score differences needed for training.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Metadata versus data:</strong> for new runs, <code>runtime.json</code> records the tensor axes, normalization, class IDs, library versions and dataset/split hashes.
+It describes how to interpret and reproduce the run. It contains neither the photo pixels nor the learned weights.
+Changing a Python type hint helps an IDE explain a value; it does not cast that value or copy it.</p>
+<p><strong>Check your understanding:</strong> If two adjacent pixels both select class 1, can they still have different losses?
+Yes. With target 1 at both pixels, a narrow win over class 0 and a confident win have the same predicted class but different focal losses.</p>
+<h3 id="check-the-runtime-source">Check the runtime source</h3>
 <pre><code class="language-bash">python3 -m py_compile code/controller/current/rc_car.py code/controller/current/z2w_dashboard.py
 python3 -m compileall code/controller/current/rc_car_app
 </code></pre>

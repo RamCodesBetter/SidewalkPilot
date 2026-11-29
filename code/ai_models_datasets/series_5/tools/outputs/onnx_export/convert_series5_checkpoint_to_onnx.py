@@ -97,8 +97,8 @@ def export(checkpoint, output, name):
         max_absolute_error = float(np.abs(actual - expected).max()),
         files = {p.name: sha256(p) for p in (pth, target)},
     )
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Keep the parity report beside the exported ONNX model.
     (output / (name + "-export.json")).write_text(json.dumps(report, indent = 2) + "\n")
     print(json.dumps(report), flush = True)
 

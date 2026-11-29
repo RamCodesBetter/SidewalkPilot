@@ -129,7 +129,8 @@ def main():
     parser.add_argument("--selection", type = Path, required = True)
     parser.add_argument("--output", type = Path, required = True)
     args = parser.parse_args()
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Load the original pilot and selection before testing point prompts.
     baseline = json.loads((args.pilot / "manifest.json").read_text())
     selection = json.loads(args.selection.read_text())
     names = validate_selection(selection, baseline["images"], len(selection["images"]))

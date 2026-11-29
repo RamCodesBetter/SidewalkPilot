@@ -16,14 +16,15 @@ from label_grounded_sam2 import digest_json, sha256
 
 
 def load_selection(package):
-    # Load the identities of the chosen photos.
-    # Feeding an older method's answer mask back into this comparison would change what was being tested.
+    # Reuse the original photos, never a previous method's answer masks.
     package = package.resolve()
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     manifest = json.loads((package / "manifest.json").read_text())
+
+    # A package hash covers the payload, not the field containing the hash itself.
     content = {k: v for k, v in manifest.items() if k != "package_id"}
     pairs = manifest.get("pairs", [])
 
+    # Reject modified manifests, repeated images and batches outside the pilot's 1-to-30 range.
     if (
         manifest.get("kind") != "sidewalkpilot-paired-class1-v1"
         or not 0 < len(pairs) <= 30
@@ -36,8 +37,8 @@ def load_selection(package):
             "Expected an intact, distinct paired development pilot of at most 30 images"
         )
 
+    # Resolve only source images within the package and verify them against the frozen identities.
     frames = []
-
     for pair in pairs:
         path = safe_file(package, pair["image"])
 
@@ -45,6 +46,7 @@ def load_selection(package):
             if sha256(path) != pair["source_sha256"] or list(image.size) != pair["size"]:
                 raise ValueError("Source image identity changed")
 
+        # Copy only identity and geometry fields; predictions and earlier review decisions stay behind.
         frames.append(
             {
                 k: copy.deepcopy(pair[k])
@@ -53,6 +55,7 @@ def load_selection(package):
         )
         frames[-1]["source_pair_id"] = pair.get("source_pair_id", pair["id"])
 
+    # Mark these as repeated development photos, not independent test data.
     return dict(
         source = str(package),
         parent_package_id = manifest["package_id"],

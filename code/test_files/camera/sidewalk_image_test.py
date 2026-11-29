@@ -67,8 +67,8 @@ def main():
     print(f"Input image: {image_path}")
     print(f"Annotated image: {output_path}")
     print("Analysis:")
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Show the numeric image analysis alongside the preview.
     print(json.dumps(analysis, indent = 2))
 
     if args.json_output:

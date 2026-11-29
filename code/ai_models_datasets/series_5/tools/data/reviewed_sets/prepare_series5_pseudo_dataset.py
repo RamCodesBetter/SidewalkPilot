@@ -316,6 +316,6 @@ if __name__ == "__main__":
         parser.add_argument("--" + key, type = Path, required = True)
 
     parser.add_argument("--visual-exclusions", type = Path)
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+    # Print the resulting dataset summary for inspection.
     print(json.dumps(build(parser.parse_args()), indent = 2))

@@ -559,8 +559,7 @@ class NavigationManager:
             print(f"Navigation disabled: graph not found: {self.graph_path}")
             return
 
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Normalize saved graph node identifiers before looking them up.
         data = json.loads(self.graph_path.read_text(encoding = "utf-8"))
         self.nodes = {str(k).upper(): v for k, v in data.get("nodes", {}).items()}
         self.edges = data.get("edges", [])

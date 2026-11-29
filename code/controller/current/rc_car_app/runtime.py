@@ -1403,8 +1403,7 @@ def finalize_photo_run(run_dir: Path | None) -> None:
             except ValueError:
                 continue
 
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Keep labels under the same recording name as the source run.
         (run_dir / f"{run_dir.name}.json").write_text(json.dumps(labels, indent = 2) + "\n")
         print(f"Finalized photo run: {len(labels)} labels -> {run_dir.name}.json")
     except Exception as exc:

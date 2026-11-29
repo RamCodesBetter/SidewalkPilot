@@ -40,7 +40,6 @@ POLICY = {
 
 
 def read_json(path):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
     return json.loads(Path(path).read_text())
 
 
@@ -414,8 +413,6 @@ def prepare(inventory_path, output):
         )
         (staging / "READ-ME.txt").write_text(
             "SidewalkPilot reviewed class-1 development pool\n\n"
-            # Serialize Python values to JSON text.
-            # This returns a string; writing bytes to a file or a socket is a separate operation.
             + json.dumps(manifest["summary"], indent = 2)
             + "\n\n"
             + "\n".join(f"{key}: {value}" for key, value in POLICY.items())

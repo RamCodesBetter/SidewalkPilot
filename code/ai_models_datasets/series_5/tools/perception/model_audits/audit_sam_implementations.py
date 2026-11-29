@@ -116,8 +116,7 @@ def check_weights(original, converted, converter_path):
     }
 
     if missing or unequal:
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+        # Include the weight mismatches so an invalid parity comparison is diagnosable.
         raise ValueError("Checkpoints do not match: " + json.dumps(report))
 
     return report
@@ -178,8 +177,8 @@ def main():
 
     for index, reason in zip(INDICES, REASONS):
         name = manifest["images"][index - 1]
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+        # Verify each chosen record against its source before comparing implementations.
         record = json.loads((args.pilot / "records" / (Path(name).stem + ".json")).read_text())
         verify_record(args.pilot, record, source)
 

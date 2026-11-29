@@ -12,13 +12,12 @@ from workspace import activate
 
 activate()
 from label_grounded_sam2 import digest_json, sha256, write_json
-from sam3_assisted_review import load_selection
+from paired_review_selection import load_selection
 
 
-class Sam3AssistedTests(unittest.TestCase):
+class PairedReviewSelectionTests(unittest.TestCase):
     def setUp(self):
-        # Create an isolated directory for the lifetime of the context.
-        # Files left inside are cleaned up at exit, so a result meant to survive must be moved or copied out first.
+        # Build an isolated review package with source photos but deliberately no prediction masks.
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -82,7 +81,7 @@ class Sam3AssistedTests(unittest.TestCase):
             if kind == "hash":
                 write_json(self.package / "manifest.json", dict(self.manifest, package_id = "bad"))
 
-            # Associate a case label with an individual trial inside one test. A failure identifies the particular inputs rather than only the enclosing test method.
+            # Each kind of corruption must be rejected before a frame can reach the comparison.
             with self.subTest(kind = kind), self.assertRaises((ValueError, FileNotFoundError)):
                 load_selection(self.package)
 

@@ -164,8 +164,8 @@ class LabelingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             a = {"p": [[500, 800]], "n": [[0, 0]]}
-            # Serialize Python values to JSON text.
-            # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+            # Create a point-prompt batch without relying on real annotations.
             (root / "annotations-a.json").write_text(json.dumps({"1": a}))
             self.assertEqual(label_assisted_pilot.load_annotations(root, 1), {"1": a})
 

@@ -262,8 +262,8 @@ def run(history, out):
             frames = frames,
         )
         campaign.write_json(root / "diagnostics.json", manifest)
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+        # Embed saved frames for offline inspection without rerunning the model.
         (root / "data.js").write_text("const frames=" + json.dumps(frames) + ";")
         shutil.copyfile(
             campaign.workspace.source_path("deferred-diagnostics.html"), root / "index.html"

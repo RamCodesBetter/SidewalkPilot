@@ -805,7 +805,7 @@ while running:
             client_socket.settimeout(None)
 
             if response_data:
-                # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+                # Use the speed returned by the server when present.
                 response_json = json.loads(response_data.decode("utf-8"))
                 speed = response_json.get("speed", speed)  # Update speed from server
                 aeb_active = response_json.get("aeb_active", aeb_active)
@@ -862,8 +862,8 @@ if connected_to_server:
             "cc_target_speed": 0,
             "gear_mode": current_gear,  # Send current gear mode on quit
         }
-        # Serialize Python values to JSON text.
-        # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+        # Send the quit command before closing the GUI connection.
         client_socket.sendall(json.dumps(quit_command_payload).encode("utf-8"))
         time.sleep(0.2)
     except socket.error as e:

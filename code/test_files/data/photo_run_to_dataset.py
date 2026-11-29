@@ -67,8 +67,7 @@ def convert_run(run_dir, mode):
         return None  # no labels in this run -> skip silently (e.g. old photo runs)
 
     try:
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Load the original steering records before assembling the output dataset.
         labels = json.loads(label_path.read_text())
     except Exception as exc:
         print(f"  [skip] {run_dir.name}: unreadable label json ({exc})")
@@ -201,8 +200,7 @@ def aggregate_runs(runs, out_dir, mode, default_throttle):
         total += run_count
         print(f"  {run_dir.name}: {run_count} images")
 
-    # Serialize Python values to JSON text.
-    # This returns a string; writing bytes to a file or a socket is a separate operation.
+    # Key exported labels to the new dataset filenames.
     (out_dir / "labels.json").write_text(json.dumps(out_labels, indent = 2) + "\n")
     print(
         f"\nAggregated {total} images from {len(per_run)} run(s) "

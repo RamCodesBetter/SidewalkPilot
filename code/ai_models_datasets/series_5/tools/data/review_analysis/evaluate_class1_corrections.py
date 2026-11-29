@@ -141,7 +141,7 @@ def safe_file(root, relative):
 
 
 def load_references(path, selection, include_drafts):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Resolve correction evidence against the selected baseline.
     value = json.loads(path.read_text())
     baseline = Path(selection["baseline"])
     manifest = json.loads((baseline / "manifest.json").read_text())

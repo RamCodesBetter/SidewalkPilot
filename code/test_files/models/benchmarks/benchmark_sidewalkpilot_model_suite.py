@@ -64,8 +64,7 @@ def discover_models(model_dirs: list[Path]) -> list[tuple[str, Path]]:
 
 def _load_json(path: Path) -> dict[str, Any]:
     try:
-        # Parse JSON text into Python values: objects become dictionaries and arrays become lists.
-        # A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+        # Distinguish unreadable benchmark files from valid results.
         return json.loads(path.read_text(encoding = "utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"Could not read {path}: {exc}") from exc

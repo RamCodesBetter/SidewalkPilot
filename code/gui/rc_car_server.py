@@ -835,7 +835,8 @@ def cmd_thread():
                                         break
 
                                     json_str = decoded_data_str[: idx + 1]
-                                    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+                                    # Consume the complete command while retaining later buffered data.
                                     command = json.loads(json_str)
                                     data_buffer = data_buffer[
                                         idx + 1 :
@@ -967,8 +968,8 @@ def cmd_thread():
                                         if video_recording_active
                                         else 0,  # Send start time
                                     }
-                                    # Serialize Python values to JSON text.
-                                    # This returns a string; writing bytes to a file or a socket is a separate operation.
+
+                                    # Encode the response as UTF-8 bytes for the controller connection.
                                     conn.sendall(json.dumps(response).encode("utf-8"))
 
                                 except json.JSONDecodeError:

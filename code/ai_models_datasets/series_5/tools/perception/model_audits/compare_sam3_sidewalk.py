@@ -80,7 +80,8 @@ def output_path(output, protected):
 
 def validate_inputs(audit):
     selection_path = audit / "comparison" / "selection.json"
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+
+    # Preserve the saved comparison order rather than resampling inputs.
     selection = json.loads(selection_path.read_text())
     frames = selection["frames"]
 

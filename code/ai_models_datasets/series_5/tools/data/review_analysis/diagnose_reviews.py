@@ -21,7 +21,7 @@ from label_grounded_sam2 import sha256, verify_record, write_json
 
 
 def review_rows(pilot, review):
-    # Parse JSON text into Python values: objects become dictionaries and arrays become lists. A filename string inside the result is still just a string; parsing the manifest does not open the referenced file.
+    # Join the review export to the pilot that supplied its images.
     manifest = json.loads((pilot / "manifest.json").read_text())
     value = json.loads(review.read_text())
     expected = (
