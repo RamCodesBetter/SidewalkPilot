@@ -4,6 +4,50 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
 
+async function verifyMultiPaneColors(page, frame, keys) {
+  const panes=page.locator('#panes');
+  await page.locator('label:has(input[name=mode][value=source])').click();
+  const source=(await panes.screenshot()).toString('base64');
+  await page.locator('label:has(input[name=mode][value=overlay])').click();
+  await page.locator('#opacity').fill('100');
+  await page.locator('#opacity').fill('40');
+  const overlay=(await panes.screenshot()).toString('base64');
+  const pngs=Object.fromEntries(keys.map(k=>[k,frame.predictions[k].png_base64]));
+  const results=await panes.evaluate(async (el,{source,overlay,pngs})=>{
+    async function read(encoded){
+      const image=new Image();image.src='data:image/png;base64,'+encoded;await image.decode();
+      const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+      return ctx.getImageData(0,0,image.width,image.height);
+    }
+    const [before,after]=await Promise.all([read(source),read(overlay)]);
+    const grid=el.getBoundingClientRect(), results={};
+    for(const [key,png] of Object.entries(pngs)){
+      const mask=await read(png), shape=el.querySelector('#view-'+key).getBoundingClientRect();
+      const cls=(x,y)=>mask.data[4*(y*mask.width+x)];
+      let samples=0,wrong=0,foreground=0;
+      for(let y=4;y<shape.height-4;y+=3)for(let x=4;x<shape.width-4;x+=3){
+        const col=Math.floor((x+.5)*mask.width/shape.width), row=Math.floor((y+.5)*mask.height/shape.height);
+        const label=cls(col,row);
+        // Exclude ambiguous edge pixels where browser downsampling can mix both classes.
+        if([[-5,0],[5,0],[0,-5],[0,5]].some(([dx,dy])=>cls(col+dx,row+dy)!==label))continue;
+        const i=4*(Math.round(shape.top-grid.top+y)*before.width+Math.round(shape.left-grid.left+x));
+        const off=[30,210,140].some((green,c)=>{
+          const expected=label===1?.6*before.data[i+c]+.4*green:before.data[i+c];
+          return Math.abs(after.data[i+c]-expected)>5;
+        });
+        samples++;foreground+=label===1;wrong+=off;
+      }
+      results[key]={samples,foreground,wrong};
+    }
+    return results;
+  },{source,overlay,pngs});
+  for(const [key,{samples,foreground,wrong}] of Object.entries(results)){
+    assert.ok(foreground>100&&samples-foreground>100&&wrong/samples<.01,`${key}: ${JSON.stringify(results[key])}`);
+  }
+  console.log('Frame 18: all',keys.length,'40% overlays match their own saved PNG and the source photograph.');
+}
+
 (async () => {
   const root = path.resolve(process.argv[2]);
   const data = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
@@ -29,6 +73,13 @@ const {chromium} = require('playwright');
       await ready();
     }
     assert.equal(await page.locator('.pane:visible').count(),keys.length+1);
+    if(data.selection){
+      const jump=async n=>{await page.locator('#position').fill(String(n));await page.locator('#position').press('Enter');await ready();};
+      await jump(18);await jump(19);await jump(18);
+      assert.equal(await page.locator('#unknown-legend').isVisible(),false);
+      await verifyMultiPaneColors(page,data.frames[17],keys);
+      await jump(1);
+    }
     const first=data.frames[0];
     function expand(rec){
       const pixels=new Uint8Array(first.size[0]*first.size[1]);
@@ -91,7 +142,7 @@ const {chromium} = require('playwright');
               return {width:c.width,height:c.height,px:ctx.getImageData(0,0,c.width,c.height).data};
             }
             const shot=await raster(shown),mask=await raster(png);
-            const view=el.getBoundingClientRect(),bounds=el.querySelector('canvas').getBoundingClientRect();
+            const view=el.getBoundingClientRect(),bounds=el.querySelector('.aligned-mask').getBoundingClientRect();
             let intersection=0,union=0,knownBg=0;
             for(let y=5;y<shot.height-15;y++)for(let x=5;x<shot.width-15;x++){
               const c=Math.floor((view.left+x+.5-bounds.left)*mask.width/bounds.width);

@@ -10,8 +10,7 @@
   const compatiblePackages=[data.package_id,...(data.compatible_review_package_ids||[])];
   const metricFields=[['p','precision'],['r','recall'],['f1','f1'],['iou','sidewalk_iou'],['ioub','background_iou'],['miou','miou']];
   const state={index:0,target:visible[0],mode:'overlay',opacity:40,zoom:1,reviews:{}};
-  let ready=false, generation=0, pixels={}, syncing=false, sourcePhoto=null;
-  const overlayLayer=document.createElement('canvas');
+  let ready=false, generation=0, pixels={}, syncing=false;
   const frame=()=>data.frames[state.index];
   const notice=text=>{$('message').textContent=text;};
   const reviewKey=side=>frame().id+':'+side;
@@ -52,20 +51,41 @@
     const pane=document.createElement('section');pane.className='pane';pane.id='pane-'+side;pane.hidden=side==='reference';
     pane.innerHTML=`<div class="pane-heading">${model?`<button class="pane-title" data-select="${side}" title="Review ${title}">${title}</button>`:`<h2>${title}</h2>`}
       <span class="status" id="status-${side}"></span>${model?`<button class="icon" data-download="${side}" title="Download ${title} mask" aria-label="Download ${title} mask"><i data-lucide="image-down"></i></button>`:''}</div>
-      <div class="stage" id="stage-${side}"><div class="imagebox">${side==='original'?'<img id="image-original" alt="Original sidewalk photo">':`<canvas id="canvas-${side}" aria-label="${title} sidewalk image and mask"></canvas>`}</div></div>
+      <div class="stage" id="stage-${side}"><div class="imagebox">${side==='original'?'<img id="image-original" alt="Original sidewalk photo">':`<svg class="aligned-mask" id="view-${side}" role="img" aria-label="${title} sidewalk image and mask">
+        <rect width="100%" height="100%" fill="#191d1f"/><image id="photo-${side}" width="100%" height="100%" preserveAspectRatio="none"/>
+        <g shape-rendering="crispEdges"><path id="positive-${side}" fill="#1ed28c"/><path id="unknown-${side}" fill="#f0b428"/></g>
+      </svg>`}</div></div>
       ${model?`<dl class="metrics"><div><dt title="Precision">P</dt><dd id="metric-${side}-p"></dd></div><div><dt id="recall-${side}" title="Recall">R</dt><dd id="metric-${side}-r"></dd></div><div><dt>F1</dt><dd id="metric-${side}-f1"></dd></div><div><dt title="Sidewalk intersection over union">IoUs</dt><dd id="metric-${side}-iou"></dd></div><div><dt title="Background intersection over union">IoUb</dt><dd id="metric-${side}-ioub"></dd></div><div><dt title="Mean of sidewalk and background IoU; classes with zero union excluded">mIoU</dt><dd id="metric-${side}-miou"></dd></div></dl><div class="pane-stat" id="rating-${side}"></div>`:''}`;
     $('panes').append(pane);
   }
-  function decode(rle,size) {
+  function loadMask(f,side) {
+    const [width,height]=f.size, size=width*height, rle=record(f,side).rle;
     if(!Array.isArray(rle)||!rle.length||rle.length%2)throw Error('Invalid mask encoding.');
     const result=new Uint8Array(size);let offset=0;
+    const positive=[],unknown=[];
     for(let i=0;i<rle.length;i+=2) {
       const value=rle[i],n=rle[i+1];
       if(![0,1,255].includes(value)||!Number.isInteger(n)||n<=0||offset+n>size)throw Error('Invalid mask pixels.');
-      result.fill(value,offset,offset+n);offset+=n;
+      const end=offset+n;
+      result.fill(value,offset,end);
+      // An RLE run can cross scanlines. Each SVG rectangle covers only the pixels on its own row.
+      if(value!==0){
+        const path=value===1?positive:unknown;
+        for(let k=offset;k<end;){
+          const x=k%width, length=Math.min(width-x,end-k);
+          path.push(`M${x} ${Math.floor(k/width)}h${length}v1h-${length}z`);
+          k+=length;
+        }
+      }
+      offset=end;
     }
     if(offset!==size)throw Error('Incomplete mask.');
-    return result;
+    // A pane has its own geometry and shares one native-pixel coordinate system with its photo.
+    $('view-'+side).setAttribute('viewBox',`0 0 ${width} ${height}`);
+    $('photo-'+side).setAttribute('href',f.image);
+    $('positive-'+side).setAttribute('d',positive.join(''));
+    $('unknown-'+side).setAttribute('d',unknown.join(''));
+    pixels[side]=result;
   }
   function checkedReviews(incoming) {
     if(!incoming||typeof incoming!=='object'||Array.isArray(incoming))throw Error('Invalid reviews.');
@@ -125,22 +145,15 @@
   }
   function draw() {
     if(!ready)return;
+    let hasVisibleUnknown=false;
     for(const side of [...visible,...(pixels.reference?['reference']:[])]) {
-      const canvas=$('canvas-'+side), ctx=canvas.getContext('2d');
-      // Composite at native photo resolution before the browser scales or scrolls.
-      // Both the photo and each predicted pixel now share a single displayed bitmap.
-      if(state.mode!=='mask')ctx.drawImage(sourcePhoto,0,0);
-      if(state.mode==='source')continue;
-      const layer=state.mode==='mask'?ctx:overlayLayer.getContext('2d');
-      const image=layer.createImageData(canvas.width,canvas.height), mask=pixels[side];
-      for(let i=0;i<mask.length;i++) {
-        const v=mask[i],offset=i*4,color=v===1?[30,210,140]:v===255?[240,180,40]:[25,29,31];
-        image.data[offset]=color[0];image.data[offset+1]=color[1];image.data[offset+2]=color[2];
-        image.data[offset+3]=state.mode==='mask'?255:v===0?0:Math.round(state.opacity*2.55);
-      }
-      layer.putImageData(image,0,0);
-      if(state.mode==='overlay')ctx.drawImage(overlayLayer,0,0);
+      $('photo-'+side).style.display=state.mode==='mask'?'none':'';
+      const unknown=$('unknown-'+side), layer=unknown.parentElement;
+      layer.style.display=state.mode==='source'?'none':'';
+      layer.setAttribute('opacity',state.mode==='mask'?1:state.opacity/100);
+      if(!$('pane-'+side).hidden && unknown.getAttribute('d'))hasVisibleUnknown=true;
     }
+    $('unknown-legend').hidden=state.mode==='source'||!hasVisibleUnknown;
   }
   function showMetrics() {
     if(!pixels.reference){
@@ -221,14 +234,11 @@
       await new Promise((resolve,reject)=>{loaded.onload=resolve;loaded.onerror=()=>reject(Error('Image unavailable. Keep the images folder beside index.html.'));loaded.src=f.image;});
       if(ticket!==generation)return;
       if(loaded.naturalWidth!==f.size[0]||loaded.naturalHeight!==f.size[1])throw Error('Image dimensions differ from this package.');
-      sourcePhoto=loaded;overlayLayer.width=f.size[0];overlayLayer.height=f.size[1];
       $('image-original').src=f.image;
       for(const side of ['original',...visible,...(hasRef?['reference']:[])]) {
         $('stage-'+side).style.aspectRatio=f.size.join('/');
         $('stage-'+side).firstElementChild.style.aspectRatio=f.size.join('/');
-        if(side!=='original') {
-          const c=$('canvas-'+side);c.width=f.size[0];c.height=f.size[1];pixels[side]=decode(record(f,side).rle,c.width*c.height);
-        }
+        if(side!=='original')loadMask(f,side);
       }
       ready=true;draw();showMetrics();zoom(state.zoom);updateReview();persist();
       sides.forEach(s=>{$('stage-'+s).scrollLeft=0;$('stage-'+s).scrollTop=0;});
@@ -254,7 +264,7 @@
   document.querySelectorAll('input[name=target]').forEach(e=>e.onchange=()=>select(e.value));
   document.querySelectorAll('[data-select]').forEach(e=>e.onclick=()=>select(e.dataset.select));
   $('opacity').oninput=()=>{state.opacity=Number($('opacity').value);$('opacity-value').textContent=state.opacity+'%';draw();};
-  $('reference').onchange=()=>{$('pane-reference').hidden=!$('reference').checked;$('panes').classList.toggle('with-reference',$('reference').checked);};
+  $('reference').onchange=()=>{$('pane-reference').hidden=!$('reference').checked;$('panes').classList.toggle('with-reference',$('reference').checked);draw();};
   document.querySelectorAll('button[data-layout]').forEach(b=>b.onclick=()=>{
     $('panes').dataset.layout=b.dataset.layout;
     document.querySelectorAll('button[data-layout]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
@@ -310,7 +320,7 @@
     for(const [run,n] of Object.entries(data.selection.runs))$('run-jump').add(new Option(run+' · '+n+' photos',run));
     $('run-jump').onchange=e=>show(data.frames.findIndex(f=>f.recording_run===e.target.value));
   }
-  $('unknown-legend').hidden=data.frames.every(f=>!record(f,'reference')||record(f,'reference').ignored_pixels===0);
+  $('unknown-legend').hidden=true;
   $('provenance').textContent=data.selection?`Run-balanced inspection / ${Object.keys(data.selection.runs).length} drives / mixed split membership, not a held-out ranking`:data.population?`Random seed ${data.seed} / frozen predictions`:data.comparison_reference_id
     ?`${data.comparison_reference_summary.preserved_binary} original binary / ${data.comparison_reference_summary.derived_binary} derived references / frozen predictions`
     :`${data.binary_references} binary / ${data.partial_references} partial references / frozen predictions`;
