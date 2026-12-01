@@ -3,7 +3,7 @@
   'use strict';
   const data=window.BETA_COMPARISON_DATA, $=id=>document.getElementById(id);
   const models=Object.keys(data.models), sides=['original',...models,'reference'];
-  let visible=models.includes('e')?['c','e']:models.slice(0,2);
+  let visible=models.includes('c')&&models.includes('d')?['c','d']:models.includes('e')?['c','e']:models.slice(0,2);
   const labels={unreviewed:'Unreviewed',correct:'Correct',needs_correction:'Needs correction',uncertain:'Uncertain'};
   const levels={1:'Minor fixes',2:'Moderate fixes',3:'Major fixes'};
   const storageKey='sp-beta-comparison:'+data.package_id;
@@ -124,7 +124,7 @@
   }
   function draw() {
     if(!ready)return;
-    for(const side of [...visible,'reference']) {
+    for(const side of [...visible,...(pixels.reference?['reference']:[])]) {
       const canvas=$('canvas-'+side);canvas.style.display=state.mode==='source'?'none':'block';
       const ctx=canvas.getContext('2d'), image=ctx.createImageData(canvas.width,canvas.height), mask=pixels[side];
       for(let i=0;i<mask.length;i++) {
@@ -136,6 +136,14 @@
     }
   }
   function showMetrics() {
+    if(!pixels.reference){
+      for(const side of visible)for(const [short] of metricFields){
+        const el=$(`metric-${side}-${short}`);
+        el.textContent='N/A';el.dataset.unavailable='true';el.title='No accepted reference for this photo.';
+      }
+      $('metric-scope').textContent='Visual inspection only. No accepted reference mask; accuracy scores are unavailable.';
+      return;
+    }
     const kind=referenceKind(frame()),binary=kind!=='sidewalk-positive-only',derived=kind==='derived-binary-reference';let m;
     const scores={};
     for(const side of visible) {
@@ -180,9 +188,17 @@
     if($('correction-dialog').open)$('correction-dialog').close();
     const ticket=++generation;ready=false;document.body.classList.add('loading');
     state.index=Math.max(0,Math.min(data.count-1,index));if(!keepTarget||!visible.includes(state.target))state.target=visible[0];layout();
-    const f=frame();notice('');$('position').value=state.index+1;$('position').max=data.count;$('total').textContent='/ '+data.count;
+    const f=frame();pixels={};notice('');$('position').value=state.index+1;$('position').max=data.count;$('total').textContent='/ '+data.count;
     $('previous').disabled=state.index===0;$('next').disabled=state.index===data.count-1;
     $('filename').textContent=f.name;$('status-original').textContent=f.size.join(' x ');
+    if(data.selection){
+      $('run-jump').value=f.recording_run;
+      $('sample-roles').textContent=Object.entries(f.split_roles||{}).map(([key,role])=>key+': '+role).join(' · ');
+    }
+    const hasRef=!!record(f,'reference');
+    $('reference').disabled=!hasRef;
+    $('pane-reference').hidden=!hasRef||!$('reference').checked;
+    $('panes').classList.toggle('with-reference',!$('pane-reference').hidden);
     const kind=referenceKind(f);
     $('status-reference').textContent=kind==='derived-binary-reference'?'Derived / provisional':kind==='binary-reference'?'Binary reference':kind==='pseudo-binary'?'SAM 3 pseudo-label':'Positive-only';
     for(const side of models) {
@@ -198,7 +214,7 @@
       await new Promise((resolve,reject)=>{loaded.onload=resolve;loaded.onerror=()=>reject(Error('Image unavailable. Keep the images folder beside index.html.'));loaded.src=f.image;});
       if(ticket!==generation)return;
       if(loaded.naturalWidth!==f.size[0]||loaded.naturalHeight!==f.size[1])throw Error('Image dimensions differ from this package.');
-      for(const side of ['original',...visible,'reference']) {
+      for(const side of ['original',...visible,...(hasRef?['reference']:[])]) {
         $('image-'+side).src=f.image;$('stage-'+side).style.aspectRatio=f.size.join('/');
         $('stage-'+side).firstElementChild.style.aspectRatio=f.size.join('/');
         if(side!=='original') {
@@ -279,9 +295,14 @@
     const saved=JSON.parse(compatiblePackages.map(id=>localStorage.getItem('sp-beta-comparison:'+id)).find(Boolean)||'null');
     if(saved){if(Array.isArray(saved.visible)&&saved.visible.some(k=>models.includes(k)))visible=models.filter(k=>saved.visible.includes(k));state.reviews=checkedReviews(saved.reviews);if(Number.isInteger(saved.index))state.index=saved.index;if(models.includes(saved.target))state.target=saved.target;if(typeof saved.autoAdvance==='boolean')$('auto-advance').checked=saved.autoAdvance;}
   }catch(_){notice('Saved review could not be loaded. Original masks are unchanged.');}
-  $('scope').textContent=data.population?`C/E test partition / ${data.count} of ${data.population.toLocaleString()} images / ${models.length} checkpoints`:`Development ${data.partition} / ${data.count} images`;
-  $('unknown-legend').hidden=data.frames.every(f=>record(f,'reference').ignored_pixels===0);
-  $('provenance').textContent=data.population?`Random seed ${data.seed} / frozen predictions`:data.comparison_reference_id
+  $('scope').textContent=data.population?`${data.population_name||'C/E test partition'} / ${data.count} of ${data.population.toLocaleString()} images / ${models.length} checkpoints`:`Development ${data.partition} / ${data.count} images`;
+  if(data.selection){
+    $('run-jump-label').hidden=false;
+    for(const [run,n] of Object.entries(data.selection.runs))$('run-jump').add(new Option(run+' · '+n+' photos',run));
+    $('run-jump').onchange=e=>show(data.frames.findIndex(f=>f.recording_run===e.target.value));
+  }
+  $('unknown-legend').hidden=data.frames.every(f=>!record(f,'reference')||record(f,'reference').ignored_pixels===0);
+  $('provenance').textContent=data.selection?`Run-balanced inspection / ${Object.keys(data.selection.runs).length} drives / mixed split membership, not a held-out ranking`:data.population?`Random seed ${data.seed} / frozen predictions`:data.comparison_reference_id
     ?`${data.comparison_reference_summary.preserved_binary} original binary / ${data.comparison_reference_summary.derived_binary} derived references / frozen predictions`
     :`${data.binary_references} binary / ${data.partial_references} partial references / frozen predictions`;
   lucide.createIcons();show(state.index,true);

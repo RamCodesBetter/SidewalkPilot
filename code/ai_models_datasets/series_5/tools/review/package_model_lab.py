@@ -1,6 +1,7 @@
-"""Build one offline comparison from a reproducible sample of the frozen C/E test split."""
+"""Build an offline comparison from a held-out split or a run-balanced inventory sample."""
 import argparse
 import base64
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import random
@@ -20,8 +21,9 @@ workspace.activate()
 from series_5_sidewalkpilot_trainer import ConvNeXtRecipe
 from label_grounded_sam2 import digest_json, sha256, write_json
 from mask_encoding import encode_labels
+from freeze_ce_partitions import phash, timestamp
 from prepare_reviewed_dataset import safe_file
-from series_5_sidewalkpilot_trainer import SidewalkDataset, autocast, load_checkpoint
+from series_5_sidewalkpilot_trainer import MEAN, STD, TVF, autocast, load_checkpoint
 
 
 ASSETS = ("beta.html", "beta.js", "beta.css", "comparison.css", "model_metrics.js",
@@ -61,21 +63,62 @@ def sample_rows(data, seed, count, blocked=()):
     return [rows[i] for i in chosen], dict(manifest_sha256=split["manifest_sha256"], split_sha256=sha256(split_path))
 
 
+def choose_diverse(rows, source, seed, count):
+    """Assign equal drive quotas, then take a visually distinct photo per time bin."""
+    rng = random.Random(seed)
+    pools = defaultdict(list)
+    for row in rows:
+        pools[row["recording_run"]].append((timestamp(row), row))
+    bins = {}
+    for n, (run, pool) in enumerate(sorted(pools.items())):
+        quota = count // len(pools) + int(n < count % len(pools))
+        if len(pool) < quota:
+            raise ValueError(f"Not enough distinct photos in {run}")
+        pool.sort(key=lambda x: (x[0], x[1]["id"]))
+        bins[run] = [pool[j*len(pool)//quota:(j+1)*len(pool)//quota] for j in range(quota)]
+    selected, hashes, times = [], [], defaultdict(list)
+    for j in range(max(map(len, bins.values()))):
+        for run, strata in sorted(bins.items()):
+            if j >= len(strata):
+                continue
+            candidates = strata[j].copy()
+            rng.shuffle(candidates)
+            best, score = None, -1
+            for k, (t, row) in enumerate(candidates):
+                if min((abs(t-u) for u in times[run]), default=float("inf")) < 3:
+                    continue
+                h = phash(safe_file(source, row["image"]))
+                dh = min(((h ^ v).bit_count() for v in hashes), default=64)
+                if dh >= 8 and dh > score:
+                    best, score = (row, t, h), dh
+                if k >= 15 and best is not None:
+                    break
+            if best is None:
+                raise ValueError(f"No distinct candidate for {run}, time bin {j+1}")
+            row, t, h = best
+            selected.append(row)
+            hashes.append(h)
+            times[run].append(t)
+    return selected
+
+
 @torch.inference_mode()
-def package(data, output, checkpoints, seed, count, device, df_split=None):
+def package(data, output, checkpoints, seed, count, device, df_split=None, reference_dataset=None, exclude_viewer=None, inventory=None):
     if output.exists():
         raise FileExistsError(output)
     blocked = set()
     split_hashes = {}
+    memberships = {}
     for name, path in checkpoints:
         if name in ("5.A", "5.B"):
             split_path = path.parent / "split.json"
             split_hashes[name] = sha256(split_path)
             parts = json.loads(split_path.read_text())["partitions"]
+            memberships[name] = parts
             blocked.update(parts["train"] + parts["validation"])
-    rows, identity = sample_rows(data, seed, count, blocked)
+    rows, identity = sample_rows(data, seed, 0 if inventory else count, blocked)
     df_identity = None
-    if any(name[2:3] in ("D", "F") for name, _ in checkpoints):
+    if inventory or any(name[2:3] in ("D", "F") for name, _ in checkpoints):
         if df_split is None:
             raise ValueError("D/F comparison requires the training run's frozen --df-split")
         split = json.loads(df_split.read_text())
@@ -85,33 +128,72 @@ def package(data, output, checkpoints, seed, count, device, df_split=None):
         if (any(not set(old[k]) <= parts[k] for k in parts) or parts["test"] & parts["train"]
                 or parts["test"] & parts["validation"] or parts["train"] & parts["validation"]):
             raise ValueError("D/F split does not preserve the C/E partitions")
+    population, selection = 1000, None
+    source, mask_root = data, data
+    if inventory:
+        expanded_path = reference_dataset / "manifest.json"
+        if sha256(expanded_path) != df_identity["manifest_sha256"]:
+            raise ValueError("Expanded photos do not match the checkpoint split")
+        expanded = json.loads(expanded_path.read_text())
+        if (expanded["schema"] != "sidewalkpilot-expanded-campaign-v1" or
+                expanded["prior_split_sha256"] != identity["split_sha256"]):
+            raise ValueError("Expanded dataset is not derived from the bound C/E split")
+        inv = json.loads(inventory.read_text())
+        source, mask_root = Path(inv["source"]), reference_dataset
+        population = len(inv["frames"])
+        if inv["schema"] != "sidewalkpilot-labeling-campaign-v1" or len({r["id"] for r in inv["frames"]}) != population:
+            raise ValueError("Expected a deduplicated source inventory")
+        previous = {f["id"] for f in json.loads(exclude_viewer.read_text())["frames"]} if exclude_viewer else set()
+        pool = [r for r in inv["frames"] if r["id"] not in previous]
+        rows = choose_diverse(pool, source, seed, count)
+        known = {r["id"]: r for r in expanded["records"]}
+        for r in rows:
+            if r["id"] in known:
+                for k in ("mask", "mask_sha256", "supervision"):
+                    r[k] = known[r["id"]][k]
+        memberships.update({"5.C/E":old, "5.D":parts})
+        memberships = {m:{i:p for p,ids in split_parts.items() for i in ids} for m,split_parts in memberships.items()}
+        selection = dict(policy="Equal quotas by drive; one per chronological bin; >=3 seconds apart in a drive; >=8 pHash bits apart. Visual inspection, not a test ranking.",
+                         eligible=len(pool), source_files=inv["file_count"],inventory_sha256=sha256(inventory), runs=dict(Counter(r["recording_run"] for r in rows)),
+                         excluded_viewer_sha256=sha256(exclude_viewer) if exclude_viewer else None)
     frames = []
     manifest = dict(schema="sidewalkpilot-model-lab-v1", partition="test", count=count,
-                    population=1000, seed=seed, data_identity=identity, models={}, frames=frames,
+                    population=population, seed=seed, data_identity=identity, models={}, frames=frames,
                     reference_policy="Original SAM 3 pseudo-labels. Ignore 255; never infer missing background.",
                     prediction_policy="Native-size bilinear logits then raw argmax; no filtering.")
+    if selection:
+        manifest.update(selection=selection, population_name="Full photo inventory", partition="mixed inspection", data_identity={"inventory_sha256":selection["inventory_sha256"],"reference_manifest_sha256":df_identity["manifest_sha256"]})
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = False
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         root = Path(tmp) / "viewer"
         for i, r in enumerate(rows, 1):
-            image, mask = safe_file(data, r["image"]), safe_file(data, r["mask"])
-            if sha256(image) != r["id"] or sha256(mask) != r["mask_sha256"]:
-                raise ValueError("Input pair changed")
+            image = safe_file(source, r["image"])
+            if sha256(image) != r["id"]:
+                raise ValueError("Photo changed")
             photo, ref = root / "images" / image.name, root / "references" / f"{i:03}.png"
-            for src, dest in [(image, photo), (mask, ref)]:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dest)
-            with Image.open(ref) as im:
-                labels = np.array(im)
-                size = im.size
+            photo.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(image, photo)
             with Image.open(photo) as im:
-                if im.size != size or labels.ndim != 2 or not set(np.unique(labels)) <= {0, 1, 255}:
-                    raise ValueError("Invalid reference")
+                size = im.size
+            reference = None
+            if "mask" in r:
+                mask = safe_file(mask_root, r["mask"])
+                if sha256(mask) != r["mask_sha256"]:
+                    raise ValueError("Reference changed")
+                ref.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(mask, ref)
+                with Image.open(ref) as im:
+                    labels = np.array(im)
+                    if im.size != size or labels.ndim != 2 or not set(np.unique(labels)) <= {0, 1, 255}:
+                        raise ValueError("Invalid reference")
+                reference = mask_record(ref, root, labels)
             frames.append(dict(id=r["id"], source_sha256=r["id"], name=image.name, size=size,
-                               image=str(photo.relative_to(root)), supervision=r["supervision"],
-                               recording_run=r["recording_run"], reference=mask_record(ref, root, labels), predictions={}))
+                               image=str(photo.relative_to(root)), supervision=r.get("supervision","unlabelled"),
+                               recording_run=r["recording_run"], reference=reference, predictions={}))
+            if inventory:
+                frames[-1]["split_roles"] = {m:table.get(r["id"],"not in split") for m,table in memberships.items()}
         for name, path in checkpoints:
             key = name.removeprefix("5.").lower()
             if not re.fullmatch(r"5\.[A-F](?:[bs])?", name) or key in manifest["models"]:
@@ -127,18 +209,19 @@ def package(data, output, checkpoints, seed, count, device, df_split=None):
                 raise ValueError(f"Checkpoint identity mismatch: {path}")
             model.to(device).eval()
             size = [cfg["width"], cfg["height"]]
-            dataset = SidewalkDataset(data, rows, size, original_targets=True)
             manifest["models"][key] = dict(name=name, epoch=state["epoch"], checkpoint_sha256=sha256(path),
                                            input_size=size, precision=cfg["precision"], data_identity=state["data_identity"])
             folder = root / "prediction-class-ids" / key
             folder.mkdir(parents=True)
             for i, f in enumerate(frames):
-                x, y, _, _ = dataset[i]
+                with Image.open(root / f["image"]) as im:
+                    rgb = im.convert("RGB").resize(size, Image.Resampling.BILINEAR)
+                    x = TVF.normalize(TVF.to_tensor(rgb), MEAN, STD)
                 with autocast(device, cfg["precision"]):
                     scores = model(x.unsqueeze(0).to(device))["out"]
                 if not torch.isfinite(scores).all():
                     raise ValueError("Nonfinite logits")
-                labels = F.interpolate(scores.float(), size=y.shape, mode="bilinear", align_corners=False)
+                labels = F.interpolate(scores.float(), size=f["size"][::-1], mode="bilinear", align_corners=False)
                 labels = labels.argmax(1)[0].cpu().numpy().astype(np.uint8)
                 dest = folder / f"{i+1:03}.png"
                 Image.fromarray(labels).save(dest)
@@ -162,6 +245,11 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=20261123)
     p.add_argument("--count", type=int, default=50)
     p.add_argument("--df-split", type=Path)
+    p.add_argument("--inventory", type=Path, help="Select across the full recording inventory instead of the C/E test split")
+    p.add_argument("--reference-dataset", type=Path, help="Use accepted masks when available; does not restrict sampling")
+    p.add_argument("--exclude-viewer", type=Path, help="Exclude all photos in this previous viewer manifest")
     args = p.parse_args()
+    if bool(args.inventory) != bool(args.reference_dataset) or (args.exclude_viewer and not args.inventory):
+        p.error("Use --inventory and --reference-dataset together; --exclude-viewer is optional")
     package(args.dataset, args.output, [(n, Path(f)) for n,f in args.checkpoint],
-            args.seed, args.count, torch.device("cuda"), args.df_split)
+            args.seed, args.count, torch.device("cuda"), args.df_split, args.reference_dataset, args.exclude_viewer, args.inventory)

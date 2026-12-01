@@ -8,10 +8,15 @@ const {chromium} = require('playwright');
   const root = path.resolve(process.argv[2]);
   const data = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
   const keys = Object.keys(data.models);
-  assert.equal(data.count, 50);
-  assert.equal(new Set(data.frames.map(f => f.id)).size, 50);
-  assert.equal(keys.length, 8);
-  const browser = await chromium.launch({args:['--no-sandbox']});
+  assert.equal(data.frames.length, data.count);
+  assert.equal(new Set(data.frames.map(f => f.id)).size, data.count);
+  if(data.selection){
+    assert.equal(data.count,100);
+    assert.ok(keys.includes('d'));
+    assert.deepEqual(Object.values(data.selection.runs),[20,20,20,20,20]);
+    assert.equal(data.partition,'mixed inspection');
+  }
+  const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
   try {
     const page = await browser.newPage({viewport:{width:1440,height:900}});
     const errors=[];
@@ -23,7 +28,7 @@ const {chromium} = require('playwright');
       await page.locator('input[name=visible][value='+key+']').check();
       await ready();
     }
-    assert.equal(await page.locator('.pane:visible').count(),9);
+    assert.equal(await page.locator('.pane:visible').count(),keys.length+1);
     const first=data.frames[0];
     function expand(rec){
       const pixels=new Uint8Array(first.size[0]*first.size[1]);
@@ -56,6 +61,16 @@ const {chromium} = require('playwright');
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:'/tmp/model-lab-mobile.png'});
     assert.deepEqual(errors,[]);
-    console.log('Passed: eight checkpoints, six independently computed scores, selection, ratings, persistence and mobile layout.');
+    await page.locator('#position').fill(String(data.count));await page.locator('#position').press('Enter');await ready();
+    assert.equal(await page.locator('#filename').textContent(),data.frames.at(-1).name);
+    if(data.selection){
+      const unlabelled=data.frames.findIndex(f=>!f.reference);
+      await page.locator('#position').fill(String(unlabelled+1));await page.locator('#position').press('Enter');await ready();
+      assert.equal(await page.locator('#reference').isDisabled(),true);
+      assert.ok((await page.locator('#pane-cb dd').allTextContents()).every(v=>v==='N/A'));
+      await page.selectOption('#run-jump',data.frames[0].recording_run);await ready();
+      assert.equal(await page.locator('#position').inputValue(),'1');
+    }
+    console.log('Passed:',keys.length,'checkpoints, six independently computed scores, selection, ratings, persistence, last photo and mobile layout.');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
