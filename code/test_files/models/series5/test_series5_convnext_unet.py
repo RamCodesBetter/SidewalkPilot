@@ -70,6 +70,45 @@ class ConvNeXtTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "parameters must remain FP32"):
             model(torch.randn(1, 3, 32, 32))
 
+    def test_f_freezes_two_epochs_then_updates_encoder(self):
+        torch.manual_seed(27)
+        model = definition.make_model("none")
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+        photo = torch.randn(1, 3, 64, 64)
+        stem = next(model.backbone.parameters())
+        head = model.classifier.head.weight
+        for index in range(3):
+            base.train_mode(model)
+            frozen = base.set_campaign_encoder_mode(model, index, 2)
+            self.assertEqual(frozen, index < 2)
+            self.assertEqual(model.backbone.training, not frozen)
+            self.assertTrue(model.classifier.training)
+            initial_stem, initial_head = stem.detach().clone(), head.detach().clone()
+            optimizer.zero_grad(set_to_none=True)
+            model(photo)["out"].square().mean().backward()
+            self.assertEqual(all(p.grad is None for p in model.backbone.parameters()), frozen)
+            optimizer.step()
+            self.assertEqual(torch.equal(initial_stem, stem), frozen)
+            self.assertFalse(torch.equal(initial_head, head))
+
+    def test_d_and_f_differ_only_in_freeze_schedule_and_identity(self):
+        path = self.root / "manifest.json"
+        args = trainer.parser().parse_args(["train", "--dataset", str(self.root),
+            "--split", "unused.json", "--output", "unused-output"])
+        path.write_text(json.dumps(dict(schema="sidewalkpilot-campaign10k-v1", accepted_pseudo=10000)))
+        with self.assertRaisesRegex(ValueError, "expanded"):
+            trainer.run_training(args, "5.F")
+        path.write_text(json.dumps(dict(schema="sidewalkpilot-expanded-campaign-v1", accepted_pseudo=23017)))
+        policies = []
+        for name, frozen in (("5.D", 0), ("5.F", 2)):
+            with patch.object(base, "train", return_value={"status":"not-launched"}):
+                trainer.run_training(args, name)
+            policy = args.training_policy.copy()
+            self.assertEqual(policy.pop("encoder_frozen_epochs"), frozen)
+            self.assertEqual(policy.pop("checkpoint_names"), trainer.checkpoint_names(name))
+            policies.append(policy)
+        self.assertEqual(*policies)
+
     def test_configuration_is_explicit_not_auto_or_mobile(self):
         cfg = self.config()
         self.assertEqual(cfg["architecture"], "convnext_tiny_unet")

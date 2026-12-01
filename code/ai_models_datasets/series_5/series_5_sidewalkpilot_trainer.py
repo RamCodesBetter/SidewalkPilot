@@ -649,6 +649,14 @@ def start_wandb(output, cfg, identity, metadata, partitions, history):
     return tracker
 
 
+def set_campaign_encoder_mode(model, epoch_index, frozen_epochs):
+    """Use the absolute zero-based epoch, including after checkpoint resume."""
+    frozen = epoch_index < frozen_epochs
+    model.backbone.requires_grad_(not frozen)
+    model.backbone.train(not frozen)
+    return frozen
+
+
 def train(args, *, partition_loader=None, sampler_class=None, loss_function=None, model_definition=None):
     dataset, output = args.dataset.resolve(), args.output.resolve()
     if output.is_relative_to(dataset) or (output.exists() and not args.resume):
@@ -726,9 +734,7 @@ def train(args, *, partition_loader=None, sampler_class=None, loss_function=None
             train_mode(model)
             policy = cfg.get("training_policy", {})
             if policy.get("campaign_only"):
-                frozen = epoch < policy["encoder_frozen_epochs"]
-                model.backbone.requires_grad_(not frozen)
-                model.backbone.train(not frozen)
+                frozen = set_campaign_encoder_mode(model, epoch, policy["encoder_frozen_epochs"])
             totals, steps, updates = np.zeros(3), 0, 0
             component_totals = Counter()
             for images, targets, strong, _ in loader:
@@ -764,6 +770,7 @@ def train(args, *, partition_loader=None, sampler_class=None, loss_function=None
                                      "batch/binary_loss": float(binary_loss.detach()),
                                      "batch/weak_loss": float(partial_loss.detach()),
                                      "batch/epoch_progress": epoch + steps / len(sampler),
+                                     **({"batch/encoder_frozen": int(frozen)} if policy.get("campaign_only") else {}),
                                      **{f"batch/{name}": value for name, value in components.items()}})
                 if steps == 1 or steps % 20 == 0:
                     print(f"epoch={epoch + 1} step={steps}/{len(sampler)} loss={float(loss.detach()):.4f}", flush=True)
@@ -788,6 +795,8 @@ def train(args, *, partition_loader=None, sampler_class=None, loss_function=None
                    "backbone_lr": optimizer.param_groups[0]["lr"], "head_lr": optimizer.param_groups[1]["lr"],
                    "elapsed_seconds": time.monotonic() - began}
             row.update({name: value / steps for name, value in component_totals.items()})
+            if policy.get("campaign_only"):
+                row["encoder_frozen"] = int(frozen)
             if smart_selection:
                 row["validation_boundary_f1"] = report["binary_reference"]["boundary_f1"]
             history.append(row)
@@ -1008,7 +1017,7 @@ def run_b():
     print(json.dumps(result, indent=2))
 
 
-# 5.C and 5.E ConvNeXt recipes
+# C/E share the 10k cohort; D/F share the expanded cohort.
 CONVNEXT_DEFAULTS = read_json(workspace.CONFIGS / "series_5_c_config.json")
 
 
@@ -1032,8 +1041,8 @@ def run_training(args, variant="5.C"):
     # A setup smoke check may use old development labels; the full 5.C run may not.
     manifest = read_json(args.dataset / "manifest.json")
     expanded = manifest.get("schema") == "sidewalkpilot-expanded-campaign-v1"
-    if expanded != (variant == "5.D"):
-        raise ValueError("5.D requires the expanded, frozen campaign dataset")
+    if expanded != (variant in ("5.D", "5.F")):
+        raise ValueError("The expanded, frozen campaign dataset is required for 5.D/5.F only")
     campaign = expanded or manifest.get("schema") == "sidewalkpilot-campaign10k-v1"
     if variant == "5.E" and not campaign:
         raise ValueError("5.E requires the shared campaign-only split")
@@ -1091,7 +1100,7 @@ def run_training(args, variant="5.C"):
         args.training_policy.update(
             campaign_only=True,
             human_references_per_batch=0,
-            encoder_frozen_epochs=2 if variant == "5.E" else 0,
+            encoder_frozen_epochs=2 if variant in ("5.E", "5.F") else 0,
             scope=(
                 "Expanded first-pass cohort, grouped 80/10/10; agreement with original SAM 3 pseudo-labels."
                 if expanded
@@ -1158,14 +1167,14 @@ def run_fixed_experiment(recipe):
         return run_a()
     if recipe == "5.B":
         return run_b()
-    if recipe in ("5.C", "5.D", "5.E"):
+    if recipe in ("5.C", "5.D", "5.E", "5.F"):
         return run_convnext(recipe)
     raise ValueError(f"Unknown training recipe: {recipe}")
 
 
 if __name__ == "__main__":
-    cli = argparse.ArgumentParser(usage="%(prog)s {5.A,5.B,5.C,5.D,5.E} [recipe options]")
-    cli.add_argument("recipe", choices=("5.A", "5.B", "5.C", "5.D", "5.E"))
+    cli = argparse.ArgumentParser(usage="%(prog)s {5.A,5.B,5.C,5.D,5.E,5.F} [recipe options]")
+    cli.add_argument("recipe", choices=("5.A", "5.B", "5.C", "5.D", "5.E", "5.F"))
     recipe = cli.parse_args(sys.argv[1:2]).recipe
     del sys.argv[1]
     run_fixed_experiment(recipe)
