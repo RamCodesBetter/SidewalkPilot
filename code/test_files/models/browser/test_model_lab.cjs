@@ -4,6 +4,42 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
 
+async function verifyFrameFit(page) {
+  const panels = page.locator('.pane:visible .stage');
+  const gaps = () => panels.evaluateAll(stages => stages.map(stage => {
+    const frame = stage.getBoundingClientRect();
+    const art = stage.querySelector('.imagebox > :first-child').getBoundingClientRect();
+    const css = getComputedStyle(stage);
+    return [art.left - frame.left - parseFloat(css.borderLeftWidth),
+      art.top - frame.top - parseFloat(css.borderTopWidth),
+      frame.right - parseFloat(css.borderRightWidth) - art.right,
+      frame.bottom - parseFloat(css.borderBottomWidth) - art.bottom];
+  }));
+  const check = async () => {
+    for (const edges of await gaps()) {
+      assert.ok(edges.every(px => Math.abs(px) < 0.1), 'Fit gaps [left, top, right, bottom]: ' + edges);
+    }
+  };
+  await page.locator('#reference').check();
+  for (const width of [1440, 1280, 390]) {
+    await page.setViewportSize({width, height:900});
+    await check();
+  }
+  await page.click('#zoom-in');
+  const stage = page.locator('#stage-original');
+  assert.ok(await stage.evaluate(el => {
+    el.scrollTo(el.scrollWidth, el.scrollHeight);
+    return el.scrollLeft > 0 && el.scrollTop > 0;
+  }), 'Zoomed frames must still pan on both axes');
+  await page.click('#fit');
+  await check();
+  await page.setViewportSize({width:1440, height:900});
+  await page.click('button[data-layout=stack]');
+  await check();
+  await page.click('button[data-layout=columns]');
+  await page.locator('#reference').uncheck();
+}
+
 async function verifyMultiPaneColors(page, frame, keys) {
   const panes=page.locator('#panes');
   await page.locator('label:has(input[name=mode][value=source])').click();
@@ -60,7 +96,9 @@ async function verifyMultiPaneColors(page, frame, keys) {
     assert.deepEqual(Object.values(data.selection.runs),[20,20,20,20,20]);
     assert.equal(data.partition,'mixed inspection');
   }
-  const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+  // Headless Chrome normally hides scrollbar gutters, concealing fit errors seen on a desktop.
+  const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,
+    ignoreDefaultArgs:['--hide-scrollbars'],args:['--no-sandbox','--disable-features=OverlayScrollbar']});
   try {
     const page = await browser.newPage({viewport:{width:1440,height:900}});
     const errors=[];
@@ -73,11 +111,16 @@ async function verifyMultiPaneColors(page, frame, keys) {
       await ready();
     }
     assert.equal(await page.locator('.pane:visible').count(),keys.length+1);
+    await verifyFrameFit(page);
     if(data.selection){
       const jump=async n=>{await page.locator('#position').fill(String(n));await page.locator('#position').press('Enter');await ready();};
       await jump(18);await jump(19);await jump(18);
       assert.equal(await page.locator('#unknown-legend').isVisible(),false);
+      // Keep the whole grid on screen: a beyond-viewport screenshot can reflow the page scrollbar.
+      const viewport=page.viewportSize();
+      await page.setViewportSize({...viewport,height:await page.evaluate(()=>document.documentElement.scrollHeight+32)});
       await verifyMultiPaneColors(page,data.frames[17],keys);
+      await page.setViewportSize(viewport);
       await jump(1);
     }
     const first=data.frames[0];
@@ -133,7 +176,8 @@ async function verifyMultiPaneColors(page, frame, keys) {
           await page.setViewportSize({width,height:900});
           if(zoom)await page.click('#zoom-in');
           const stage=page.locator('#stage-d');
-          const shown=(await stage.screenshot()).toString('base64');
+          await stage.scrollIntoViewIfNeeded();
+          const shown=(await page.screenshot()).toString('base64');
           const agreement=await stage.evaluate(async (el,{shown,png})=>{
             async function raster(bytes){
               const im=new Image();im.src='data:image/png;base64,'+bytes;await im.decode();
@@ -143,10 +187,14 @@ async function verifyMultiPaneColors(page, frame, keys) {
             }
             const shot=await raster(shown),mask=await raster(png);
             const view=el.getBoundingClientRect(),bounds=el.querySelector('.aligned-mask').getBoundingClientRect();
+            // Compare screen pixels inside the scrollport, excluding borders and the actual native scrollbar gutters.
+            const left=Math.max(0,Math.ceil(view.left+el.clientLeft)),top=Math.max(0,Math.ceil(view.top+el.clientTop));
+            const right=Math.min(shot.width,Math.floor(view.left+el.clientLeft+el.clientWidth));
+            const bottom=Math.min(shot.height,Math.floor(view.top+el.clientTop+el.clientHeight));
             let intersection=0,union=0,knownBg=0;
-            for(let y=5;y<shot.height-15;y++)for(let x=5;x<shot.width-15;x++){
-              const c=Math.floor((view.left+x+.5-bounds.left)*mask.width/bounds.width);
-              const r=Math.floor((view.top+y+.5-bounds.top)*mask.width/bounds.width);
+            for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+              const c=Math.floor((x+.5-bounds.left)*mask.width/bounds.width);
+              const r=Math.floor((y+.5-bounds.top)*mask.height/bounds.height);
               if(c<0||c>=mask.width||r<0||r>=mask.height)continue;
               const k=4*(y*shot.width+x);
               const green=Math.abs(shot.px[k]-30)<5&&Math.abs(shot.px[k+1]-210)<5&&Math.abs(shot.px[k+2]-140)<5;

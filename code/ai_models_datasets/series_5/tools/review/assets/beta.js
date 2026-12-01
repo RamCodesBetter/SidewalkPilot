@@ -200,6 +200,7 @@
   }
   function zoom(value) {
     state.zoom=Math.max(1,Math.min(4,value));
+    $('panes').classList.toggle('is-zoomed',state.zoom>1);
     document.querySelectorAll('.imagebox').forEach(e=>e.style.width=(state.zoom*100)+'%');
     $('zoom-value').textContent=Math.round(state.zoom*100)+'%';$('zoom-out').disabled=state.zoom===1;$('zoom-in').disabled=state.zoom===4;
   }

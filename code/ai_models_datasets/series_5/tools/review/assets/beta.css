@@ -15,7 +15,10 @@
 #metric-scope[data-provisional=true]{border-left:3px solid #b16b15;padding-left:10px;color:#714912}
 .background{background:#191d1f}
 .imagebox>.aligned-mask,.imagebox>img{position:static;display:block;width:100%;height:auto}
-#provenance,#scope{overflow-wrap:anywhere}.loading .stage{visibility:hidden}.stage{border-width:2px}.loading .metrics dd{color:#727a7d}
+#provenance,#scope{overflow-wrap:anywhere}.loading .stage{visibility:hidden}.loading .metrics dd{color:#727a7d}
+/* Apply the photo's aspect ratio to the interior; the border sits outside it. */
+.stage{box-sizing:content-box;border-width:2px;overflow:clip}
+#panes.is-zoomed .stage{overflow:auto}
 .pane.selected .pane-heading{color:var(--accent)}.pane-heading .icon{width:30px;height:30px}
 @media(max-width:1000px){#panes,#panes.with-reference{grid-template-columns:minmax(0,1fr)}.pane-heading .pane-title{max-width:none}}
 @media(max-width:520px){.review-bar>.actions{flex-basis:100%}.review-bar>.actions:first-child{display:flex}.slider{flex-wrap:wrap}}
