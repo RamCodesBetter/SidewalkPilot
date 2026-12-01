@@ -63,20 +63,26 @@ def sample_rows(data, seed, count, blocked=()):
     return [rows[i] for i in chosen], dict(manifest_sha256=split["manifest_sha256"], split_sha256=sha256(split_path))
 
 
-def choose_diverse(rows, source, seed, count):
+def choose_diverse(rows, source, seed, count, retained=()):
     """Assign equal drive quotas, then take a visually distinct photo per time bin."""
     rng = random.Random(seed)
     pools = defaultdict(list)
     for row in rows:
         pools[row["recording_run"]].append((timestamp(row), row))
+    kept_ids = {r["id"] for r in retained}
+    retained_counts = Counter(r["recording_run"] for r in retained)
     bins = {}
     for n, (run, pool) in enumerate(sorted(pools.items())):
-        quota = count // len(pools) + int(n < count % len(pools))
-        if len(pool) < quota:
-            raise ValueError(f"Not enough distinct photos in {run}")
+        quota = count // len(pools) + int(n < count % len(pools)) - retained_counts[run]
+        pool = [(t, r) for t, r in pool if r["id"] not in kept_ids]
+        if not 0 <= quota <= len(pool):
+            raise ValueError(f"Cannot meet the requested quota for {run}")
         pool.sort(key=lambda x: (x[0], x[1]["id"]))
         bins[run] = [pool[j*len(pool)//quota:(j+1)*len(pool)//quota] for j in range(quota)]
-    selected, hashes, times = [], [], defaultdict(list)
+    selected, hashes, times = list(retained), [], defaultdict(list)
+    for row in retained:
+        hashes.append(phash(safe_file(source, row["image"])))
+        times[row["recording_run"]].append(timestamp(row))
     for j in range(max(map(len, bins.values()))):
         for run, strata in sorted(bins.items()):
             if j >= len(strata):
@@ -103,7 +109,7 @@ def choose_diverse(rows, source, seed, count):
 
 
 @torch.inference_mode()
-def package(data, output, checkpoints, seed, count, device, df_split=None, reference_dataset=None, exclude_viewer=None, inventory=None):
+def package(data, output, checkpoints, seed, count, device, df_split=None, reference_dataset=None, exclude_viewer=None, inventory=None, extend_viewer=None):
     if output.exists():
         raise FileExistsError(output)
     blocked = set()
@@ -129,6 +135,7 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                 or parts["test"] & parts["validation"] or parts["train"] & parts["validation"]):
             raise ValueError("D/F split does not preserve the C/E partitions")
     population, selection = 1000, None
+    prior = json.loads(extend_viewer.read_text()) if extend_viewer else None
     source, mask_root = data, data
     if inventory:
         expanded_path = reference_dataset / "manifest.json"
@@ -145,7 +152,15 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
             raise ValueError("Expected a deduplicated source inventory")
         previous = {f["id"] for f in json.loads(exclude_viewer.read_text())["frames"]} if exclude_viewer else set()
         pool = [r for r in inv["frames"] if r["id"] not in previous]
-        rows = choose_diverse(pool, source, seed, count)
+        retained = []
+        if prior is not None:
+            if (digest_json({k:v for k,v in prior.items() if k != "package_id"}) != prior["package_id"]
+                    or prior["selection"]["inventory_sha256"] != sha256(inventory)
+                    or count <= prior["count"]):
+                raise ValueError("Extension requires a bound viewer of the same inventory and a larger count")
+            by_id = {r["id"]: r for r in pool}
+            retained = [by_id[f["id"]] for f in prior["frames"]]
+        rows = choose_diverse(pool, source, seed, count, retained)
         known = {r["id"]: r for r in expanded["records"]}
         for r in rows:
             if r["id"] in known:
@@ -156,6 +171,8 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
         selection = dict(policy="Equal quotas by drive; one per chronological bin; >=3 seconds apart in a drive; >=8 pHash bits apart. Visual inspection, not a test ranking.",
                          eligible=len(pool), source_files=inv["file_count"],inventory_sha256=sha256(inventory), runs=dict(Counter(r["recording_run"] for r in rows)),
                          excluded_viewer_sha256=sha256(exclude_viewer) if exclude_viewer else None)
+        if prior is not None:
+            selection.update(retained_count=len(retained), policy="Keep the prior viewer in order; add one photo per chronological bin within each drive to reach equal final quotas. All additions >=3 seconds apart in a drive and >=8 pHash bits from earlier selections. Visual inspection, not a test ranking.")
     frames = []
     manifest = dict(schema="sidewalkpilot-model-lab-v1", partition="test", count=count,
                     population=population, seed=seed, data_identity=identity, models={}, frames=frames,
@@ -189,7 +206,7 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                     if im.size != size or labels.ndim != 2 or not set(np.unique(labels)) <= {0, 1, 255}:
                         raise ValueError("Invalid reference")
                 reference = mask_record(ref, root, labels)
-            frames.append(dict(id=r["id"], source_sha256=r["id"], name=image.name, size=size,
+            frames.append(dict(id=r["id"], source_sha256=r["id"], name=image.name, size=list(size),
                                image=str(photo.relative_to(root)), supervision=r.get("supervision","unlabelled"),
                                recording_run=r["recording_run"], reference=reference, predictions={}))
             if inventory:
@@ -213,7 +230,20 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                                            input_size=size, precision=cfg["precision"], data_identity=state["data_identity"])
             folder = root / "prediction-class-ids" / key
             folder.mkdir(parents=True)
+            if prior is not None and prior["models"].get(key) != manifest["models"][key]:
+                raise ValueError(f"Cannot reuse review ratings for a different checkpoint: {name}")
             for i, f in enumerate(frames):
+                dest = folder / f"{i+1:03}.png"
+                if prior is not None and i < len(retained):
+                    cached = prior["frames"][i]["predictions"][key]
+                    original = safe_file(extend_viewer.parent, cached["path"])
+                    if sha256(original) != cached["sha256"]:
+                        raise ValueError(f"Changed prior prediction: {original}")
+                    shutil.copyfile(original, dest)
+                    with Image.open(dest) as im:
+                        save_prediction_preview(root, dest.relative_to(root / "prediction-class-ids"), np.asarray(im))
+                    f["predictions"][key] = cached
+                    continue
                 with Image.open(root / f["image"]) as im:
                     rgb = im.convert("RGB").resize(size, Image.Resampling.BILINEAR)
                     x = TVF.normalize(TVF.to_tensor(rgb), MEAN, STD)
@@ -223,12 +253,16 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                     raise ValueError("Nonfinite logits")
                 labels = F.interpolate(scores.float(), size=f["size"][::-1], mode="bilinear", align_corners=False)
                 labels = labels.argmax(1)[0].cpu().numpy().astype(np.uint8)
-                dest = folder / f"{i+1:03}.png"
                 Image.fromarray(labels).save(dest)
                 save_prediction_preview(root, dest.relative_to(root / "prediction-class-ids"), labels)
                 f["predictions"][key] = {**mask_record(dest, root, labels),
                     "png_base64": base64.b64encode(dest.read_bytes()).decode("ascii")}
             print(f"{name} epoch {state['epoch']}: {count} predictions", flush=True)
+        if prior is not None:
+            # Opt in to the viewer's existing rating migration only when the old frames are identical.
+            if frames[:len(retained)] != prior["frames"] or manifest["models"] != prior["models"]:
+                raise ValueError("Prior frame or checkpoint identity changed")
+            manifest["compatible_review_package_ids"] = [prior["package_id"], *prior.get("compatible_review_package_ids", [])]
         manifest["package_id"] = digest_json(manifest)
         write_json(root / "manifest.json", manifest)
         (root / "data.js").write_text("window.BETA_COMPARISON_DATA="+json.dumps(manifest,separators=(",",":"))+";\n")
@@ -248,8 +282,9 @@ if __name__ == "__main__":
     p.add_argument("--inventory", type=Path, help="Select across the full recording inventory instead of the C/E test split")
     p.add_argument("--reference-dataset", type=Path, help="Use accepted masks when available; does not restrict sampling")
     p.add_argument("--exclude-viewer", type=Path, help="Exclude all photos in this previous viewer manifest")
+    p.add_argument("--extend-viewer", type=Path, help="Keep these inventory viewer frames and predictions first; --count is the new total")
     args = p.parse_args()
-    if bool(args.inventory) != bool(args.reference_dataset) or (args.exclude_viewer and not args.inventory):
+    if bool(args.inventory) != bool(args.reference_dataset) or ((args.exclude_viewer or args.extend_viewer) and not args.inventory):
         p.error("Use --inventory and --reference-dataset together; --exclude-viewer is optional")
     package(args.dataset, args.output, [(n, Path(f)) for n,f in args.checkpoint],
-            args.seed, args.count, torch.device("cuda"), args.df_split, args.reference_dataset, args.exclude_viewer, args.inventory)
+            args.seed, args.count, torch.device("cuda"), args.df_split, args.reference_dataset, args.exclude_viewer, args.inventory, args.extend_viewer)

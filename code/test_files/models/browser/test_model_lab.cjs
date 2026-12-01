@@ -89,11 +89,15 @@ async function verifyMultiPaneColors(page, frame, keys) {
   const data = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
   const keys = Object.keys(data.models);
   assert.equal(data.frames.length, data.count);
+  if(process.argv[3])assert.equal(data.count,Number(process.argv[3]));
   assert.equal(new Set(data.frames.map(f => f.id)).size, data.count);
   if(data.selection){
-    assert.equal(data.count,100);
     assert.ok(keys.includes('d'));
-    assert.deepEqual(Object.values(data.selection.runs),[20,20,20,20,20]);
+    const actual = {};
+    for(const f of data.frames) actual[f.recording_run]=(actual[f.recording_run]||0)+1;
+    assert.deepEqual(actual,data.selection.runs);
+    assert.equal(Object.keys(actual).length,5);
+    assert.ok(Object.values(actual).every(n=>n===data.count/5));
     assert.equal(data.partition,'mixed inspection');
   }
   // Headless Chrome normally hides scrollbar gutters, concealing fit errors seen on a desktop.
@@ -106,6 +110,18 @@ async function verifyMultiPaneColors(page, frame, keys) {
     await page.goto(pathToFileURL(path.join(root,'index.html')).href);
     const ready=()=>page.waitForFunction(()=>!document.body.classList.contains('loading'));
     await ready();
+    if(data.compatible_review_package_ids?.length && data.selection?.retained_count){
+      const k=keys[0], f=data.frames[data.selection.retained_count-1];
+      const row={model:k,source_sha256:f.id,prediction_sha256:f.predictions[k].sha256,decision:'correct',notes:'prior review'};
+      await page.evaluate(({current,prior,index,k,id,row})=>{
+        localStorage.removeItem('sp-beta-comparison:'+current);
+        localStorage.setItem('sp-beta-comparison:'+prior,JSON.stringify({index,target:k,visible:[k],reviews:{[id+':'+k]:row}}));
+      },{current:data.package_id,prior:data.compatible_review_package_ids[0],index:data.selection.retained_count-1,k,id:f.id,row});
+      await page.reload();await ready();
+      assert.equal(await page.locator('#filename').innerText(),f.name);
+      assert.equal(await page.locator('#notes').inputValue(),row.notes);
+      await page.evaluate(()=>localStorage.clear());await page.reload();await ready();
+    }
     for (const key of keys) {
       await page.locator('input[name=visible][value='+key+']').check();
       await ready();
