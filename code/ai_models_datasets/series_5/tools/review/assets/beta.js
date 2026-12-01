@@ -10,7 +10,8 @@
   const compatiblePackages=[data.package_id,...(data.compatible_review_package_ids||[])];
   const metricFields=[['p','precision'],['r','recall'],['f1','f1'],['iou','sidewalk_iou'],['ioub','background_iou'],['miou','miou']];
   const state={index:0,target:visible[0],mode:'overlay',opacity:40,zoom:1,reviews:{}};
-  let ready=false, generation=0, pixels={}, syncing=false;
+  let ready=false, generation=0, pixels={}, syncing=false, sourcePhoto=null;
+  const overlayLayer=document.createElement('canvas');
   const frame=()=>data.frames[state.index];
   const notice=text=>{$('message').textContent=text;};
   const reviewKey=side=>frame().id+':'+side;
@@ -51,7 +52,7 @@
     const pane=document.createElement('section');pane.className='pane';pane.id='pane-'+side;pane.hidden=side==='reference';
     pane.innerHTML=`<div class="pane-heading">${model?`<button class="pane-title" data-select="${side}" title="Review ${title}">${title}</button>`:`<h2>${title}</h2>`}
       <span class="status" id="status-${side}"></span>${model?`<button class="icon" data-download="${side}" title="Download ${title} mask" aria-label="Download ${title} mask"><i data-lucide="image-down"></i></button>`:''}</div>
-      <div class="stage" id="stage-${side}"><div class="imagebox"><img id="image-${side}" alt="${title} sidewalk image">${side==='original'?'':`<canvas id="canvas-${side}" aria-label="${title} mask"></canvas>`}</div></div>
+      <div class="stage" id="stage-${side}"><div class="imagebox">${side==='original'?'<img id="image-original" alt="Original sidewalk photo">':`<canvas id="canvas-${side}" aria-label="${title} sidewalk image and mask"></canvas>`}</div></div>
       ${model?`<dl class="metrics"><div><dt title="Precision">P</dt><dd id="metric-${side}-p"></dd></div><div><dt id="recall-${side}" title="Recall">R</dt><dd id="metric-${side}-r"></dd></div><div><dt>F1</dt><dd id="metric-${side}-f1"></dd></div><div><dt title="Sidewalk intersection over union">IoUs</dt><dd id="metric-${side}-iou"></dd></div><div><dt title="Background intersection over union">IoUb</dt><dd id="metric-${side}-ioub"></dd></div><div><dt title="Mean of sidewalk and background IoU; classes with zero union excluded">mIoU</dt><dd id="metric-${side}-miou"></dd></div></dl><div class="pane-stat" id="rating-${side}"></div>`:''}`;
     $('panes').append(pane);
   }
@@ -125,14 +126,20 @@
   function draw() {
     if(!ready)return;
     for(const side of [...visible,...(pixels.reference?['reference']:[])]) {
-      const canvas=$('canvas-'+side);canvas.style.display=state.mode==='source'?'none':'block';
-      const ctx=canvas.getContext('2d'), image=ctx.createImageData(canvas.width,canvas.height), mask=pixels[side];
+      const canvas=$('canvas-'+side), ctx=canvas.getContext('2d');
+      // Composite at native photo resolution before the browser scales or scrolls.
+      // Both the photo and each predicted pixel now share a single displayed bitmap.
+      if(state.mode!=='mask')ctx.drawImage(sourcePhoto,0,0);
+      if(state.mode==='source')continue;
+      const layer=state.mode==='mask'?ctx:overlayLayer.getContext('2d');
+      const image=layer.createImageData(canvas.width,canvas.height), mask=pixels[side];
       for(let i=0;i<mask.length;i++) {
         const v=mask[i],offset=i*4,color=v===1?[30,210,140]:v===255?[240,180,40]:[25,29,31];
         image.data[offset]=color[0];image.data[offset+1]=color[1];image.data[offset+2]=color[2];
         image.data[offset+3]=state.mode==='mask'?255:v===0?0:Math.round(state.opacity*2.55);
       }
-      ctx.putImageData(image,0,0);
+      layer.putImageData(image,0,0);
+      if(state.mode==='overlay')ctx.drawImage(overlayLayer,0,0);
     }
   }
   function showMetrics() {
@@ -214,8 +221,10 @@
       await new Promise((resolve,reject)=>{loaded.onload=resolve;loaded.onerror=()=>reject(Error('Image unavailable. Keep the images folder beside index.html.'));loaded.src=f.image;});
       if(ticket!==generation)return;
       if(loaded.naturalWidth!==f.size[0]||loaded.naturalHeight!==f.size[1])throw Error('Image dimensions differ from this package.');
+      sourcePhoto=loaded;overlayLayer.width=f.size[0];overlayLayer.height=f.size[1];
+      $('image-original').src=f.image;
       for(const side of ['original',...visible,...(hasRef?['reference']:[])]) {
-        $('image-'+side).src=f.image;$('stage-'+side).style.aspectRatio=f.size.join('/');
+        $('stage-'+side).style.aspectRatio=f.size.join('/');
         $('stage-'+side).firstElementChild.style.aspectRatio=f.size.join('/');
         if(side!=='original') {
           const c=$('canvas-'+side);c.width=f.size[0];c.height=f.size[1];pixels[side]=decode(record(f,side).rle,c.width*c.height);

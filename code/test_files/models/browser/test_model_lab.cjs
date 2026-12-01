@@ -70,6 +70,47 @@ const {chromium} = require('playwright');
       assert.ok((await page.locator('#pane-cb dd').allTextContents()).every(v=>v==='N/A'));
       await page.selectOption('#run-jump',data.frames[0].recording_run);await ready();
       assert.equal(await page.locator('#position').inputValue(),'1');
+
+      // Score the *displayed* green footprint against the saved PNG, not the RLE
+      // used by the viewer. Correct overlap metrics alone cannot catch a CSS offset.
+      const idx=data.frames.findIndex(f=>f.id==='cf70e72e094ec663e062199f0419fb5ab376cd33d3f15155fbaf21d6b23b68fa');
+      if(idx>=0){
+        await page.locator('#position').fill(String(idx+1));await page.locator('#position').press('Enter');await ready();
+        await page.locator('input[name=visible][value=d]').check();await ready();
+        await page.locator('#opacity').fill('100');
+        for(const [width,zoom] of [[1440,false],[390,true]]){
+          await page.setViewportSize({width,height:900});
+          if(zoom)await page.click('#zoom-in');
+          const stage=page.locator('#stage-d');
+          const shown=(await stage.screenshot()).toString('base64');
+          const agreement=await stage.evaluate(async (el,{shown,png})=>{
+            async function raster(bytes){
+              const im=new Image();im.src='data:image/png;base64,'+bytes;await im.decode();
+              const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+              const ctx=c.getContext('2d');ctx.drawImage(im,0,0);
+              return {width:c.width,height:c.height,px:ctx.getImageData(0,0,c.width,c.height).data};
+            }
+            const shot=await raster(shown),mask=await raster(png);
+            const view=el.getBoundingClientRect(),bounds=el.querySelector('canvas').getBoundingClientRect();
+            let intersection=0,union=0,knownBg=0;
+            for(let y=5;y<shot.height-15;y++)for(let x=5;x<shot.width-15;x++){
+              const c=Math.floor((view.left+x+.5-bounds.left)*mask.width/bounds.width);
+              const r=Math.floor((view.top+y+.5-bounds.top)*mask.width/bounds.width);
+              if(c<0||c>=mask.width||r<0||r>=mask.height)continue;
+              const k=4*(y*shot.width+x);
+              const green=Math.abs(shot.px[k]-30)<5&&Math.abs(shot.px[k+1]-210)<5&&Math.abs(shot.px[k+2]-140)<5;
+              const expected=mask.px[4*(r*mask.width+c)]===1;
+              if(green||expected)union++;
+              if(green&&expected)intersection++;
+              if(!expected)knownBg++;
+            }
+            return {iou:intersection/union,bg:knownBg,aspect:bounds.width/bounds.height};
+          },{shown,png:data.frames[idx].predictions.d.png_base64});
+          assert.ok(agreement.bg>100&&agreement.iou>.98,JSON.stringify(agreement));
+          assert.ok(Math.abs(agreement.aspect-16/9)<.01,'distorted photo');
+          console.log('Frame 18 displayed-mask vs PNG IoU:',width,agreement.iou);
+        }
+      }
     }
     console.log('Passed:',keys.length,'checkpoints, six independently computed scores, selection, ratings, persistence, last photo and mobile layout.');
   }finally{await browser.close();}
