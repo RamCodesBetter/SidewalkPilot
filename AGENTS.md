@@ -1,6 +1,10 @@
 # SidewalkPilot model development
 
-For each completed source change, including small fixes, commit only the intended files, push the selected branch to its matching branch on `origin`, fast-forward the Mac checkout, and verify all three commit IDs match. Report any failed step. Transfer model binaries directly to the Mac, not through Git.
+## CPS: commit, push, sync
+
+CPS is the default for every completed repository change, including small fixes and documentation edits. Do not wait for a reminder. If the user says not to CPS, or asks to skip a particular step, honor that exception for the requested work.
+
+Commit only the intended files, push the current branch to its matching branch on `origin`, then fast-forward the Mac checkout. Verify the PC, remote branch, and Mac commit IDs match before reporting CPS complete. If a step fails, say which one; do not force-push or overwrite unrelated work. Transfer model binaries directly to the Mac, not through Git.
 
 ## Model contracts
 
