@@ -53,7 +53,7 @@
       <span class="status" id="status-${side}"></span>${model?`<button class="icon" data-download="${side}" title="Download ${title} mask" aria-label="Download ${title} mask"><i data-lucide="image-down"></i></button>`:''}</div>
       <div class="stage" id="stage-${side}"><div class="imagebox">${side==='original'?'<img id="image-original" alt="Original sidewalk photo">':`<svg class="aligned-mask" id="view-${side}" role="img" aria-label="${title} sidewalk image and mask">
         <rect width="100%" height="100%" fill="#191d1f"/><image id="photo-${side}" width="100%" height="100%" preserveAspectRatio="none"/>
-        <g shape-rendering="crispEdges"><path id="positive-${side}" fill="#1ed28c"/><path id="unknown-${side}" fill="#f0b428"/></g>
+        <g shape-rendering="crispEdges"><path id="positive-${side}" fill="#3b82f6"/><path id="unknown-${side}" fill="#f0b428"/></g>
       </svg>`}</div></div>
       ${model?`<dl class="metrics"><div><dt title="Precision">P</dt><dd id="metric-${side}-p"></dd></div><div><dt id="recall-${side}" title="Recall">R</dt><dd id="metric-${side}-r"></dd></div><div><dt>F1</dt><dd id="metric-${side}-f1"></dd></div><div><dt title="Sidewalk intersection over union">IoUs</dt><dd id="metric-${side}-iou"></dd></div><div><dt title="Background intersection over union">IoUb</dt><dd id="metric-${side}-ioub"></dd></div><div><dt title="Mean of sidewalk and background IoU; classes with zero union excluded">mIoU</dt><dd id="metric-${side}-miou"></dd></div></dl><div class="pane-stat" id="rating-${side}"></div>`:''}`;
     $('panes').append(pane);

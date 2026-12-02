@@ -134,7 +134,7 @@
       const ctx=canvas.getContext('2d'),frame=ctx.createImageData(canvas.width,canvas.height);
       for(let i=0;i<values.length;i++){
         const v=values[i],p=i*4,x=i%canvas.width,y=Math.floor(i/canvas.width);
-        if(v===1){frame.data[p]=50;frame.data[p+1]=197;frame.data[p+2]=144;frame.data[p+3]=state.mode==='mask'?255:Math.round(state.opacity*2.55);}
+        if(v===1){frame.data[p]=59;frame.data[p+1]=130;frame.data[p+2]=246;frame.data[p+3]=state.mode==='mask'?255:Math.round(state.opacity*2.55);}
         else if(v===255){const stripe=(x+y)%16<3;frame.data[p]=stripe?110:237;frame.data[p+1]=stripe?76:182;frame.data[p+2]=stripe?20:73;frame.data[p+3]=state.mode==='mask'?255:Math.round(state.opacity*2.55);}
         else if(state.mode==='mask'){frame.data[p]=25;frame.data[p+1]=31;frame.data[p+2]=33;frame.data[p+3]=255;}
       }
