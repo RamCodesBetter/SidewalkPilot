@@ -1,5 +1,7 @@
 # SidewalkPilot model development
 
+For each completed source change, including small fixes, commit only the intended files, push the selected branch to its matching branch on `origin`, fast-forward the Mac checkout, and verify all three commit IDs match. Report any failed step. Transfer model binaries directly to the Mac, not through Git.
+
 ## Model contracts
 
 - Series 1 and 2 predict a continuous steering target from a camera frame. Preserve the preprocessing, output scale and steering convention of the specific export.

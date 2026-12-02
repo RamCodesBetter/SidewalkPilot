@@ -33,8 +33,8 @@ class Logits(torch.nn.Module):
 
 def export(checkpoint, output, name):
     from series_5_sidewalkpilot_trainer import ConvNeXtRecipe
-    families = {"SidewalkPilot-v5." + suffix: ConvNeXtRecipe
-                for suffix in ("C", "Cb", "Cs", "E", "Eb", "Es")}
+    families = {f"SidewalkPilot-v5.{family}{selection}": ConvNeXtRecipe
+                for family in "CDEF" for selection in ("", "b", "s")}
     families.update({"SidewalkPilot-v5.A": None, "SidewalkPilot-v5.B": None})
     model, state = load_checkpoint(checkpoint, model_definition=families[name])
     if name.split("-v")[1].rstrip("bs") != state["config"]["model_name"]:
