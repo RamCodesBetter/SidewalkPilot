@@ -303,8 +303,11 @@
       const file=$('import-file').files[0];if(!file)return;
       if(file.size>2_000_000)throw Error('Review file is too large.');
       const incoming=JSON.parse(await file.text());
+      const imported=Object.keys(incoming.models||{});
       if(incoming.schema!=='sidewalkpilot-beta-comparison-ratings-v1'||!compatiblePackages.includes(incoming.package_id)||incoming.partition!==data.partition
-          ||models.some(s=>incoming.models?.[s]?.checkpoint_sha256!==data.models[s].checkpoint_sha256))throw Error('Review belongs to another package or model.');
+          ||!imported.length||(incoming.package_id===data.package_id&&imported.length!==models.length)
+          ||imported.some(s=>!models.includes(s)||incoming.models[s].checkpoint_sha256!==data.models[s].checkpoint_sha256)
+          ||Object.values(incoming.reviews||{}).some(row=>!imported.includes(row?.model)))throw Error('Review belongs to another package or model.');
       const clean=checkedReviews(incoming.reviews);
       if(Object.keys(state.reviews).length&&!confirm('Replace this browser review with the imported review?'))return;
       state.reviews=clean;updateReview();persist();notice('Review imported.');

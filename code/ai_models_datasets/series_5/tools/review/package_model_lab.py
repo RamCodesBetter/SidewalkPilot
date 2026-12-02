@@ -156,8 +156,8 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
         if prior is not None:
             if (digest_json({k:v for k,v in prior.items() if k != "package_id"}) != prior["package_id"]
                     or prior["selection"]["inventory_sha256"] != sha256(inventory)
-                    or count <= prior["count"]):
-                raise ValueError("Extension requires a bound viewer of the same inventory and a larger count")
+                    or count < prior["count"]):
+                raise ValueError("Extension requires the same inventory and cannot remove existing photos")
             by_id = {r["id"]: r for r in pool}
             retained = [by_id[f["id"]] for f in prior["frames"]]
         rows = choose_diverse(pool, source, seed, count, retained)
@@ -167,12 +167,16 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                 for k in ("mask", "mask_sha256", "supervision"):
                     r[k] = known[r["id"]][k]
         memberships.update({"5.C/E":old, "5.D":parts})
+        if any(name.startswith("5.F") for name, _ in checkpoints):
+            memberships["5.F"] = parts
         memberships = {m:{i:p for p,ids in split_parts.items() for i in ids} for m,split_parts in memberships.items()}
         selection = dict(policy="Equal quotas by drive; one per chronological bin; >=3 seconds apart in a drive; >=8 pHash bits apart. Visual inspection, not a test ranking.",
                          eligible=len(pool), source_files=inv["file_count"],inventory_sha256=sha256(inventory), runs=dict(Counter(r["recording_run"] for r in rows)),
                          excluded_viewer_sha256=sha256(exclude_viewer) if exclude_viewer else None)
         if prior is not None:
             selection.update(retained_count=len(retained), policy="Keep the prior viewer in order; add one photo per chronological bin within each drive to reach equal final quotas. All additions >=3 seconds apart in a drive and >=8 pHash bits from earlier selections. Visual inspection, not a test ranking.")
+            if count == len(retained):
+                selection["policy"] = prior["selection"]["policy"]
     frames = []
     manifest = dict(schema="sidewalkpilot-model-lab-v1", partition="test", count=count,
                     population=population, seed=seed, data_identity=identity, models={}, frames=frames,
@@ -230,11 +234,12 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                                            input_size=size, precision=cfg["precision"], data_identity=state["data_identity"])
             folder = root / "prediction-class-ids" / key
             folder.mkdir(parents=True)
-            if prior is not None and prior["models"].get(key) != manifest["models"][key]:
+            previously_scored = prior is not None and key in prior["models"]
+            if previously_scored and prior["models"][key] != manifest["models"][key]:
                 raise ValueError(f"Cannot reuse review ratings for a different checkpoint: {name}")
             for i, f in enumerate(frames):
                 dest = folder / f"{i+1:03}.png"
-                if prior is not None and i < len(retained):
+                if previously_scored and i < len(retained):
                     cached = prior["frames"][i]["predictions"][key]
                     original = safe_file(extend_viewer.parent, cached["path"])
                     if sha256(original) != cached["sha256"]:
@@ -259,9 +264,15 @@ def package(data, output, checkpoints, seed, count, device, df_split=None, refer
                     "png_base64": base64.b64encode(dest.read_bytes()).decode("ascii")}
             print(f"{name} epoch {state['epoch']}: {count} predictions", flush=True)
         if prior is not None:
-            # Opt in to the viewer's existing rating migration only when the old frames are identical.
-            if frames[:len(retained)] != prior["frames"] or manifest["models"] != prior["models"]:
-                raise ValueError("Prior frame or checkpoint identity changed")
+            if not prior["models"].keys() <= manifest["models"].keys():
+                raise ValueError("Cannot drop a checkpoint from a compatible extension")
+            for old_frame, new_frame in zip(prior["frames"], frames):
+                # Only additional model predictions and split roles may differ on a retained frame.
+                projected = dict(new_frame)
+                for field in ("predictions", "split_roles"):
+                    projected[field] = {k:new_frame[field][k] for k in old_frame[field]}
+                if old_frame != projected:
+                    raise ValueError(f"Prior frame or prediction changed: {old_frame['name']}")
             manifest["compatible_review_package_ids"] = [prior["package_id"], *prior.get("compatible_review_package_ids", [])]
         manifest["package_id"] = digest_json(manifest)
         write_json(root / "manifest.json", manifest)

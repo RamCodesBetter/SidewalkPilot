@@ -121,6 +121,18 @@ async function verifyMultiPaneColors(page, frame, keys) {
       assert.equal(await page.locator('#filename').innerText(),f.name);
       assert.equal(await page.locator('#notes').inputValue(),row.notes);
       await page.evaluate(()=>localStorage.clear());await page.reload();await ready();
+      if(keys.includes('f')){
+        const previous=Object.fromEntries(Object.entries(data.models).filter(([key])=>!['f','fb','fs'].includes(key)));
+        const imported={schema:'sidewalkpilot-beta-comparison-ratings-v1',package_id:data.compatible_review_package_ids[0],
+          partition:data.partition,models:previous,reviews:{[f.id+':'+k]:row}};
+        const upload=()=>page.locator('#import-file').setInputFiles({name:'prior.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(imported))});
+        await upload();
+        await page.waitForFunction(()=>document.getElementById('message').textContent==='Review imported.');
+        imported.models[k]={...previous[k],checkpoint_sha256:'wrong'};
+        await upload();
+        await page.waitForFunction(()=>document.getElementById('message').textContent==='Review belongs to another package or model.');
+        await page.evaluate(()=>localStorage.clear());await page.reload();await ready();
+      }
     }
     for (const key of keys) {
       await page.locator('input[name=visible][value='+key+']').check();
