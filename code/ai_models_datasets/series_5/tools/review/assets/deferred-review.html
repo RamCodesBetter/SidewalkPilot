@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SidewalkPilot | Deferred mask review</title><link rel="stylesheet" href="comparison.css">
+<title>SidewalkPilot | Deferred mask review</title><link rel="stylesheet" href="assets/comparison.css">
 <style>.imagebox img.layer{position:absolute;inset:0}.swatch.sidewalk{background:#2979ff}#scope{margin:3px 0 0;color:#657071}.caption{color:#657071;font-size:12px}.stage{border:0}.imagebox:has(.layer){background:#151a20}.review-bar{justify-content:flex-start}.toolbar{padding-top:3px}</style></head>
 <body><header><div><h1>SidewalkPilot <span>/ Deferred mask review</span></h1><p id="scope">128-frame pilot · Selected-mask audit</p></div><div class="actions"><span id="progress"></span><button class="icon primary" id="save" title="Export review JSON" aria-label="Export review JSON"><i data-lucide="download"></i></button></div></header>
 <main><div class="toolbar"><div class="actions"><button id="prev" class="icon" aria-label="Previous photo" title="Previous photo"><i data-lucide="chevron-left"></i></button><input id="position" type="number" min="1" aria-label="Photo number"><span id="total"></span><button id="next" class="icon" aria-label="Next photo" title="Next photo"><i data-lucide="chevron-right"></i></button></div>
@@ -13,7 +13,7 @@
 <div class="review-bar"><strong id="rating"></strong><div class="actions"><button class="decision" id="correct"><i data-lucide="check"></i>Correct</button><button class="decision" id="repair"><i data-lucide="flag"></i>Needs correction</button><button id="clear" class="icon" title="Clear this rating" aria-label="Clear this rating"><i data-lucide="rotate-ccw"></i></button></div><label><input id="advance" type="checkbox">Auto-advance</label></div>
 <footer><span id="why"></span><span id="saved" role="status"></span></footer></main>
 <dialog id="levels"><div class="dialog-heading"><h2>Correction level</h2><button id="cancel" class="icon" aria-label="Cancel"><i data-lucide="x"></i></button></div><div class="level-options"><button>1 · Minor</button><button>2 · Moderate</button><button>3 · Major</button></div></dialog>
-<script src="lucide.min.js"></script><script>const rows = __AUDIT_ROWS__;
+<script src="assets/lucide.min.js"></script><script>const rows = __AUDIT_ROWS__;
 const el = id => document.getElementById(id);
 const key = 'sp-d5-pilot-' + rows[0].id;
 let ratings = {}, index = 0, zoom = 1;
@@ -31,8 +31,8 @@ function display(){
 function show(n){
   index = Math.max(0, Math.min(rows.length-1, Math.trunc(n) || 0));
   const r = rows[index], rating = ratings[r.id] || 'Unreviewed';
-  el('original').src = el('base').src = r.frame + '.jpg';
-  el('layer').src = r.frame + '-blue.png';
+  el('original').src = el('base').src = 'images/' + r.frame + '.jpg';
+  el('layer').src = 'predictions/' + r.frame + '-blue.png';
   el('filename').textContent = r.image;
   el('why').textContent = r.reason + ' · ' + r.removed_pixels + ' detached pixels removed';
   el('proposal').textContent = 'Selected proposal · ' + r.proposal;
