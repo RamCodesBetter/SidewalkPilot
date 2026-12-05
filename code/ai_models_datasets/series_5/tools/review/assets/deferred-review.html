@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SidewalkPilot | Deferred mask review</title><link rel="stylesheet" href="comparison.css">
+<style>.imagebox img.layer{position:absolute;inset:0}.swatch.sidewalk{background:#2979ff}#scope{margin:3px 0 0;color:#657071}.caption{color:#657071;font-size:12px}.stage{border:0}.imagebox:has(.layer){background:#151a20}.review-bar{justify-content:flex-start}.toolbar{padding-top:3px}</style></head>
+<body><header><div><h1>SidewalkPilot <span>/ Deferred mask review</span></h1><p id="scope">128-frame pilot · Selected-mask audit</p></div><div class="actions"><span id="progress"></span><button class="icon primary" id="save" title="Export review JSON" aria-label="Export review JSON"><i data-lucide="download"></i></button></div></header>
+<main><div class="toolbar"><div class="actions"><button id="prev" class="icon" aria-label="Previous photo" title="Previous photo"><i data-lucide="chevron-left"></i></button><input id="position" type="number" min="1" aria-label="Photo number"><span id="total"></span><button id="next" class="icon" aria-label="Next photo" title="Next photo"><i data-lucide="chevron-right"></i></button></div>
+<fieldset class="segments modes"><legend class="sr-only">Proposal view</legend><label><input name="mode" type="radio" value="overlay" checked>Overlay</label><label><input name="mode" type="radio" value="mask">Mask</label><label><input name="mode" type="radio" value="source">Original</label></fieldset>
+<label class="slider">Opacity <input type="range" id="opacity" min="0" max="100" value="40"><output id="alpha"></output></label>
+<div class="actions"><button class="icon" id="minus" aria-label="Zoom out" title="Zoom out"><i data-lucide="zoom-out"></i></button><output id="scale"></output><button class="icon" id="plus" aria-label="Zoom in" title="Zoom in"><i data-lucide="zoom-in"></i></button></div></div>
+<div class="meta"><span id="filename"></span><span class="legend"><i class="swatch sidewalk"></i>Sidewalk</span></div>
+<div class="panes"><section class="pane"><div class="pane-heading"><strong>Original</strong></div><div class="stage"><div class="imagebox"><img id="original" alt="Original camera photo"></div></div></section>
+<section class="pane"><div class="pane-heading"><strong id="proposal"></strong><span class="status" id="frame"></span></div><div class="stage"><div class="imagebox"><img id="base" alt="Selected proposal background"><img id="layer" class="layer" alt="Sidewalk mask in blue"></div></div></section></div>
+<div class="review-bar"><strong id="rating"></strong><div class="actions"><button class="decision" id="correct"><i data-lucide="check"></i>Correct</button><button class="decision" id="repair"><i data-lucide="flag"></i>Needs correction</button><button id="clear" class="icon" title="Clear this rating" aria-label="Clear this rating"><i data-lucide="rotate-ccw"></i></button></div><label><input id="advance" type="checkbox">Auto-advance</label></div>
+<footer><span id="why"></span><span id="saved" role="status"></span></footer></main>
+<dialog id="levels"><div class="dialog-heading"><h2>Correction level</h2><button id="cancel" class="icon" aria-label="Cancel"><i data-lucide="x"></i></button></div><div class="level-options"><button>1 · Minor</button><button>2 · Moderate</button><button>3 · Major</button></div></dialog>
+<script src="lucide.min.js"></script><script>const rows = __AUDIT_ROWS__;
+const el = id => document.getElementById(id);
+const key = 'sp-d5-pilot-' + rows[0].id;
+let ratings = {}, index = 0, zoom = 1;
+try { ratings = JSON.parse(localStorage.getItem(key)) || {}; index = Number(localStorage.getItem(key + '-position')) || 0; } catch {}
+function display(){
+  const mode = document.querySelector('[name=mode]:checked').value;
+  el('base').style.visibility = mode === 'mask' ? 'hidden' : 'visible';
+  el('layer').style.opacity = mode === 'mask' ? 1 : mode === 'source' ? 0 : el('opacity').value / 100;
+  el('opacity').disabled = mode !== 'overlay';
+  el('alpha').textContent = el('opacity').value + '%';
+  el('scale').textContent = zoom * 100 + '%';
+  for(const box of document.querySelectorAll('.imagebox')) box.style.width = zoom * 100 + '%';
+  el('minus').disabled = zoom <= 1; el('plus').disabled = zoom >= 3;
+}
+function show(n){
+  index = Math.max(0, Math.min(rows.length-1, Math.trunc(n) || 0));
+  const r = rows[index], rating = ratings[r.id] || 'Unreviewed';
+  el('original').src = el('base').src = r.frame + '.jpg';
+  el('layer').src = r.frame + '-blue.png';
+  el('filename').textContent = r.image;
+  el('why').textContent = r.reason + ' · ' + r.removed_pixels + ' detached pixels removed';
+  el('proposal').textContent = 'Selected proposal · ' + r.proposal;
+  el('frame').textContent = 'Pilot #' + r.frame;
+  el('rating').textContent = rating;
+  el('position').value = index+1; el('position').max = rows.length;
+  el('total').textContent = '/ ' + rows.length;
+  el('prev').disabled = !index; el('next').disabled = index === rows.length-1;
+  el('progress').textContent = rows.filter(v => ratings[v.id]).length + ' / ' + rows.length + ' reviewed';
+  el('correct').setAttribute('aria-pressed',rating === 'Correct');
+  el('repair').setAttribute('aria-pressed',rating.startsWith('Needs correction'));
+  try {localStorage.setItem(key+'-position',index);} catch {}
+  display();
+}
+function rate(value){
+  ratings[rows[index].id] = value;
+  try {localStorage.setItem(key,JSON.stringify(ratings)); el('saved').textContent='Saved locally';}
+  catch {el('saved').textContent='Browser storage unavailable. Export before closing.';}
+  show(index + Number(Boolean(value && el('advance').checked)));
+}
+el('correct').onclick=()=>rate('Correct'); el('clear').onclick=()=>rate('');
+el('repair').onclick=()=>el('levels').showModal(); el('cancel').onclick=()=>el('levels').close();
+const labels=['Needs correction 1 (minor)','Needs correction 2','Needs correction 3 (major)'];
+document.querySelectorAll('.level-options button').forEach((b,n)=>b.onclick=()=>{el('levels').close();rate(labels[n]);});
+el('prev').onclick=()=>show(index-1); el('next').onclick=()=>show(index+1);
+el('position').onchange=e=>show(Number(e.target.value)-1);
+document.onkeydown=e=>{if(el('levels').open || !['BODY','BUTTON'].includes(e.target.tagName))return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1));}};
+el('minus').onclick=()=>{zoom-=0.5;display();}; el('plus').onclick=()=>{zoom+=0.5;display();};
+el('opacity').oninput=display;
+document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=display);
+el('save').onclick=()=>{const a=document.createElement('a');a.download='deferred-128-audit.json';
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(rows.map(r=>({...r,human_decision:ratings[r.id]||null})),null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+lucide.createIcons(); show(index);
+</script></body></html>
