@@ -44,6 +44,7 @@ function show(n){
   el('progress').textContent = rows.filter(v => ratings[v.id]).length + ' / ' + rows.length + ' reviewed';
   el('correct').setAttribute('aria-pressed',rating === 'Correct');
   el('repair').setAttribute('aria-pressed',rating.startsWith('Needs correction'));
+  unsure.setAttribute('aria-pressed',rating === 'Uncertain');
   try {localStorage.setItem(key+'-position',index);} catch {}
   display();
 }
@@ -59,8 +60,32 @@ const labels=['Needs correction 1 (minor)','Needs correction 2','Needs correctio
 document.querySelectorAll('.level-options button').forEach((b,n)=>b.onclick=()=>{el('levels').close();rate(labels[n]);});
 el('prev').onclick=()=>show(index-1); el('next').onclick=()=>show(index+1);
 el('position').onchange=e=>show(Number(e.target.value)-1);
-document.onkeydown=e=>{if(el('levels').open || !['BODY','BUTTON'].includes(e.target.tagName))return;
-  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1));}};
+const unsure = document.createElement('button');
+unsure.className = 'decision';
+unsure.textContent = 'Uncertain';
+unsure.onclick = () => rate('Uncertain');
+el('clear').before(unsure);
+for (const [button, shortcut] of [[el('correct'),'1'],[el('repair'),'2'],[unsure,'3']]) {
+  button.title = button.textContent + ' (' + shortcut + ')';
+  button.setAttribute('aria-keyshortcuts', shortcut);
+}
+document.onkeydown = e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (el('levels').open) {
+    if (['1','2','3'].includes(e.key)) {
+      e.preventDefault();
+      document.querySelectorAll('.level-options button')[Number(e.key)-1].click();
+    }
+    return;
+  }
+  if (e.target.closest('textarea, select, [contenteditable=true], input:not([type=checkbox]):not([type=radio])')) return;
+  if (!['Enter','ArrowLeft','ArrowRight','1','2','3'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === '1') el('correct').click();
+  else if (e.key === '2') el('repair').click();
+  else if (e.key === '3') unsure.click();
+  else show(index + (e.key === 'ArrowLeft' ? -1 : 1));
+};
 el('minus').onclick=()=>{zoom-=0.5;display();}; el('plus').onclick=()=>{zoom+=0.5;display();};
 el('opacity').oninput=display;
 document.querySelectorAll('[name=mode]').forEach(r=>r.onchange=display);
