@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SidewalkPilot | Step 3 Metric Path Planner Viewer</title>
+  <link rel="stylesheet" href="assets/step3-planner.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SidewalkPilot <span>/ Step 3: Clearance-Based Metric Path Planner</span></h1>
+      <p id="scope">Fixed SidewalkPilot-v5.D · Step 1 cleaned mask → Step 2 calibrated BEV → Step 3 continuity-aware waypoints (Decision 13)</p>
+    </div>
+    <div class="header-meta">
+      <span class="pill" id="frame-pill">Frame</span>
+      <span class="pill" id="valid-pill">Path Status</span>
+      <span class="pill" id="timing-pill">Total ms</span>
+    </div>
+  </header>
+
+  <div id="status-banner" class="status-banner"></div>
+
+  <main>
+    <div class="toolbar">
+      <div class="actions">
+        <button id="prev" class="icon" title="Previous frame (Left Arrow)" aria-label="Previous frame"><i data-lucide="chevron-left"></i></button>
+        <input id="position" type="number" min="1" value="1" aria-label="Frame number">
+        <span id="total">/ 30</span>
+        <button id="next" class="icon" title="Next frame (Right Arrow)" aria-label="Next frame"><i data-lucide="chevron-right"></i></button>
+      </div>
+
+      <div class="filters" id="filter-bar" role="group" aria-label="Frame filter"></div>
+
+      <fieldset class="modes" aria-label="BEV display mode">
+        <label><input type="radio" name="bev-mode" value="states" checked>Free space</label>
+        <label><input type="radio" name="bev-mode" value="clearance">Clearance (m)</label>
+        <label><input type="radio" name="bev-mode" value="prob">P(sidewalk)</label>
+      </fieldset>
+
+      <label class="slider">
+        Mask
+        <input type="range" id="mask-opacity" min="0" max="100" value="28">
+        <output id="mask-alpha">28%</output>
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-wheels" checked>
+        Wheel tracks (±9.75 cm)
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-rulers">
+        Distance rulers
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-preview" checked>
+        1.0 m preview arc
+      </label>
+    </div>
+
+    <div class="meta-bar">
+      <span id="filename"></span>
+      <div class="legend">
+        <span class="legend-item"><i class="swatch path-ok"></i>Valid path</span>
+        <span class="legend-item"><i class="swatch path-bad"></i>Invalid path</span>
+        <span class="legend-item"><i class="swatch wheels"></i>Swept wheel tracks (195 mm)</span>
+        <span class="legend-item"><i class="swatch target"></i>1.0 m Pure Pursuit preview</span>
+        <span class="legend-item"><i class="swatch safe"></i>Safe free</span>
+        <span class="legend-item"><i class="swatch margin"></i>15.75 cm margin</span>
+        <span class="legend-item"><i class="swatch occ"></i>Occupied</span>
+      </div>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <div class="pane-heading">
+          <strong>Camera View + Projected Path &amp; Wheel Tracks</strong>
+          <span class="sub" id="cam-sub">Separate mask errors from planner errors on the same photo</span>
+        </div>
+        <div class="stage-cam">
+          <div class="cam-box" id="cam-box">
+            <img id="img-cam" alt="Original camera frame">
+            <img id="img-cam-mask" class="layer" alt="Step 1 cleaned sidewalk mask">
+            <canvas id="canvas-cam"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-heading">
+          <strong id="bev-heading">Metric BEV (5.0 m × 5.0 m · 2 cm/cell) + Planned Waypoints</strong>
+          <span class="sub" id="bev-sub">Hover BEV or click a waypoint row to inspect</span>
+        </div>
+        <div class="stage-bev">
+          <div class="bev-box" id="bev-box">
+            <canvas id="canvas-bev-data"></canvas>
+            <canvas id="canvas-bev-ui"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="readout-card">
+      <div class="readout-item">
+        <div class="k">Inspected Ground Point</div>
+        <div class="v" id="r-metric">fwd — · lat —</div>
+        <div class="subv" id="r-rear">rear-axle fwd —</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">Projected Camera Pixel</div>
+        <div class="v" id="r-cam-px">—</div>
+        <div class="subv" id="r-fov">inside / outside FOV</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">BEV Cell State</div>
+        <div class="v" id="r-state">—</div>
+        <div class="subv" id="r-clr">clearance —</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">1.0 m Preview Target</div>
+        <div class="v" id="r-preview">—</div>
+        <div class="subv" id="r-preview-k">Pure Pursuit preview κ (Step 4 input)</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">Stage Timing (CPU)</div>
+        <div class="v" id="r-timing">—</div>
+        <div class="subv" id="r-timing-sub">Step 2 BEV + Step 3 Planner</div>
+      </div>
+    </section>
+
+    <div class="bottom-grid">
+      <section class="card">
+        <h2>Planner Diagnostics &amp; Safety Gates <span id="planner-id-label"></span></h2>
+        <div class="stat-grid" id="summary-stats"></div>
+      </section>
+
+      <section class="card">
+        <h2>Compact Metric Waypoints <span id="wp-count-label"></span></h2>
+        <div class="wp-scroll">
+          <table class="waypoints">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>s (m)</th>
+                <th>Fwd cam</th>
+                <th>Fwd rear</th>
+                <th>Lat (m)</th>
+                <th>Clearance</th>
+                <th>Wheel buf</th>
+                <th>P(sw)</th>
+                <th>κ (1/m)</th>
+              </tr>
+            </thead>
+            <tbody id="wp-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="assets/lucide.min.js"></script>
+  <script src="data/manifest.js"></script>
+  <script src="data/bev_lut.js"></script>
+  <script src="assets/step3-planner.js"></script>
+</body>
+</html>
