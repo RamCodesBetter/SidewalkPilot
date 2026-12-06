@@ -527,11 +527,18 @@ class MountedPiCamera:
 
 
 class XboxCaptureTrigger:
-    """Waits for Xbox button A (button 0) to capture or button B (button 1) to cancel."""
+    """Waits for Xbox button A (button 0) capture, X (button 3) undo, or B (button 1) quit."""
 
-    def __init__(self, capture_button: int = 0, cancel_button: int = 1, use_keyboard: bool = False):
+    def __init__(
+        self,
+        capture_button: int = 0,
+        cancel_button: int = 1,
+        undo_button: int = 3,
+        use_keyboard: bool = False,
+    ):
         self.capture_button = capture_button
         self.cancel_button = cancel_button
+        self.undo_button = undo_button
         self.use_keyboard = use_keyboard
         self._pygame = None
         self._joy = None
@@ -557,7 +564,7 @@ class XboxCaptureTrigger:
         self._joy.init()
         print(
             f"Xbox controller ready: {self._joy.get_name()} "
-            f"(A=button {self.capture_button} capture, B=button {self.cancel_button} quit, buttons={self._joy.get_numbuttons()})",
+            f"(A=btn {self.capture_button} capture, X=btn {self.undo_button} undo last, B=btn {self.cancel_button} quit)",
             flush=True,
         )
         self._pygame = pygame
@@ -569,12 +576,12 @@ class XboxCaptureTrigger:
         on_tick: Callable[[], None] | None = None,
         tick_sec: float = 1.0,
     ) -> str:
-        """Block until user presses capture ('capture') or cancel ('cancel'), calling on_tick every tick_sec."""
+        """Block until user presses capture ('capture'), undo ('undo'), or cancel ('cancel')."""
         print(prompt, flush=True)
         last_tick = 0.0
 
         if self.use_keyboard:
-            print("  (Press Enter to capture, or type q + Enter to quit)", flush=True)
+            print("  (Enter = capture, u + Enter = undo last, q + Enter = quit)", flush=True)
             while True:
                 now = time.monotonic()
                 if on_tick is not None and (now - last_tick) >= tick_sec:
@@ -583,13 +590,18 @@ class XboxCaptureTrigger:
                 ready, _, _ = select.select([sys.stdin], [], [], 0.05)
                 if ready:
                     line = sys.stdin.readline().strip().lower()
-                    return "cancel" if line == "q" else "capture"
+                    if line == "q":
+                        return "cancel"
+                    if line == "u":
+                        return "undo"
+                    return "capture"
 
         pygame = self._pygame
         joy = self._joy
         pygame.event.clear()
         prev_cap = bool(joy.get_button(self.capture_button))
         prev_can = bool(joy.get_button(self.cancel_button))
+        prev_undo = bool(joy.get_button(self.undo_button)) if self.undo_button < joy.get_numbuttons() else False
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.JOYBUTTONDOWN:
@@ -599,29 +611,44 @@ class XboxCaptureTrigger:
                     if event.button == self.capture_button:
                         self._last_press = now
                         return "capture"
+                    if event.button == self.undo_button:
+                        self._last_press = now
+                        return "undo"
                     if event.button == self.cancel_button:
                         self._last_press = now
                         return "cancel"
-                    print(f"  [controller] pressed button {event.button} (need button {self.capture_button} for A)", flush=True)
+                    print(
+                        f"  [controller] pressed button {event.button} "
+                        f"(A={self.capture_button} capture, X={self.undo_button} undo, B={self.cancel_button} quit)",
+                        flush=True,
+                    )
 
             # Edge-detect fallback via direct joystick state polling
             cur_cap = bool(joy.get_button(self.capture_button))
             cur_can = bool(joy.get_button(self.cancel_button))
+            cur_undo = bool(joy.get_button(self.undo_button)) if self.undo_button < joy.get_numbuttons() else False
             now = time.monotonic()
             if cur_cap and not prev_cap and (now - self._last_press) >= 0.35:
                 self._last_press = now
                 return "capture"
+            if cur_undo and not prev_undo and (now - self._last_press) >= 0.35:
+                self._last_press = now
+                return "undo"
             if cur_can and not prev_can and (now - self._last_press) >= 0.35:
                 self._last_press = now
                 return "cancel"
-            prev_cap, prev_can = cur_cap, cur_can
+            prev_cap, prev_can, prev_undo = cur_cap, cur_can, cur_undo
 
-            # Also allow Enter key over SSH as a handy backup
+            # Also allow Enter / u / q over SSH as a handy backup
             if sys.stdin.isatty():
                 ready, _, _ = select.select([sys.stdin], [], [], 0.0)
                 if ready:
                     line = sys.stdin.readline().strip().lower()
-                    return "cancel" if line == "q" else "capture"
+                    if line == "q":
+                        return "cancel"
+                    if line == "u":
+                        return "undo"
+                    return "capture"
 
             if on_tick is not None and (now - last_tick) >= tick_sec:
                 last_tick = now
@@ -648,21 +675,26 @@ def capture_and_calibrate_checkerboard(
     base_calibration: Path | None,
     camera: MountedPiCamera,
     trigger: XboxCaptureTrigger,
-    resume: bool = False,
+    fresh: bool = False,
 ) -> dict[str, Any]:
-    """Capture `count` verified checkerboard shots with Xbox A, then solve intrinsics."""
+    """Capture `count` verified checkerboard shots with Xbox A, then solve intrinsics.
+
+    Keeps existing cb_*.jpg shots by default so nothing is accidentally wiped; pass
+    fresh=True (--fresh) to start from scratch. Press X anytime to undo the last shot.
+    """
     capture_dir.mkdir(parents=True, exist_ok=True)
-    if resume:
-        existing = sorted(capture_dir.glob("cb_*.jpg"))
-        saved = len(existing)
-        print(f"\nResuming checkerboard capture: keeping {saved} existing shots in {capture_dir}.")
-    else:
+    if fresh:
         for old in capture_dir.glob("cb_*.jpg"):
             old.unlink()
         saved = 0
+    else:
+        existing = sorted(capture_dir.glob("cb_*.jpg"))
+        saved = len(existing)
+        if saved > 0:
+            print(f"\nKeeping {saved} existing shots in {capture_dir} (pass --fresh to restart from #1).")
 
     print(f"\n=== Checkerboard Intrinsics Capture ({count} valid shots, {cols}x{rows} inner corners) ===")
-    print("Move and tilt the board across left/right/top/bottom/near/far between shots.\n")
+    print("Controls: A = capture, X = undo last shot, B = quit.\n")
 
     while saved < count:
         target_label, x_rng, y_rng, w_rng = CHECKERBOARD_SHOT_PLAN[saved % len(CHECKERBOARD_SHOT_PLAN)]
@@ -687,24 +719,40 @@ def capture_and_calibrate_checkerboard(
             print("  " + line, flush=True)
 
         action = trigger.wait_for_action(
-            f"\n--- Shot {saved + 1}/{count}: {target_label} (press A when GOOD, B to quit) ---",
+            f"\n--- Shot {saved + 1}/{count}: {target_label} (A=capture, X=undo last, B=quit) ---",
             on_tick=_tick,
             tick_sec=1.0,
         )
         if action == "cancel":
             raise KeyboardInterrupt("Cancelled by user (button B)")
+        if action == "undo":
+            if saved == 0:
+                print("  (Nothing to undo yet — still on Shot #1.)", flush=True)
+            else:
+                prev_path = capture_dir / f"cb_{saved:02d}.jpg"
+                if prev_path.exists():
+                    prev_path.unlink()
+                saved -= 1
+                print(f"  ↩ UNDONE! Deleted {prev_path.name} — redoing Shot {saved + 1}/{count}.", flush=True)
+            continue
 
         bgr = camera.capture_bgr()
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-        found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
-        if not found:
+        found, full_corners = detect_checkerboard_corners(gray, cols, rows, fast=False)
+        if not found or full_corners is None:
             print("  ✗ Checkerboard NOT detected at full res — hold steady until it says GOOD, then press A.", flush=True)
             continue
 
+        pts = full_corners.reshape(-1, 2)
+        cx, cy = float(pts[:, 0].mean()), float(pts[:, 1].mean())
         saved += 1
         img_path = capture_dir / f"cb_{saved:02d}.jpg"
         cv2.imwrite(str(img_path), bgr)
-        print(f"  ✓ SAVED [{saved}/{count}] {img_path.name} (all {cols}x{rows} corners verified!)", flush=True)
+        print(
+            f"  ✓ SAVED [{saved}/{count}] {img_path.name} "
+            f"(x={cx:.0f}({cx/gray.shape[1]*100:.0f}%) y={cy:.0f}({cy/gray.shape[0]*100:.0f}%) — press X to undo)",
+            flush=True,
+        )
 
     print("\nAll shots captured! Solving lens intrinsics...", flush=True)
     return calibrate_intrinsics_from_checkerboard(
@@ -812,8 +860,10 @@ def main() -> None:
         help="Where interactive capture modes save JPEGs",
     )
     p.add_argument("--count", type=int, default=15, help="Number of checkerboard shots in capture mode")
-    p.add_argument("--resume", action="store_true", help="Keep existing cb_*.jpg shots and resume from the next shot")
+    p.add_argument("--resume", action="store_true", help="(Now default) Keep existing cb_*.jpg shots")
+    p.add_argument("--fresh", action="store_true", help="Delete existing cb_*.jpg shots and restart from #1")
     p.add_argument("--capture-button", type=int, default=0, help="Xbox button index for capture (0 = A)")
+    p.add_argument("--undo-button", type=int, default=3, help="Xbox button index to undo last shot (3 = X)")
     p.add_argument("--cancel-button", type=int, default=1, help="Xbox button index for cancel (1 = B)")
     p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of Xbox controller")
     p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
@@ -874,6 +924,7 @@ def main() -> None:
             with MountedPiCamera() as cam, XboxCaptureTrigger(
                 capture_button=args.capture_button,
                 cancel_button=args.cancel_button,
+                undo_button=args.undo_button,
                 use_keyboard=args.keyboard,
             ) as trig:
                 if args.mode == "capture-checkerboard":
@@ -887,7 +938,7 @@ def main() -> None:
                         args.base_calibration,
                         cam,
                         trig,
-                        resume=args.resume,
+                        fresh=args.fresh,
                     )
                 elif args.mode == "capture-ground":
                     base_cal = out_path if out_path.exists() else args.base_calibration
@@ -914,7 +965,7 @@ def main() -> None:
                         args.base_calibration,
                         cam,
                         trig,
-                        resume=args.resume,
+                        fresh=args.fresh,
                     )
                     capture_and_calibrate_ground(
                         args.capture_dir,
