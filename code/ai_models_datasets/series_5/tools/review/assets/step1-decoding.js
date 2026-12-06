@@ -440,7 +440,7 @@
       ['Bottom strip (≤12px)', `${c.bottom_strip_filled_px.toLocaleString()} px`],
       ['Bottom cutout', `${c.bottom_foreground_filled_px.toLocaleString()} px`],
       ['Interior holes', `${c.interior_holes_filled_px.toLocaleString()} px`],
-      ['Joints (horiz/side)', `${(c.expansion_joints_filled_px + c.side_joints_filled_px).toLocaleString()} px`],
+      ['Side cracks/holes', `${(c.expansion_joints_filled_px + c.side_joints_filled_px).toLocaleString()} px`],
     ].map(([k, v]) => `<div class="stat-box"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
     const list = el('event-list');

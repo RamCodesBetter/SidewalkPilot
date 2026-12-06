@@ -170,17 +170,17 @@ def build_hotspots(
             2 if ev["action"] == "fill_side_joint" else
             3 if ev["action"] == "fill_interior_hole" else
             4 if ev["action"] == "keep_large_interior_hole" else
-            5 if ev["action"] == "remove_detached_speck" else 6,
+            5 if ev["action"] == "remove_disconnected_component" else 6,
             -ev["area"],
         ),
     )
     pretty = {
         "fill_bottom_foreground": "Bottom cutout (filled)",
         "fill_expansion_joint": "Expansion joint (filled)",
-        "fill_side_joint": "Side joint (filled)",
+        "fill_side_joint": "Side crack/hole (filled)",
         "fill_interior_hole": "Interior hole (filled)",
         "keep_large_interior_hole": "Large hole (kept)",
-        "remove_detached_speck": "Detached speck (removed)",
+        "remove_disconnected_component": "Disconnected mask (removed)",
         "fill_bottom_strip": "Bottom strip (filled)",
     }
     for ev in by_priority:

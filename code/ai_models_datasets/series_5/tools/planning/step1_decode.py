@@ -31,15 +31,15 @@ class CleanupConfig:
     max_interior_hole_height_px: int = 120
     min_joint_width_px: int = 120
     max_joint_mean_thickness_px: float = 28.0
-    side_joint_min_y_from_bottom_px: int = 200
-    side_joint_max_height_px: int = 80
-    side_joint_max_area_px: int = 12000
+    side_joint_max_height_px: int = 140
+    side_joint_max_area_px: int = 20000
     side_joint_min_neighbor_sidewalk_frac: float = 0.70
     bottom_fg_max_height_px: int = 180
     bottom_fg_max_area_px: int = 55000
     bottom_fg_min_above_sidewalk_frac: float = 0.70
-    max_detached_speck_area_px: int = 2500
-    max_detached_speck_ratio: float = 0.05
+    vehicle_anchor_height_px: int = 120
+    vehicle_anchor_x_min_frac: float = 0.25
+    vehicle_anchor_x_max_frac: float = 0.75
 
 
 def file_sha256(path: Path) -> str:
@@ -186,12 +186,13 @@ def clean_sidewalk_mask(
          bottom artifacts from one another.
       2. Interior enclosed holes (<= max_interior_hole_area and <= max height) and
          thin horizontal expansion-joint slits (wide & thin, never tall obstacles).
-      3. Side-trapped foreground expansion-joint slits touching left/right border
+      3. Side-trapped cutouts/cracks touching left/right border (not top or bottom)
          with continuous sidewalk directly above AND below.
       4. Bottom-trapped foreground cutouts (shadows, foreground blur, bottom joints,
          corner notches) strictly below continuous sidewalk and disconnected from
          the top/curb background.
-      5. Tiny detached sidewalk specks (< max_detached_speck_area_px and < 5% of main).
+      5. Keep only the single main sidewalk component anchored to the vehicle's
+         starting region (Decision 12), removing all disconnected islands/specks.
     """
     if raw_mask.ndim != 2 or p_sidewalk.shape != raw_mask.shape:
         raise ValueError("raw_mask and p_sidewalk must have identical 2D shape")
@@ -283,13 +284,12 @@ def clean_sidewalk_mask(
                 })
             continue
 
-        # Stage 3: Side-trapped foreground expansion-joint slit (sidewalk both above AND below)
+        # Stage 3: Side-trapped crack/cutout (touches left/right only, sidewalk both above AND below)
         if (touches_left or touches_right) and not touches_bot:
             above_sw = float((cleaned[max(0, y - 1), x : x + cw] == 1).mean())
             below_sw = float((cleaned[min(h - 1, y + ch), x : x + cw] == 1).mean())
             if (
-                y >= h - config.side_joint_min_y_from_bottom_px
-                and ch <= config.side_joint_max_height_px
+                ch <= config.side_joint_max_height_px
                 and area <= config.side_joint_max_area_px
                 and above_sw >= config.side_joint_min_neighbor_sidewalk_frac
                 and below_sw >= config.side_joint_min_neighbor_sidewalk_frac
@@ -325,24 +325,35 @@ def clean_sidewalk_mask(
                     "median_p_sidewalk": round(med_p, 4),
                 })
 
-    # --- Stage 5: Remove tiny detached sidewalk specks ---
+    # --- Stage 5: Keep only the single main sidewalk component anchored to the vehicle ---
     num_sw, sw_cc, sw_stats, _ = cv2.connectedComponentsWithStats(
         (cleaned == 1).astype(np.uint8), connectivity=8
     )
     if num_sw > 2:
-        areas = [int(sw_stats[i, cv2.CC_STAT_AREA]) for i in range(1, num_sw)]
-        max_area = max(areas)
+        ay0 = max(0, h - config.vehicle_anchor_height_px)
+        ax0 = int(round(w * config.vehicle_anchor_x_min_frac))
+        ax1 = int(round(w * config.vehicle_anchor_x_max_frac))
+        anchor_slice = sw_cc[ay0:h, ax0:ax1]
+
+        best_id = max(
+            range(1, num_sw),
+            key=lambda cid: (
+                int((anchor_slice == cid).sum()),
+                int(sw_stats[cid, cv2.CC_STAT_AREA]),
+            ),
+        )
         for i in range(1, num_sw):
+            if i == best_id:
+                continue
             x, y, cw, ch, area = [int(v) for v in sw_stats[i]]
-            if area < config.max_detached_speck_area_px and area < config.max_detached_speck_ratio * max_area:
-                cleaned[sw_cc == i] = 0
-                counts["specks_removed_px"] += area
-                audit_events.append({
-                    "action": "remove_detached_speck",
-                    "bbox": [x, y, cw, ch],
-                    "area": area,
-                    "median_p_sidewalk": round(float(np.median(p_sidewalk[sw_cc == i])), 4),
-                })
+            cleaned[sw_cc == i] = 0
+            counts["specks_removed_px"] += area
+            audit_events.append({
+                "action": "remove_disconnected_component",
+                "bbox": [x, y, cw, ch],
+                "area": area,
+                "median_p_sidewalk": round(float(np.median(p_sidewalk[sw_cc == i])), 4),
+            })
 
     diff_mask = cleaned.astype(np.int8) - raw_mask.astype(np.int8)
     total_added = int((diff_mask == 1).sum())
