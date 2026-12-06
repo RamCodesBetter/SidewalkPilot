@@ -65,12 +65,12 @@ def rotation_from_ypr_deg(yaw_deg: float, pitch_deg: float, roll_deg: float) -> 
 def build_provisional_calibration(
     vehicle_width_m: float = 0.195,
     wheel_diameter_m: float = 0.070,
-    wheelbase_m: float = 0.215,
+    wheelbase_m: float = 0.230,
     camera_height_m: float = 0.200,
     camera_pitch_deg: float = 24.0,
     camera_roll_deg: float = 0.0,
     camera_yaw_deg: float = 0.0,
-    camera_forward_from_rear_axle_m: float = 0.230,
+    camera_forward_from_rear_axle_m: float = 0.195,
     safety_margin_m: float = 0.060,
     image_width: int = 1280,
     image_height: int = 720,
@@ -92,9 +92,10 @@ def build_provisional_calibration(
         "schema": "sidewalkpilot-step2-calibration-v1",
         "calibration_status": "PROVISIONAL_UNCALIBRATED",
         "warning": (
-            "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera mount pose are provisional "
-            "estimates for offline pipeline verification. Replace with physical checkerboard "
-            "calibration and measured camera height/pitch/wheelbase before field testing."
+            "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera pitch/roll/yaw are provisional "
+            "estimates for offline pipeline verification. Vehicle width (0.195m), wheelbase (0.230m), "
+            "wheel diameter (0.070m), camera height (0.200m), and camera forward offset (0.195m) are "
+            "measured. Replace intrinsics and ground pose with checkerboard calibration before field testing."
         ),
         "camera_model": "Raspberry Pi Camera Module 3 Wide (PI_CAMERA_ROTATE_180=True)",
         "image_size": [image_width, image_height],
@@ -109,6 +110,7 @@ def build_provisional_calibration(
             "origin": "camera_ground_point",
             "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
             "camera_height_m": camera_height_m,
+            "camera_height_measured": True,
             "pitch_deg": camera_pitch_deg,
             "roll_deg": camera_roll_deg,
             "yaw_deg": camera_yaw_deg,
@@ -123,9 +125,9 @@ def build_provisional_calibration(
             "wheel_diameter_m": wheel_diameter_m,
             "wheel_diameter_measured": True,
             "wheelbase_m": wheelbase_m,
-            "wheelbase_measured": False,
+            "wheelbase_measured": True,
             "camera_forward_from_rear_axle_m": camera_forward_from_rear_axle_m,
-            "camera_offset_measured": False,
+            "camera_offset_measured": True,
             "safety_margin_m": safety_margin_m,
             "total_inflation_radius_m": round(vehicle_width_m / 2.0 + safety_margin_m, 4),
         },
@@ -335,8 +337,9 @@ def main() -> None:
     p.add_argument("--board-forward-m", type=float, default=0.50, help="Nearest-left inner corner Z (forward=+)")
     p.add_argument("--vehicle-width-m", type=float, default=0.195)
     p.add_argument("--wheel-diameter-m", type=float, default=0.070)
-    p.add_argument("--wheelbase-m", type=float, default=0.215)
+    p.add_argument("--wheelbase-m", type=float, default=0.230)
     p.add_argument("--camera-height-m", type=float, default=0.200)
+    p.add_argument("--camera-forward-offset-m", type=float, default=0.195)
     p.add_argument("--camera-pitch-deg", type=float, default=24.0)
     p.add_argument("--safety-margin-m", type=float, default=0.060)
     args = p.parse_args()
@@ -347,6 +350,7 @@ def main() -> None:
             wheel_diameter_m=args.wheel_diameter_m,
             wheelbase_m=args.wheelbase_m,
             camera_height_m=args.camera_height_m,
+            camera_forward_from_rear_axle_m=args.camera_forward_offset_m,
             camera_pitch_deg=args.camera_pitch_deg,
             safety_margin_m=args.safety_margin_m,
         )

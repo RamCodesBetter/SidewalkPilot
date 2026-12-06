@@ -1,7 +1,7 @@
 {
   "schema": "sidewalkpilot-step2-calibration-v1",
   "calibration_status": "PROVISIONAL_UNCALIBRATED",
-  "warning": "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera mount pose are provisional estimates for offline pipeline verification. Replace with physical checkerboard calibration and measured camera height/pitch/wheelbase before field testing.",
+  "warning": "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera pitch/roll/yaw are provisional estimates for offline pipeline verification. Vehicle width (0.195m), wheelbase (0.230m), wheel diameter (0.070m), camera height (0.200m), and camera forward offset (0.195m) are measured. Replace intrinsics and ground pose with checkerboard calibration before field testing.",
   "camera_model": "Raspberry Pi Camera Module 3 Wide (PI_CAMERA_ROTATE_180=True)",
   "image_size": [
     1280,
@@ -40,6 +40,7 @@
     "origin": "camera_ground_point",
     "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
     "camera_height_m": 0.2,
+    "camera_height_measured": true,
     "pitch_deg": 24.0,
     "roll_deg": 0.0,
     "yaw_deg": 0.0,
@@ -61,10 +62,10 @@
     "width_measured": true,
     "wheel_diameter_m": 0.07,
     "wheel_diameter_measured": true,
-    "wheelbase_m": 0.215,
-    "wheelbase_measured": false,
-    "camera_forward_from_rear_axle_m": 0.23,
-    "camera_offset_measured": false,
+    "wheelbase_m": 0.23,
+    "wheelbase_measured": true,
+    "camera_forward_from_rear_axle_m": 0.195,
+    "camera_offset_measured": true,
     "safety_margin_m": 0.06,
     "total_inflation_radius_m": 0.1575
   }
