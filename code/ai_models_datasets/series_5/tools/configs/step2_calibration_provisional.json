@@ -1,0 +1,71 @@
+{
+  "schema": "sidewalkpilot-step2-calibration-v1",
+  "calibration_status": "PROVISIONAL_UNCALIBRATED",
+  "warning": "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera mount pose are provisional estimates for offline pipeline verification. Replace with physical checkerboard calibration and measured camera height/pitch/wheelbase before field testing.",
+  "camera_model": "Raspberry Pi Camera Module 3 Wide (PI_CAMERA_ROTATE_180=True)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "intrinsics": {
+    "source": "nominal_datasheet_estimate",
+    "K": [
+      [
+        545.7,
+        0.0,
+        640.0
+      ],
+      [
+        0.0,
+        545.7,
+        360.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "dist": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "rms_reprojection_error_px": null
+  },
+  "extrinsics": {
+    "source": "provisional_mount_estimate",
+    "origin": "camera_ground_point",
+    "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
+    "camera_height_m": 0.2,
+    "pitch_deg": 24.0,
+    "roll_deg": 0.0,
+    "yaw_deg": 0.0,
+    "rvec": [
+      0.4188790204786383,
+      0.0,
+      0.0
+    ],
+    "tvec": [
+      0.0,
+      0.1827090915285202,
+      0.08134732861516004
+    ],
+    "ground_reprojection_error_cm": null
+  },
+  "vehicle": {
+    "chassis": "Yahboom Ackermann 520M",
+    "width_m": 0.195,
+    "width_measured": true,
+    "wheel_diameter_m": 0.07,
+    "wheel_diameter_measured": true,
+    "wheelbase_m": 0.215,
+    "wheelbase_measured": false,
+    "camera_forward_from_rear_axle_m": 0.23,
+    "camera_offset_measured": false,
+    "safety_margin_m": 0.06,
+    "total_inflation_radius_m": 0.1575
+  }
+}

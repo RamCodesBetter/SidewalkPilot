@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Camera calibration & vehicle geometry utility for Series 5 Step 2 (Decisions 7 & 12).
+
+Supports three modes:
+  1. --mode provisional:
+       Writes a clearly flagged PROVISIONAL_UNCALIBRATED calibration JSON using
+       measured vehicle dimensions (width=0.195 m, wheel_diameter=0.070 m) and
+       Camera Module 3 Wide nominal estimates so Step 2 BEV code and viewers can
+       be verified offline before physical checkerboard calibration is captured.
+  2. --mode checkerboard:
+       Computes real camera intrinsics (K, dist, RMS reprojection error) from
+       1280x720 photos of a printed checkerboard captured with the mounted camera.
+  3. --mode ground:
+       Computes real camera-to-ground extrinsics (height, pitch, roll, yaw, rvec,
+       tvec, and ground reprojection error in cm) from one flat ground-plane photo
+       of the checkerboard (or measured ground-point correspondences).
+  4. --mode print-board:
+       Generates a printable high-resolution PNG checkerboard target.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from PIL import Image
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def rotation_from_ypr_deg(yaw_deg: float, pitch_deg: float, roll_deg: float) -> np.ndarray:
+    """Rotation matrix mapping level ground-aligned vectors to OpenCV camera frame.
+
+    Ground-aligned frame: +X right, +Y down, +Z forward.
+    Positive pitch_deg tilts the camera nose DOWN toward the sidewalk.
+    Positive yaw_deg turns the camera RIGHT.
+    Positive roll_deg banks the camera clockwise (right side down).
+    """
+    yaw = math.radians(yaw_deg)
+    pitch = math.radians(pitch_deg)
+    roll = math.radians(roll_deg)
+
+    # Rotate world vector into camera frame: R = R_z(-roll) @ R_x(+pitch) @ R_y(-yaw)
+    cy, sy = math.cos(-yaw), math.sin(-yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cr, sr = math.cos(-roll), math.sin(-roll)
+
+    ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]], dtype=np.float64)
+    rx = np.array([[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]], dtype=np.float64)
+    rz = np.array([[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    return rz @ rx @ ry
+
+
+def build_provisional_calibration(
+    vehicle_width_m: float = 0.195,
+    wheel_diameter_m: float = 0.070,
+    wheelbase_m: float = 0.215,
+    camera_height_m: float = 0.200,
+    camera_pitch_deg: float = 24.0,
+    camera_roll_deg: float = 0.0,
+    camera_yaw_deg: float = 0.0,
+    camera_forward_from_rear_axle_m: float = 0.230,
+    safety_margin_m: float = 0.060,
+    image_width: int = 1280,
+    image_height: int = 720,
+    fx: float = 545.7,
+    fy: float = 545.7,
+) -> dict[str, Any]:
+    """Create a clearly flagged provisional calibration profile for offline BEV development."""
+    cx, cy = image_width / 2.0, image_height / 2.0
+    k_mat = [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]]
+    dist = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+    r_mat = rotation_from_ypr_deg(camera_yaw_deg, camera_pitch_deg, camera_roll_deg)
+    # In ground frame (X right, Y down, Z forward), camera is at C = (0, -h, 0).
+    # For a ground point P = (X_g, 0, Z_g), P_cam = R @ (P - C) = R @ P + R @ [0, h, 0]^T.
+    t_vec = (r_mat @ np.array([0.0, camera_height_m, 0.0], dtype=np.float64)).reshape(3)
+    r_vec, _ = cv2.Rodrigues(r_mat)
+
+    return {
+        "schema": "sidewalkpilot-step2-calibration-v1",
+        "calibration_status": "PROVISIONAL_UNCALIBRATED",
+        "warning": (
+            "Intrinsics (IMX708 Wide nominal f=2.75mm) and camera mount pose are provisional "
+            "estimates for offline pipeline verification. Replace with physical checkerboard "
+            "calibration and measured camera height/pitch/wheelbase before field testing."
+        ),
+        "camera_model": "Raspberry Pi Camera Module 3 Wide (PI_CAMERA_ROTATE_180=True)",
+        "image_size": [image_width, image_height],
+        "intrinsics": {
+            "source": "nominal_datasheet_estimate",
+            "K": k_mat,
+            "dist": dist,
+            "rms_reprojection_error_px": None,
+        },
+        "extrinsics": {
+            "source": "provisional_mount_estimate",
+            "origin": "camera_ground_point",
+            "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
+            "camera_height_m": camera_height_m,
+            "pitch_deg": camera_pitch_deg,
+            "roll_deg": camera_roll_deg,
+            "yaw_deg": camera_yaw_deg,
+            "rvec": r_vec.reshape(3).tolist(),
+            "tvec": t_vec.tolist(),
+            "ground_reprojection_error_cm": None,
+        },
+        "vehicle": {
+            "chassis": "Yahboom Ackermann 520M",
+            "width_m": vehicle_width_m,
+            "width_measured": True,
+            "wheel_diameter_m": wheel_diameter_m,
+            "wheel_diameter_measured": True,
+            "wheelbase_m": wheelbase_m,
+            "wheelbase_measured": False,
+            "camera_forward_from_rear_axle_m": camera_forward_from_rear_axle_m,
+            "camera_offset_measured": False,
+            "safety_margin_m": safety_margin_m,
+            "total_inflation_radius_m": round(vehicle_width_m / 2.0 + safety_margin_m, 4),
+        },
+    }
+
+
+def calibrate_intrinsics_from_checkerboard(
+    images_dir: Path,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    output_path: Path,
+    base_calibration: Path | None = None,
+) -> dict[str, Any]:
+    """Solve camera matrix K and distortion from mounted 1280x720 checkerboard photos."""
+    paths = sorted(
+        p for p in images_dir.iterdir()
+        if p.suffix.lower() in {".jpg", ".jpeg", ".png"} and p.is_file()
+    )
+    if len(paths) < 5:
+        raise ValueError(f"Need at least 5 checkerboard images in {images_dir}, found {len(paths)}")
+
+    objp = np.zeros((rows * cols, 3), np.float32)
+    objp[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000.0)
+
+    obj_points = []
+    img_points = []
+    used_files = []
+    image_size = None
+
+    for p in paths:
+        bgr = cv2.imread(str(p))
+        if bgr is None:
+            continue
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        sz = (gray.shape[1], gray.shape[0])
+        if image_size is None:
+            image_size = sz
+        elif sz != image_size:
+            raise ValueError(f"Mismatched image size {sz} vs {image_size} in {p.name}")
+
+        found, corners = cv2.findChessboardCornersSB(gray, (cols, rows), flags=cv2.CALIB_CB_EXHAUSTIVE)
+        if not found:
+            found, corners = cv2.findChessboardCorners(gray, (cols, rows), None)
+            if found:
+                criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
+                corners = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
+        if found:
+            obj_points.append(objp)
+            img_points.append(corners)
+            used_files.append({"file": p.name, "sha256": sha256_file(p)})
+
+    if len(obj_points) < 5:
+        raise RuntimeError(f"Only detected checkerboard in {len(obj_points)}/{len(paths)} images (need >= 5)")
+
+    rms, k_mat, dist, _, _ = cv2.calibrateCamera(obj_points, img_points, image_size, None, None)
+
+    cal = json.loads(base_calibration.read_text()) if base_calibration and base_calibration.exists() else build_provisional_calibration()
+    cal["image_size"] = [int(image_size[0]), int(image_size[1])]
+    cal["intrinsics"] = {
+        "source": "checkerboard_calibrated",
+        "pattern_inner_corners": [cols, rows],
+        "square_size_mm": square_mm,
+        "images_used": len(used_files),
+        "images_total": len(paths),
+        "K": k_mat.tolist(),
+        "dist": dist.reshape(-1).tolist(),
+        "rms_reprojection_error_px": round(float(rms), 4),
+        "files": used_files,
+    }
+    if cal["extrinsics"].get("source") == "ground_calibrated":
+        cal["calibration_status"] = "CALIBRATED"
+        cal.pop("warning", None)
+    else:
+        cal["calibration_status"] = "INTRINSICS_ONLY_PROVISIONAL_POSE"
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(cal, indent=2) + "\n")
+    print(f"Intrinsics solved from {len(used_files)}/{len(paths)} images: RMS={rms:.4f} px -> {output_path}")
+    return cal
+
+
+def calibrate_ground_pose(
+    ground_image: Path,
+    calibration_path: Path,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    board_origin_lateral_m: float,
+    board_origin_forward_m: float,
+    output_path: Path,
+) -> dict[str, Any]:
+    """Solve camera-to-ground extrinsics from a checkerboard flat on the ground ahead of the car.
+
+    Corner (0, 0) is the nearest-left inner corner of the board at
+    (X_g = board_origin_lateral_m, Y_g = 0, Z_g = board_origin_forward_m),
+    with columns extending to +X (right) and rows extending to +Z (forward).
+    """
+    cal = json.loads(calibration_path.read_text())
+    k_mat = np.array(cal["intrinsics"]["K"], dtype=np.float64)
+    dist = np.array(cal["intrinsics"]["dist"], dtype=np.float64)
+
+    bgr = cv2.imread(str(ground_image))
+    if bgr is None:
+        raise FileNotFoundError(ground_image)
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    found, corners = cv2.findChessboardCornersSB(gray, (cols, rows), flags=cv2.CALIB_CB_EXHAUSTIVE)
+    if not found:
+        raise RuntimeError(f"Could not detect {cols}x{rows} checkerboard in {ground_image}")
+
+    # Order corners consistently: bottom-most row (largest v = nearest to car) first, left-to-right.
+    pts2d = corners.reshape(rows, cols, 2)
+    if pts2d[0, :, 1].mean() < pts2d[-1, :, 1].mean():
+        pts2d = pts2d[::-1, :, :]
+    if pts2d[0, 0, 0] > pts2d[0, -1, 0]:
+        pts2d = pts2d[:, ::-1, :]
+    pts2d = pts2d.reshape(-1, 1, 2).astype(np.float64)
+
+    sq_m = square_mm / 1000.0
+    obj_ground = np.zeros((rows * cols, 3), dtype=np.float64)
+    idx = 0
+    for r in range(rows):
+        for c in range(cols):
+            obj_ground[idx] = [
+                board_origin_lateral_m + c * sq_m,
+                0.0,
+                board_origin_forward_m + r * sq_m,
+            ]
+            idx += 1
+
+    ok, rvec, tvec = cv2.solvePnP(obj_ground, pts2d, k_mat, dist, flags=cv2.SOLVEPNP_ITERATIVE)
+    if not ok:
+        raise RuntimeError("solvePnP failed on ground checkerboard")
+
+    r_mat, _ = cv2.Rodrigues(rvec)
+    cam_pos_ground = (-r_mat.T @ tvec).reshape(3)  # (X_cam_g, Y_cam_g, Z_cam_g); height = -Y_cam_g
+    height_m = float(-cam_pos_ground[1])
+    # Extract approximate pitch/roll/yaw from camera optical axis (+Z_cam in ground frame = R^T[:, 2])
+    fwd_axis = r_mat.T[:, 2]
+    pitch_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(fwd_axis[1])))))
+    yaw_deg = math.degrees(math.atan2(float(fwd_axis[0]), float(fwd_axis[2])))
+    right_axis = r_mat.T[:, 0]
+    roll_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(right_axis[1])))))
+
+    # Reprojection error on the ground plane
+    proj, _ = cv2.projectPoints(obj_ground, rvec, tvec, k_mat, dist)
+    px_err = float(np.linalg.norm(proj.reshape(-1, 2) - pts2d.reshape(-1, 2), axis=1).mean())
+
+    cal["extrinsics"] = {
+        "source": "ground_calibrated",
+        "origin": "camera_ground_point",
+        "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
+        "ground_image": ground_image.name,
+        "ground_image_sha256": sha256_file(ground_image),
+        "camera_height_m": round(height_m, 4),
+        "camera_pos_ground_m": [round(float(v), 4) for v in cam_pos_ground],
+        "pitch_deg": round(pitch_deg, 2),
+        "roll_deg": round(roll_deg, 2),
+        "yaw_deg": round(yaw_deg, 2),
+        "rvec": rvec.reshape(3).tolist(),
+        "tvec": tvec.reshape(3).tolist(),
+        "mean_reprojection_error_px": round(px_err, 3),
+    }
+    if cal["intrinsics"].get("source") == "checkerboard_calibrated":
+        cal["calibration_status"] = "CALIBRATED"
+        cal.pop("warning", None)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(cal, indent=2) + "\n")
+    print(
+        f"Ground pose solved: height={height_m:.3f}m, pitch={pitch_deg:.2f}deg, "
+        f"roll={roll_deg:.2f}deg, yaw={yaw_deg:.2f}deg, reproj={px_err:.3f}px -> {output_path}"
+    )
+    return cal
+
+
+def generate_printable_checkerboard(cols: int, rows: int, square_mm: float, output_png: Path, dpi: int = 300) -> None:
+    """Save a crisp printable checkerboard PNG (cols+1 by rows+1 squares) with exact scale."""
+    sq_px = int(round(square_mm / 25.4 * dpi))
+    margin_px = sq_px
+    board_w = (cols + 1) * sq_px
+    board_h = (rows + 1) * sq_px
+    img = np.full((board_h + 2 * margin_px, board_w + 2 * margin_px), 255, dtype=np.uint8)
+    for r in range(rows + 1):
+        for c in range(cols + 1):
+            if (r + c) % 2 == 0:
+                y0 = margin_px + r * sq_px
+                x0 = margin_px + c * sq_px
+                img[y0 : y0 + sq_px, x0 : x0 + sq_px] = 0
+    output_png.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(img, mode="L").save(output_png, dpi=(dpi, dpi))
+    print(f"Saved printable {cols}x{rows} inner-corner board ({square_mm} mm squares @ {dpi} DPI) -> {output_png}")
+
+
+def main() -> None:
+    configs_dir = Path(__file__).resolve().parents[1] / "configs"
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--mode", choices=("provisional", "checkerboard", "ground", "print-board"), required=True)
+    p.add_argument("--output", type=Path, default=configs_dir / "step2_calibration_provisional.json")
+    p.add_argument("--images-dir", type=Path, help="Folder of checkerboard photos (--mode checkerboard)")
+    p.add_argument("--ground-image", type=Path, help="Single ground-plane checkerboard photo (--mode ground)")
+    p.add_argument("--base-calibration", type=Path, help="Existing calibration JSON to update")
+    p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
+    p.add_argument("--rows", type=int, default=6, help="Inner corners vertically")
+    p.add_argument("--square-mm", type=float, default=25.0, help="Square edge length in mm")
+    p.add_argument("--board-lateral-m", type=float, default=-0.10, help="Nearest-left inner corner X (right=+)")
+    p.add_argument("--board-forward-m", type=float, default=0.50, help="Nearest-left inner corner Z (forward=+)")
+    p.add_argument("--vehicle-width-m", type=float, default=0.195)
+    p.add_argument("--wheel-diameter-m", type=float, default=0.070)
+    p.add_argument("--wheelbase-m", type=float, default=0.215)
+    p.add_argument("--camera-height-m", type=float, default=0.200)
+    p.add_argument("--camera-pitch-deg", type=float, default=24.0)
+    p.add_argument("--safety-margin-m", type=float, default=0.060)
+    args = p.parse_args()
+
+    if args.mode == "provisional":
+        cal = build_provisional_calibration(
+            vehicle_width_m=args.vehicle_width_m,
+            wheel_diameter_m=args.wheel_diameter_m,
+            wheelbase_m=args.wheelbase_m,
+            camera_height_m=args.camera_height_m,
+            camera_pitch_deg=args.camera_pitch_deg,
+            safety_margin_m=args.safety_margin_m,
+        )
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(cal, indent=2) + "\n")
+        print(f"Wrote provisional calibration -> {args.output}")
+    elif args.mode == "checkerboard":
+        if not args.images_dir:
+            p.error("--images-dir is required for --mode checkerboard")
+        calibrate_intrinsics_from_checkerboard(
+            args.images_dir, args.cols, args.rows, args.square_mm, args.output, args.base_calibration
+        )
+    elif args.mode == "ground":
+        if not args.ground_image or not args.base_calibration:
+            p.error("--ground-image and --base-calibration are required for --mode ground")
+        calibrate_ground_pose(
+            args.ground_image,
+            args.base_calibration,
+            args.cols,
+            args.rows,
+            args.square_mm,
+            args.board_lateral_m,
+            args.board_forward_m,
+            args.output,
+        )
+    elif args.mode == "print-board":
+        generate_printable_checkerboard(args.cols, args.rows, args.square_mm, args.output)
+
+
+if __name__ == "__main__":
+    main()

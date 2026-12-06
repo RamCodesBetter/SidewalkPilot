@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SidewalkPilot | Step 2 Metric BEV &amp; Free-Space Viewer</title>
+  <link rel="stylesheet" href="assets/step2-bev.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SidewalkPilot <span>/ Step 2: Metric BEV &amp; Free-Space Inflation</span></h1>
+      <p id="scope">Fixed SidewalkPilot-v5.D · Step 1 cleaned mask → camera projection → metric BEV free space + safety inflation</p>
+    </div>
+    <div class="header-meta">
+      <span class="pill" id="frame-pill">Frame</span>
+      <span class="pill" id="valid-pill">Validity</span>
+      <span class="pill" id="timing-pill">BEV ms</span>
+    </div>
+  </header>
+
+  <div id="cal-banner" class="cal-banner"></div>
+
+  <main>
+    <div class="toolbar">
+      <div class="actions">
+        <button id="prev" class="icon" title="Previous frame (Left Arrow)" aria-label="Previous frame"><i data-lucide="chevron-left"></i></button>
+        <input id="position" type="number" min="1" value="1" aria-label="Frame number">
+        <span id="total">/ 30</span>
+        <button id="next" class="icon" title="Next frame (Right Arrow)" aria-label="Next frame"><i data-lucide="chevron-right"></i></button>
+      </div>
+
+      <fieldset class="modes" aria-label="BEV display mode">
+        <label><input type="radio" name="bev-mode" value="states" checked>Free space &amp; inflation</label>
+        <label><input type="radio" name="bev-mode" value="clearance">Obstacle clearance (m)</label>
+        <label><input type="radio" name="bev-mode" value="prob">BEV P(sidewalk)</label>
+      </fieldset>
+
+      <label class="slider">
+        Camera mask
+        <input type="range" id="mask-opacity" min="0" max="100" value="42">
+        <output id="mask-alpha">42%</output>
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-rulers" checked>
+        Metric ground rulers on photo
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-bev-grid" checked>
+        0.5 m BEV grid &amp; car box
+      </label>
+    </div>
+
+    <div class="meta-bar">
+      <span id="filename"></span>
+      <div class="legend">
+        <span class="legend-item"><i class="swatch safe"></i>Safe free (reachable)</span>
+        <span class="legend-item"><i class="swatch margin"></i>Inflated margin (&lt; W/2 + margin)</span>
+        <span class="legend-item"><i class="swatch occ"></i>Occupied (curb/grass/bg)</span>
+        <span class="legend-item"><i class="swatch unreach"></i>Unreachable free</span>
+        <span class="legend-item"><i class="swatch unk"></i>Unknown (FOV / blind zone)</span>
+      </div>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <div class="pane-heading">
+          <strong>Camera View + Projected Metric Rulers</strong>
+          <span class="sub" id="cam-sub">Hover or click BEV map to highlight matching camera pixel</span>
+        </div>
+        <div class="stage-cam">
+          <div class="cam-box" id="cam-box">
+            <img id="img-cam" alt="Original camera frame">
+            <img id="img-cam-mask" class="layer" alt="Step 1 cleaned sidewalk mask">
+            <canvas id="canvas-cam"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-heading">
+          <strong id="bev-heading">Metric Bird's-Eye View (5.0 m × 5.0 m · 2 cm/cell)</strong>
+          <span class="sub" id="bev-sub">Click or move pointer to inspect any meter coordinate</span>
+        </div>
+        <div class="stage-bev">
+          <div class="bev-box" id="bev-box">
+            <canvas id="canvas-bev-data"></canvas>
+            <canvas id="canvas-bev-ui"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="readout-card">
+      <div class="readout-item">
+        <div class="k">Metric Ground Point</div>
+        <div class="v" id="r-metric">fwd — · lat —</div>
+        <div class="subv" id="r-cell">BEV cell (r, c)</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">Projected Camera Pixel</div>
+        <div class="v" id="r-cam-px">—</div>
+        <div class="subv" id="r-fov">inside / outside camera FOV</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">BEV Cell State</div>
+        <div class="v" id="r-state">—</div>
+        <div class="subv" id="r-req">requires clearance ≥ —</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">Obstacle Clearance</div>
+        <div class="v" id="r-clr">—</div>
+        <div class="subv" id="r-clr-note">Euclidean distance to nearest occupied cell</div>
+      </div>
+      <div class="readout-item">
+        <div class="k">Step 1 P(sidewalk)</div>
+        <div class="v" id="r-prob">—</div>
+        <div class="subv">Warped from 5.D softmax()</div>
+      </div>
+    </section>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <h2>Measured Metric Sidewalk Widths (Calibration Sanity Check)</h2>
+        <table class="slices">
+          <thead>
+            <tr>
+              <th>Distance ahead</th>
+              <th>Raw sidewalk width</th>
+              <th>Safe inflated width</th>
+              <th>Safe center offset</th>
+            </tr>
+          </thead>
+          <tbody id="slices-body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Step 2 Geometry &amp; Vehicle Parameters</h2>
+        <div class="stat-grid" id="geom-stats"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="assets/lucide.min.js"></script>
+  <script src="data/manifest.js"></script>
+  <script src="data/bev_lut.js"></script>
+  <script src="assets/step2-bev.js"></script>
+</body>
+</html>
