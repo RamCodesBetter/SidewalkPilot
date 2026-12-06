@@ -185,7 +185,7 @@ def main() -> None:
     p.add_argument(
         "--calibration",
         type=Path,
-        default=series5_dir / "tools" / "configs" / "step2_calibration_provisional.json",
+        default=series5_dir / "tools" / "configs" / "step2_calibration_measured.json",
     )
     p.add_argument("--output", type=Path, default=series5_dir / "reviews" / "step2-bev-viewer")
     p.add_argument("--count", type=int, default=30)

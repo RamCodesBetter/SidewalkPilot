@@ -76,6 +76,26 @@ class BevGridSpec:
         return row, col
 
 
+def compute_monotonic_r2_limit(dist: np.ndarray) -> float:
+    """Return the largest normalized radius squared r^2 where Brown-Conrady radial distortion
+    f(r) = r * (1 + k1*r^2 + k2*r^4 + k3*r^6) remains strictly increasing and positive.
+
+    Prevents wide-angle polynomial foldback (e.g. negative k3) from mapping far-outside-FOV
+    ground points back into the center of the camera image.
+    """
+    d = np.asarray(dist, dtype=np.float64).ravel()
+    k1 = float(d[0]) if d.size > 0 else 0.0
+    k2 = float(d[1]) if d.size > 1 else 0.0
+    k3 = float(d[4]) if d.size > 4 else 0.0
+    if k1 == 0.0 and k2 == 0.0 and k3 == 0.0:
+        return 100.0
+    r2 = np.linspace(0.0, 16.0, 16001)
+    scale = 1.0 + k1 * r2 + k2 * (r2 ** 2) + k3 * (r2 ** 3)
+    df_dr = 1.0 + 3.0 * k1 * r2 + 5.0 * k2 * (r2 ** 2) + 7.0 * k3 * (r2 ** 3)
+    bad = np.flatnonzero((df_dr <= 0.05) | (scale <= 0.1))
+    return float(r2[bad[0]]) if bad.size else 16.0
+
+
 class BevProjector:
     """Precomputed camera-to-BEV lookup projector and free-space inflation engine."""
 
@@ -86,6 +106,7 @@ class BevProjector:
         self.image_w, self.image_h = [int(v) for v in calibration["image_size"]]
         self.K = np.array(calibration["intrinsics"]["K"], dtype=np.float64)
         self.dist = np.array(calibration["intrinsics"]["dist"], dtype=np.float64).reshape(-1)
+        self.r2_max_mono = compute_monotonic_r2_limit(self.dist)
         self.rvec = np.array(calibration["extrinsics"]["rvec"], dtype=np.float64).reshape(3, 1)
         self.tvec = np.array(calibration["extrinsics"]["tvec"], dtype=np.float64).reshape(3, 1)
         self.R, _ = cv2.Rodrigues(self.rvec)
@@ -113,15 +134,20 @@ class BevProjector:
 
         pts_cam = (self.R @ pts_ground.T + self.tvec).T
         z_cam = pts_cam[:, 2].reshape(gh, gw)
+        safe_z = np.where(z_cam > 0.05, z_cam, 1.0)
+        x_norm = pts_cam[:, 0].reshape(gh, gw) / safe_z
+        y_norm = pts_cam[:, 1].reshape(gh, gw) / safe_z
+        r2_norm = x_norm ** 2 + y_norm ** 2
 
         uv, _ = cv2.projectPoints(pts_ground, self.rvec, self.tvec, self.K, self.dist)
         uv = uv.reshape(gh, gw, 2)
         u = uv[:, :, 0]
         v = uv[:, :, 1]
 
-        # Valid ground projection: strictly in front of camera and within image bounds
+        # Valid ground projection: strictly in front of camera, inside monotonic lens cone, and within image bounds
         in_fov = (
             (z_cam > 0.05)
+            & (r2_norm <= self.r2_max_mono)
             & np.isfinite(u)
             & np.isfinite(v)
             & (u >= 0.0)
@@ -154,11 +180,14 @@ class BevProjector:
         fwd = np.asarray(forward_m, dtype=np.float64).ravel()
         pts = np.stack([lat, np.zeros_like(lat), fwd], axis=1)
         pts_cam = (self.R @ pts.T + self.tvec).T
+        safe_z = np.where(pts_cam[:, 2] > 0.05, pts_cam[:, 2], 1.0)
+        r2_norm = (pts_cam[:, 0] / safe_z) ** 2 + (pts_cam[:, 1] / safe_z) ** 2
         uv, _ = cv2.projectPoints(pts, self.rvec, self.tvec, self.K, self.dist)
         uv = uv.reshape(-1, 2)
         u, v = uv[:, 0], uv[:, 1]
         valid = (
             (pts_cam[:, 2] > 0.05)
+            & (r2_norm <= self.r2_max_mono)
             & np.isfinite(u)
             & np.isfinite(v)
             & (u >= 0.0)
