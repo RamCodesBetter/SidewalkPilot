@@ -648,17 +648,22 @@ def capture_and_calibrate_checkerboard(
     base_calibration: Path | None,
     camera: MountedPiCamera,
     trigger: XboxCaptureTrigger,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Capture `count` verified checkerboard shots with Xbox A, then solve intrinsics."""
     capture_dir.mkdir(parents=True, exist_ok=True)
-    # Remove old cb_*.jpg in this capture_dir so calibration only uses fresh shots
-    for old in capture_dir.glob("cb_*.jpg"):
-        old.unlink()
+    if resume:
+        existing = sorted(capture_dir.glob("cb_*.jpg"))
+        saved = len(existing)
+        print(f"\nResuming checkerboard capture: keeping {saved} existing shots in {capture_dir}.")
+    else:
+        for old in capture_dir.glob("cb_*.jpg"):
+            old.unlink()
+        saved = 0
 
     print(f"\n=== Checkerboard Intrinsics Capture ({count} valid shots, {cols}x{rows} inner corners) ===")
     print("Move and tilt the board across left/right/top/bottom/near/far between shots.\n")
 
-    saved = 0
     while saved < count:
         target_label, x_rng, y_rng, w_rng = CHECKERBOARD_SHOT_PLAN[saved % len(CHECKERBOARD_SHOT_PLAN)]
 
@@ -807,6 +812,7 @@ def main() -> None:
         help="Where interactive capture modes save JPEGs",
     )
     p.add_argument("--count", type=int, default=15, help="Number of checkerboard shots in capture mode")
+    p.add_argument("--resume", action="store_true", help="Keep existing cb_*.jpg shots and resume from the next shot")
     p.add_argument("--capture-button", type=int, default=0, help="Xbox button index for capture (0 = A)")
     p.add_argument("--cancel-button", type=int, default=1, help="Xbox button index for cancel (1 = B)")
     p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of Xbox controller")
@@ -881,6 +887,7 @@ def main() -> None:
                         args.base_calibration,
                         cam,
                         trig,
+                        resume=args.resume,
                     )
                 elif args.mode == "capture-ground":
                     base_cal = out_path if out_path.exists() else args.base_calibration
@@ -907,6 +914,7 @@ def main() -> None:
                         args.base_calibration,
                         cam,
                         trig,
+                        resume=args.resume,
                     )
                     capture_and_calibrate_ground(
                         args.capture_dir,
