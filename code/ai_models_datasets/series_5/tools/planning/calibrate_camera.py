@@ -354,8 +354,6 @@ def detect_checkerboard_corners(
             (cols, rows),
             flags=cv2.CALIB_CB_ADAPTIVE_THRESH + cv2.CALIB_CB_NORMALIZE_IMAGE + cv2.CALIB_CB_FAST_CHECK,
         )
-        if not found:
-            found, corners = cv2.findChessboardCornersSB(small, (cols, rows))
         if found and corners is not None:
             return True, (corners / scale).astype(np.float32)
         return False, None
@@ -536,6 +534,7 @@ class XboxCaptureTrigger:
         self.cancel_button = cancel_button
         self.use_keyboard = use_keyboard
         self._pygame = None
+        self._joy = None
         self._last_press = 0.0
 
     def __enter__(self) -> "XboxCaptureTrigger":
@@ -553,9 +552,14 @@ class XboxCaptureTrigger:
         if pygame.joystick.get_count() == 0:
             pygame.quit()
             raise RuntimeError("No Xbox/joystick controller detected. Connect it or pass --keyboard.")
-        joy = pygame.joystick.Joystick(0)
-        joy.init()
-        print(f"Xbox controller ready: {joy.get_name()} (A=button {self.capture_button} capture, B=button {self.cancel_button} quit)")
+        # Keep reference on self! If the Joystick object is GC'd, SDL closes it and stops events.
+        self._joy = pygame.joystick.Joystick(0)
+        self._joy.init()
+        print(
+            f"Xbox controller ready: {self._joy.get_name()} "
+            f"(A=button {self.capture_button} capture, B=button {self.cancel_button} quit, buttons={self._joy.get_numbuttons()})",
+            flush=True,
+        )
         self._pygame = pygame
         return self
 
@@ -582,7 +586,10 @@ class XboxCaptureTrigger:
                     return "cancel" if line == "q" else "capture"
 
         pygame = self._pygame
+        joy = self._joy
         pygame.event.clear()
+        prev_cap = bool(joy.get_button(self.capture_button))
+        prev_can = bool(joy.get_button(self.cancel_button))
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.JOYBUTTONDOWN:
@@ -595,13 +602,34 @@ class XboxCaptureTrigger:
                     if event.button == self.cancel_button:
                         self._last_press = now
                         return "cancel"
+                    print(f"  [controller] pressed button {event.button} (need button {self.capture_button} for A)", flush=True)
+
+            # Edge-detect fallback via direct joystick state polling
+            cur_cap = bool(joy.get_button(self.capture_button))
+            cur_can = bool(joy.get_button(self.cancel_button))
             now = time.monotonic()
+            if cur_cap and not prev_cap and (now - self._last_press) >= 0.35:
+                self._last_press = now
+                return "capture"
+            if cur_can and not prev_can and (now - self._last_press) >= 0.35:
+                self._last_press = now
+                return "cancel"
+            prev_cap, prev_can = cur_cap, cur_can
+
+            # Also allow Enter key over SSH as a handy backup
+            if sys.stdin.isatty():
+                ready, _, _ = select.select([sys.stdin], [], [], 0.0)
+                if ready:
+                    line = sys.stdin.readline().strip().lower()
+                    return "cancel" if line == "q" else "capture"
+
             if on_tick is not None and (now - last_tick) >= tick_sec:
                 last_tick = now
                 on_tick()
             time.sleep(0.02)
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        self._joy = None
         if self._pygame is not None:
             try:
                 self._pygame.quit()
