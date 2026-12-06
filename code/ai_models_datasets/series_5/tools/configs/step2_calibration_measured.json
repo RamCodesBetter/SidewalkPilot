@@ -1,0 +1,146 @@
+{
+  "schema": "sidewalkpilot-step2-calibration-v1",
+  "calibration_status": "CALIBRATED",
+  "camera_model": "Raspberry Pi Camera Module 3 Wide (PI_CAMERA_ROTATE_180=True)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "intrinsics": {
+    "source": "checkerboard_calibrated",
+    "pattern_inner_corners": [
+      9,
+      6
+    ],
+    "square_size_mm": 25.0,
+    "images_used": 15,
+    "images_total": 15,
+    "K": [
+      [
+        542.8217115839502,
+        0.0,
+        640.6541271160071
+      ],
+      [
+        0.0,
+        544.4002674740416,
+        353.000360061642
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "dist": [
+      -0.03533103906448176,
+      0.07788573922581751,
+      0.0012835108124187203,
+      -0.00017014157440621016,
+      -0.0540773142237364
+    ],
+    "rms_reprojection_error_px": 0.3664,
+    "files": [
+      {
+        "file": "cb_01.jpg",
+        "sha256": "fec98724861abadd840c5b1d886f4cc0dfcf38b8ae67ed654e47827b127a2e5e"
+      },
+      {
+        "file": "cb_02.jpg",
+        "sha256": "5e0b7370887f4903cd70e164aec818a5fb379a33d17446f53725cbf83e200a75"
+      },
+      {
+        "file": "cb_03.jpg",
+        "sha256": "dcc8f900d8a11c5d6b6a228cfbf16fa5f7670694076c8b2a3e51874b2a803e22"
+      },
+      {
+        "file": "cb_04.jpg",
+        "sha256": "590ae068d270bc21135d3adfb45b98bd17958350d83da3b0651e74a09d6c141b"
+      },
+      {
+        "file": "cb_05.jpg",
+        "sha256": "018f7f71024ef45580b2b040cb3f5a9ae39f29262fd4fc3ed603c710768d948b"
+      },
+      {
+        "file": "cb_06.jpg",
+        "sha256": "e70a48e1d3ef5bb2f10ee38287050736c011f7d3f84f18f4c4c4807bf14c038d"
+      },
+      {
+        "file": "cb_07.jpg",
+        "sha256": "9133b0b54dc408ce6e6549b4a0c347635f982e686a5fb355c333228d3972cc5a"
+      },
+      {
+        "file": "cb_08.jpg",
+        "sha256": "f655549c4e3ad16400399368967c046b6cbcd353ceaf0327d87ac2a5891a7141"
+      },
+      {
+        "file": "cb_09.jpg",
+        "sha256": "9f618e356b9c30dba204a8be666bb32a048105f45a8922569f980342ba0738a4"
+      },
+      {
+        "file": "cb_10.jpg",
+        "sha256": "22879f226163130e6813ace94e7aac7e2f068a127be88991afb3e55c8be30ad8"
+      },
+      {
+        "file": "cb_11.jpg",
+        "sha256": "f39026b637a31bc6824427fed1db8d221296c33557226a9abf9da1530e30df73"
+      },
+      {
+        "file": "cb_12.jpg",
+        "sha256": "64cde444ffac4197fec977340cd143a70d547b2ee80ca782164759f26d088c38"
+      },
+      {
+        "file": "cb_13.jpg",
+        "sha256": "2d3941600d8eda892525efc6b400e06068d54f3edd921007a8787295f47a5f87"
+      },
+      {
+        "file": "cb_14.jpg",
+        "sha256": "b8e66419d259a1090a40aee21589e5402614785a4288ca0727f93bc3de64f9c2"
+      },
+      {
+        "file": "cb_15.jpg",
+        "sha256": "ccfe24fc6f2d27ba94b99bb0254ec8618f508e405ae4e0b1840cd3717c058257"
+      }
+    ]
+  },
+  "extrinsics": {
+    "source": "ground_calibrated",
+    "origin": "camera_ground_point",
+    "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
+    "ground_image": "ground_pose.jpg",
+    "ground_image_sha256": "6735977d20c04fbdb9b455dbdeff008db809db2c80aba7470916ec7186de51fc",
+    "camera_height_m": 0.1981,
+    "camera_pos_ground_m": [
+      0.0262,
+      -0.1981,
+      -0.0003
+    ],
+    "pitch_deg": 11.97,
+    "roll_deg": 1.22,
+    "yaw_deg": -1.99,
+    "rvec": [
+      0.20929968432856408,
+      0.032403630597806085,
+      -0.018051760978231038
+    ],
+    "tvec": [
+      -0.021995245175880408,
+      0.19408289850044036,
+      0.042247763806239444
+    ],
+    "mean_reprojection_error_px": 0.751
+  },
+  "vehicle": {
+    "chassis": "Yahboom Ackermann 520M",
+    "width_m": 0.195,
+    "width_measured": true,
+    "wheel_diameter_m": 0.07,
+    "wheel_diameter_measured": true,
+    "wheelbase_m": 0.23,
+    "wheelbase_measured": true,
+    "camera_forward_from_rear_axle_m": 0.195,
+    "camera_offset_measured": true,
+    "safety_margin_m": 0.06,
+    "total_inflation_radius_m": 0.1575
+  }
+}
