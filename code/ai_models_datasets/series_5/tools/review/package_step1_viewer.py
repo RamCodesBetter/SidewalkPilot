@@ -55,9 +55,43 @@ CURATED_FRAMES: list[tuple[int, str]] = [
 ]
 
 
-def select_focused_frames(manifest: dict, count: int) -> list[tuple[int, str]]:
-    """Return `count` 1-indexed (viewer_index, category) pairs starting with #143."""
-    selected: list[tuple[int, str]] = []
+def select_focused_frames(manifest: dict, count: int, batch: str = "curated") -> list[tuple[int, str]]:
+    """Return `count` 1-indexed (viewer_index, category) pairs.
+
+    - batch='curated': the initial 25 high-signal frames starting with #143 + 5 controls.
+    - batch='validation': `count` completely disjoint, run-balanced unseen frames from model-viewer.
+    """
+    if batch == "validation":
+        excluded = {idx for idx, _ in select_focused_frames(manifest, count=30, batch="curated")}
+        by_run: dict[str, list[int]] = {}
+        for i, f in enumerate(manifest["frames"], 1):
+            if i not in excluded:
+                by_run.setdefault(f["recording_run"], []).append(i)
+        runs = sorted(by_run)
+        per_run = count // len(runs)
+        extra = count % len(runs)
+        selected: list[tuple[int, str]] = []
+        for r_i, run in enumerate(runs):
+            quota = per_run + int(r_i < extra)
+            pool = by_run[run]
+            step = len(pool) / max(quota, 1)
+            seen: set[int] = set()
+            picked: list[int] = []
+            for k in range(quota):
+                cand = pool[int(round(k * step + step / 2)) % len(pool)]
+                if cand not in seen:
+                    picked.append(cand)
+                    seen.add(cand)
+            for cand in pool:
+                if len(picked) >= quota:
+                    break
+                if cand not in seen:
+                    picked.append(cand)
+                    seen.add(cand)
+            selected.extend((c, f"Validation batch ({run})") for c in picked)
+        return selected[:count]
+
+    selected = []
     used: set[int] = set()
     for idx, cat in CURATED_FRAMES:
         if 1 <= idx <= len(manifest["frames"]) and idx not in used:
@@ -68,7 +102,7 @@ def select_focused_frames(manifest: dict, count: int) -> list[tuple[int, str]]:
 
     # Fill remaining slots with clean baseline controls distributed across recording runs.
     runs = sorted({f["recording_run"] for f in manifest["frames"]})
-    by_run: dict[str, list[int]] = {r: [] for r in runs}
+    by_run = {r: [] for r in runs}
     for i, f in enumerate(manifest["frames"], 1):
         if i not in used:
             by_run[f["recording_run"]].append(i)
@@ -209,6 +243,7 @@ def package_viewer(
     onnx_path: Path,
     output_dir: Path,
     count: int = 30,
+    batch: str = "curated",
     overwrite: bool = False,
 ) -> dict:
     if output_dir.exists():
@@ -220,7 +255,7 @@ def package_viewer(
     model_info = source_manifest["models"]["d"]
     input_size = tuple(model_info["input_size"])  # (960, 540)
     runner = Series5OnnxRunner(onnx_path=onnx_path, input_size=input_size)
-    selected = select_focused_frames(source_manifest, count=count)
+    selected = select_focused_frames(source_manifest, count=count, batch=batch)
     cleanup_cfg = CleanupConfig()
 
     assets_dir = Path(__file__).resolve().parent / "assets"
@@ -306,6 +341,7 @@ def package_viewer(
 
         manifest_obj = {
             "schema": "sidewalkpilot-step1-decoding-viewer-v1",
+            "batch": batch,
             "source_viewer_package_id": source_manifest["package_id"],
             "count": len(frame_records),
             "model": {
@@ -357,9 +393,17 @@ def main() -> None:
         default=series5_dir / "reviews" / "step1-decoding-viewer",
     )
     parser.add_argument("--count", type=int, default=30)
+    parser.add_argument("--batch", choices=("curated", "validation"), default="curated")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
-    package_viewer(args.model_viewer, args.onnx, args.output, count=args.count, overwrite=args.overwrite)
+    package_viewer(
+        args.model_viewer,
+        args.onnx,
+        args.output,
+        count=args.count,
+        batch=args.batch,
+        overwrite=args.overwrite,
+    )
 
 
 if __name__ == "__main__":
