@@ -16,6 +16,18 @@ Supports three modes:
        of the checkerboard (or measured ground-point correspondences).
   4. --mode print-board:
        Generates a printable high-resolution PNG checkerboard target.
+  5. --mode capture-checkerboard:
+       Interactive Raspberry Pi 5 mode: opens the exact mounted 1280x720
+       (2304x1296 full-FOV sensor, 180-deg rotated) Camera Module 3 Wide and
+       waits for Xbox button A (button 0) 15 times (verifying corners on each
+       shot), then immediately runs intrinsics calibration.
+  6. --mode capture-ground:
+       Interactive Raspberry Pi 5 mode: waits for one press of Xbox button A
+       with the checkerboard flat on the ground, verifies corners, and
+       immediately solves camera-to-ground extrinsics.
+  7. --mode capture-all:
+       Runs capture-checkerboard (15x A) followed immediately by capture-ground
+       (1x A) in one session.
 """
 from __future__ import annotations
 
@@ -23,7 +35,9 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import time
 from typing import Any
 
 import cv2
@@ -322,14 +336,260 @@ def generate_printable_checkerboard(cols: int, rows: int, square_mm: float, outp
     print(f"Saved printable {cols}x{rows} inner-corner board ({square_mm} mm squares @ {dpi} DPI) -> {output_png}")
 
 
+def detect_checkerboard_corners(gray: np.ndarray, cols: int, rows: int) -> tuple[bool, np.ndarray | None]:
+    """Detect inner checkerboard corners using SB detector with classic fallback."""
+    found, corners = cv2.findChessboardCornersSB(gray, (cols, rows), flags=cv2.CALIB_CB_EXHAUSTIVE)
+    if not found:
+        found, corners = cv2.findChessboardCorners(gray, (cols, rows), None)
+        if found:
+            criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
+            corners = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
+    return bool(found), corners
+
+
+class MountedPiCamera:
+    """Exact runtime Raspberry Pi Camera Module 3 Wide capture (matches vision.py)."""
+
+    def __init__(self, camera_num: int = 0, rotate_180: bool = True):
+        self.camera_num = camera_num
+        self.rotate_180 = rotate_180
+        self.camera = None
+
+    def __enter__(self) -> "MountedPiCamera":
+        try:
+            from libcamera import Transform
+            from picamera2 import Picamera2
+        except ImportError as exc:
+            raise RuntimeError(
+                "Picamera2/libcamera not installed. Run capture modes on the Raspberry Pi 5 "
+                "(and stop sidewalkpilot-rpi-car.service first so the camera is free)."
+            ) from exc
+
+        self.camera = Picamera2(camera_num=self.camera_num)
+        config_kwargs: dict[str, Any] = {
+            "main": {"size": (1280, 720), "format": "BGR888"},
+            "sensor": {"output_size": (2304, 1296), "bit_depth": 10},
+            "controls": {"FrameRate": 30.0},
+            "transform": Transform(hflip=self.rotate_180, vflip=self.rotate_180),
+        }
+        self.camera.configure(self.camera.create_video_configuration(**config_kwargs))
+        self.camera.start()
+        time.sleep(0.5)
+        return self
+
+    def capture_bgr(self) -> np.ndarray:
+        frame = self.camera.capture_array()
+        if frame is None:
+            raise RuntimeError("Pi camera returned an empty frame")
+        return frame
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self.camera is not None:
+            try:
+                self.camera.stop()
+            except Exception:
+                pass
+            try:
+                self.camera.close()
+            except Exception:
+                pass
+            self.camera = None
+
+
+class XboxCaptureTrigger:
+    """Waits for Xbox button A (button 0) to capture or button B (button 1) to cancel."""
+
+    def __init__(self, capture_button: int = 0, cancel_button: int = 1, use_keyboard: bool = False):
+        self.capture_button = capture_button
+        self.cancel_button = cancel_button
+        self.use_keyboard = use_keyboard
+        self._pygame = None
+        self._last_press = 0.0
+
+    def __enter__(self) -> "XboxCaptureTrigger":
+        if self.use_keyboard:
+            return self
+        if not os.environ.get("DISPLAY"):
+            os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        try:
+            import pygame
+        except ImportError as exc:
+            raise RuntimeError("pygame is required for Xbox controller capture (or pass --keyboard).") from exc
+
+        pygame.init()
+        pygame.joystick.init()
+        if pygame.joystick.get_count() == 0:
+            pygame.quit()
+            raise RuntimeError("No Xbox/joystick controller detected. Connect it or pass --keyboard.")
+        joy = pygame.joystick.Joystick(0)
+        joy.init()
+        print(f"Xbox controller ready: {joy.get_name()} (A=button {self.capture_button} capture, B=button {self.cancel_button} quit)")
+        self._pygame = pygame
+        return self
+
+    def wait_for_action(self, prompt: str) -> str:
+        """Block until user presses capture ('capture') or cancel ('cancel')."""
+        print(prompt, flush=True)
+        if self.use_keyboard:
+            resp = input("  [Enter = capture, q + Enter = quit]: ").strip().lower()
+            return "cancel" if resp == "q" else "capture"
+
+        pygame = self._pygame
+        # Drain stale queued button events before waiting
+        pygame.event.clear()
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.JOYBUTTONDOWN:
+                    now = time.monotonic()
+                    if now - self._last_press < 0.35:
+                        continue
+                    if event.button == self.capture_button:
+                        self._last_press = now
+                        return "capture"
+                    if event.button == self.cancel_button:
+                        self._last_press = now
+                        return "cancel"
+            time.sleep(0.02)
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._pygame is not None:
+            try:
+                self._pygame.quit()
+            except Exception:
+                pass
+            self._pygame = None
+
+
+def capture_and_calibrate_checkerboard(
+    capture_dir: Path,
+    count: int,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    output_path: Path,
+    base_calibration: Path | None,
+    camera: MountedPiCamera,
+    trigger: XboxCaptureTrigger,
+) -> dict[str, Any]:
+    """Capture `count` verified checkerboard shots with Xbox A, then solve intrinsics."""
+    capture_dir.mkdir(parents=True, exist_ok=True)
+    # Remove old cb_*.jpg in this capture_dir so calibration only uses fresh shots
+    for old in capture_dir.glob("cb_*.jpg"):
+        old.unlink()
+
+    print(f"\n=== Checkerboard Intrinsics Capture ({count} valid shots, {cols}x{rows} inner corners) ===")
+    print("Move and tilt the board across left/right/top/bottom/near/far between shots.\n")
+
+    saved = 0
+    while saved < count:
+        action = trigger.wait_for_action(f"[{saved + 1}/{count}] Hold board steady and press A to capture (B to quit)...")
+        if action == "cancel":
+            raise KeyboardInterrupt("Cancelled by user (button B)")
+
+        bgr = camera.capture_bgr()
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        found, _ = detect_checkerboard_corners(gray, cols, rows)
+        if not found:
+            print("  ✗ Checkerboard NOT detected — keep all corners inside frame and avoid glare, then press A again.", flush=True)
+            continue
+
+        saved += 1
+        img_path = capture_dir / f"cb_{saved:02d}.jpg"
+        cv2.imwrite(str(img_path), bgr)
+        print(f"  ✓ Saved [{saved}/{count}] {img_path.name} (all {cols}x{rows} corners detected!)", flush=True)
+
+    print("\nAll shots captured! Solving lens intrinsics...", flush=True)
+    return calibrate_intrinsics_from_checkerboard(
+        capture_dir, cols, rows, square_mm, output_path, base_calibration
+    )
+
+
+def capture_and_calibrate_ground(
+    capture_dir: Path,
+    calibration_path: Path,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    board_origin_lateral_m: float,
+    board_origin_forward_m: float,
+    output_path: Path,
+    camera: MountedPiCamera,
+    trigger: XboxCaptureTrigger,
+) -> dict[str, Any]:
+    """Capture one verified ground-plane checkerboard shot with Xbox A, then solve extrinsics."""
+    capture_dir.mkdir(parents=True, exist_ok=True)
+    print(f"\n=== Ground-Plane Pose Capture ({cols}x{rows} inner corners) ===")
+    print(
+        f"Lay the checkerboard FLAT on the ground ahead of the parked car with its nearest-left inner corner at\n"
+        f"  lateral = {board_origin_lateral_m:+.3f} m (left=-, right=+), forward = {board_origin_forward_m:.3f} m.\n"
+    )
+
+    ground_path = capture_dir / "ground_pose.jpg"
+    while True:
+        action = trigger.wait_for_action("Press A to capture ground pose (B to quit)...")
+        if action == "cancel":
+            raise KeyboardInterrupt("Cancelled by user (button B)")
+
+        bgr = camera.capture_bgr()
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        found, _ = detect_checkerboard_corners(gray, cols, rows)
+        if not found:
+            print("  ✗ Ground checkerboard NOT detected — check glare/distance and press A again.", flush=True)
+            continue
+
+        cv2.imwrite(str(ground_path), bgr)
+        print(f"  ✓ Saved {ground_path.name} (all {cols}x{rows} corners detected!)", flush=True)
+        break
+
+    print("\nSolving camera-to-ground pose...", flush=True)
+    return calibrate_ground_pose(
+        ground_path,
+        calibration_path,
+        cols,
+        rows,
+        square_mm,
+        board_origin_lateral_m,
+        board_origin_forward_m,
+        output_path,
+    )
+
+
 def main() -> None:
     configs_dir = Path(__file__).resolve().parents[1] / "configs"
+    series5_dir = Path(__file__).resolve().parents[2]
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--mode", choices=("provisional", "checkerboard", "ground", "print-board"), required=True)
+    p.add_argument(
+        "--mode",
+        choices=(
+            "provisional",
+            "checkerboard",
+            "ground",
+            "print-board",
+            "capture-checkerboard",
+            "capture-ground",
+            "capture-all",
+        ),
+        required=True,
+    )
     p.add_argument("--output", type=Path, default=configs_dir / "step2_calibration_provisional.json")
     p.add_argument("--images-dir", type=Path, help="Folder of checkerboard photos (--mode checkerboard)")
     p.add_argument("--ground-image", type=Path, help="Single ground-plane checkerboard photo (--mode ground)")
-    p.add_argument("--base-calibration", type=Path, help="Existing calibration JSON to update")
+    p.add_argument(
+        "--base-calibration",
+        type=Path,
+        default=configs_dir / "step2_calibration_provisional.json",
+        help="Existing calibration JSON to update",
+    )
+    p.add_argument(
+        "--capture-dir",
+        type=Path,
+        default=series5_dir / "reviews" / "calibration_captures",
+        help="Where interactive capture modes save JPEGs",
+    )
+    p.add_argument("--count", type=int, default=15, help="Number of checkerboard shots in capture mode")
+    p.add_argument("--capture-button", type=int, default=0, help="Xbox button index for capture (0 = A)")
+    p.add_argument("--cancel-button", type=int, default=1, help="Xbox button index for cancel (1 = B)")
+    p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of Xbox controller")
     p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
     p.add_argument("--rows", type=int, default=6, help="Inner corners vertically")
     p.add_argument("--square-mm", type=float, default=25.0, help="Square edge length in mm")
@@ -378,6 +638,70 @@ def main() -> None:
         )
     elif args.mode == "print-board":
         generate_printable_checkerboard(args.cols, args.rows, args.square_mm, args.output)
+    elif args.mode in ("capture-checkerboard", "capture-ground", "capture-all"):
+        out_path = (
+            configs_dir / "step2_calibration_measured.json"
+            if args.output == configs_dir / "step2_calibration_provisional.json"
+            else args.output
+        )
+        try:
+            with MountedPiCamera() as cam, XboxCaptureTrigger(
+                capture_button=args.capture_button,
+                cancel_button=args.cancel_button,
+                use_keyboard=args.keyboard,
+            ) as trig:
+                if args.mode == "capture-checkerboard":
+                    capture_and_calibrate_checkerboard(
+                        args.capture_dir / "checkerboard",
+                        args.count,
+                        args.cols,
+                        args.rows,
+                        args.square_mm,
+                        out_path,
+                        args.base_calibration,
+                        cam,
+                        trig,
+                    )
+                elif args.mode == "capture-ground":
+                    base_cal = out_path if out_path.exists() else args.base_calibration
+                    capture_and_calibrate_ground(
+                        args.capture_dir,
+                        base_cal,
+                        args.cols,
+                        args.rows,
+                        args.square_mm,
+                        args.board_lateral_m,
+                        args.board_forward_m,
+                        out_path,
+                        cam,
+                        trig,
+                    )
+                else:  # capture-all
+                    capture_and_calibrate_checkerboard(
+                        args.capture_dir / "checkerboard",
+                        args.count,
+                        args.cols,
+                        args.rows,
+                        args.square_mm,
+                        out_path,
+                        args.base_calibration,
+                        cam,
+                        trig,
+                    )
+                    capture_and_calibrate_ground(
+                        args.capture_dir,
+                        out_path,
+                        args.cols,
+                        args.rows,
+                        args.square_mm,
+                        args.board_lateral_m,
+                        args.board_forward_m,
+                        out_path,
+                        cam,
+                        trig,
+                    )
+        except KeyboardInterrupt as exc:
+            print(f"\nStopped: {exc}")
 
 
 if __name__ == "__main__":
