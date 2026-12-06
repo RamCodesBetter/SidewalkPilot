@@ -24,7 +24,7 @@ DEFAULT_NATIVE_SIZE = (1280, 720)  # (width, height) Camera Module 3 Wide
 
 @dataclass(frozen=True)
 class CleanupConfig:
-    """Explicit, inspectable thresholds for Step 1 sidewalk mask cleanup."""
+    """Explicit, inspectable geometric thresholds for Step 1 sidewalk mask cleanup."""
 
     bottom_strip_max_height_px: int = 12
     max_interior_hole_area: int = 12000
@@ -38,8 +38,6 @@ class CleanupConfig:
     bottom_fg_max_height_px: int = 180
     bottom_fg_max_area_px: int = 55000
     bottom_fg_min_above_sidewalk_frac: float = 0.70
-    grass_guard_min_hsv_frac: float = 0.38
-    grass_guard_min_excess_green: float = 20.0
     max_detached_speck_area_px: int = 2500
     max_detached_speck_ratio: float = 0.05
 
@@ -174,24 +172,14 @@ def decode_logits(
     }
 
 
-def _region_grass_metrics(rgb: np.ndarray, hsv: np.ndarray, comp_mask: np.ndarray) -> tuple[float, float]:
-    """Return (mean_excess_green, hsv_grass_fraction) for pixels in comp_mask."""
-    px = rgb[comp_mask].astype(np.float32)
-    exg = float((2.0 * px[:, 1] - px[:, 0] - px[:, 2]).mean())
-    hp = hsv[comp_mask]
-    grass = (hp[:, 0] >= 35) & (hp[:, 0] <= 98) & (hp[:, 1] >= 45) & (hp[:, 2] >= 25)
-    return exg, float(grass.mean())
-
-
 def clean_sidewalk_mask(
     raw_mask: np.ndarray,
     p_sidewalk: np.ndarray,
-    rgb_image: np.ndarray | None = None,
     config: CleanupConfig = CleanupConfig(),
 ) -> dict[str, Any]:
-    """Conservatively clean Step 1 sidewalk mask artifacts without altering 5.D weights.
+    """Purely geometric 5-stage Step 1 sidewalk mask cleanup with per-rule audit trail.
 
-    Ordered 5-stage cleanup (each change logged in audit events):
+    Ordered stages:
       1. 1D column-wise bottom-border strip repair (<= bottom_strip_max_height_px):
          fills thin CNN/bilinear border dropouts right along y = H - 1 even when
          connected horizontally to side/corner cutouts, and disconnects chained
@@ -200,19 +188,15 @@ def clean_sidewalk_mask(
          thin horizontal expansion-joint slits (wide & thin, never tall obstacles).
       3. Side-trapped foreground expansion-joint slits touching left/right border
          with continuous sidewalk directly above AND below.
-      4. Bottom-trapped foreground cutouts (car shadow, foreground blur, bottom
-         expansion joints) strictly below continuous sidewalk, with an RGB/HSV
-         real-grass guard so green lawn wedges (e.g. viewer #67) stay background.
+      4. Bottom-trapped foreground cutouts (shadows, foreground blur, bottom joints,
+         corner notches) strictly below continuous sidewalk and disconnected from
+         the top/curb background.
       5. Tiny detached sidewalk specks (< max_detached_speck_area_px and < 5% of main).
     """
     if raw_mask.ndim != 2 or p_sidewalk.shape != raw_mask.shape:
         raise ValueError("raw_mask and p_sidewalk must have identical 2D shape")
 
     h, w = raw_mask.shape
-    if rgb_image is not None and rgb_image.shape[:2] != (h, w):
-        raise ValueError(f"rgb_image shape {rgb_image.shape[:2]} does not match mask {(h, w)}")
-    hsv_image = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2HSV) if rgb_image is not None else None
-
     cleaned = raw_mask.copy()
     audit_events: list[dict[str, Any]] = []
     counts = {
@@ -221,7 +205,6 @@ def clean_sidewalk_mask(
         "expansion_joints_filled_px": 0,
         "side_joints_filled_px": 0,
         "bottom_foreground_filled_px": 0,
-        "kept_bottom_grass_px": 0,
         "specks_removed_px": 0,
     }
 
@@ -323,7 +306,7 @@ def clean_sidewalk_mask(
                 })
             continue
 
-        # Stage 4: Bottom-trapped foreground cutouts (shadows, blur, bottom joints) with grass guard
+        # Stage 4: Bottom-trapped foreground cutouts (shadows, blur, bottom joints, corner notches)
         if touches_bot:
             above_row = max(0, y - 1)
             above_sw = float((cleaned[above_row, x : x + cw] == 1).mean())
@@ -332,32 +315,15 @@ def clean_sidewalk_mask(
                 and area <= config.bottom_fg_max_area_px
                 and above_sw >= config.bottom_fg_min_above_sidewalk_frac
             ):
-                exg = grass_frac = None
-                is_grass = False
-                if rgb_image is not None and hsv_image is not None:
-                    exg, grass_frac = _region_grass_metrics(rgb_image, hsv_image, comp_mask)
-                    is_grass = (
-                        grass_frac >= config.grass_guard_min_hsv_frac
-                        and exg >= config.grass_guard_min_excess_green
-                    )
-
-                event_base: dict[str, Any] = {
+                cleaned[comp_mask] = 1
+                counts["bottom_foreground_filled_px"] += area
+                audit_events.append({
+                    "action": "fill_bottom_foreground",
                     "bbox": [x, y, cw, ch],
                     "area": area,
                     "above_sidewalk_frac": round(above_sw, 3),
                     "median_p_sidewalk": round(med_p, 4),
-                }
-                if exg is not None and grass_frac is not None:
-                    event_base["excess_green"] = round(exg, 1)
-                    event_base["grass_frac"] = round(grass_frac, 3)
-
-                if is_grass:
-                    counts["kept_bottom_grass_px"] += area
-                    audit_events.append({"action": "keep_bottom_grass", **event_base})
-                else:
-                    cleaned[comp_mask] = 1
-                    counts["bottom_foreground_filled_px"] += area
-                    audit_events.append({"action": "fill_bottom_foreground", **event_base})
+                })
 
     # --- Stage 5: Remove tiny detached sidewalk specks ---
     num_sw, sw_cc, sw_stats, _ = cv2.connectedComponentsWithStats(
