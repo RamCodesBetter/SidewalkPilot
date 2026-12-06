@@ -161,23 +161,25 @@ def build_hotspots(
         if all(abs(hp["x"] - cx) + abs(hp["y"] - cy) > 35 for hp in hotspots):
             hotspots.append({"label": label, "x": cx, "y": cy})
 
-    # Prioritize interesting cleanup events (largest added, kept confident bg, removed speck)
+    # Prioritize interesting cleanup events (largest added, kept grass, removed speck)
     by_priority = sorted(
         cleanup_events,
         key=lambda ev: (
-            0 if ev["action"] == "fill_bottom_blur_notch" else
-            1 if ev["action"] == "keep_confident_bottom_bg" else
+            0 if ev["action"] == "fill_bottom_foreground" else
+            1 if ev["action"] == "keep_bottom_grass" else
             2 if ev["action"] == "fill_expansion_joint" else
-            3 if ev["action"] == "fill_interior_hole" else
-            4 if ev["action"] == "keep_large_interior_hole" else
-            5 if ev["action"] == "remove_detached_speck" else 6,
+            3 if ev["action"] == "fill_side_joint" else
+            4 if ev["action"] == "fill_interior_hole" else
+            5 if ev["action"] == "keep_large_interior_hole" else
+            6 if ev["action"] == "remove_detached_speck" else 7,
             -ev["area"],
         ),
     )
     pretty = {
-        "fill_bottom_blur_notch": "Bottom blur (filled)",
-        "keep_confident_bottom_bg": "Kept bottom bg",
+        "fill_bottom_foreground": "Bottom shadow/blur (filled)",
+        "keep_bottom_grass": "Bottom grass (kept bg)",
         "fill_expansion_joint": "Expansion joint (filled)",
+        "fill_side_joint": "Side joint (filled)",
         "fill_interior_hole": "Interior hole (filled)",
         "keep_large_interior_hole": "Large hole (kept)",
         "remove_detached_speck": "Detached speck (removed)",
@@ -243,7 +245,11 @@ def package_viewer(
 
             model_logits, native_size = runner.infer_logits(src_img)
             decoded = decode_logits(model_logits, target_size=native_size)
-            cleaned = clean_sidewalk_mask(decoded["raw_mask"], decoded["p_sidewalk"], config=cleanup_cfg)
+            with Image.open(src_img) as im:
+                rgb_native = np.asarray(im.convert("RGB"), dtype=np.uint8)
+            cleaned = clean_sidewalk_mask(
+                decoded["raw_mask"], decoded["p_sidewalk"], rgb_image=rgb_native, config=cleanup_cfg
+            )
 
             saved_pred = np.asarray(Image.open(model_viewer_dir / src["predictions"]["d"]["path"]))
             parity_diff = int((decoded["raw_mask"] != saved_pred).sum())
