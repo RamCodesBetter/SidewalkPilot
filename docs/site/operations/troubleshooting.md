@@ -31,6 +31,7 @@ The consolidated failure playbook for SidewalkPilot: the dashboard link, the con
 ## USB Enumeration Errors on the Zero 2 W
 
 - `-110`/`-62` or "device descriptor read" errors establish an enumeration failure; they do not identify power, cable, port, host, or device as the cause. Reproduce with the known working power arrangement, data cable, and host port before replacing hardware.
+- **Verified recovery sequence:** power the Zero 2 W first on its independent 5 V/GND supply, **wait for its green LED**, then start the Raspberry Pi 5, then the Jetson Orin Nano (`Z2W → wait for green light → RPi 5 → JON`). If `usb0` still does not appear in `ip -br link`, move the Raspberry Pi 5 end of the data cable to the other working USB 3 port (avoiding the damaged USB 2 port).
 - If the Zero 2 W is not reachable over the dedicated USB link, repair that link before continuing dashboard debugging; the current dashboard has no Wi-Fi fallback.
 
 ## Zero 2 W Boots Then Hangs Headless
