@@ -37,8 +37,10 @@ import json
 import math
 import os
 from pathlib import Path
+import select
+import sys
 import time
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -336,8 +338,28 @@ def generate_printable_checkerboard(cols: int, rows: int, square_mm: float, outp
     print(f"Saved printable {cols}x{rows} inner-corner board ({square_mm} mm squares @ {dpi} DPI) -> {output_png}")
 
 
-def detect_checkerboard_corners(gray: np.ndarray, cols: int, rows: int) -> tuple[bool, np.ndarray | None]:
-    """Detect inner checkerboard corners using SB detector with classic fallback."""
+def detect_checkerboard_corners(
+    gray: np.ndarray, cols: int, rows: int, fast: bool = False
+) -> tuple[bool, np.ndarray | None]:
+    """Detect inner checkerboard corners.
+
+    When fast=True (used for the 1 Hz live guidance preview), downscales to 640x360
+    so detection runs in ~20ms on Raspberry Pi 5 without delaying button A presses.
+    """
+    if fast and gray.shape[1] > 640:
+        scale = 640.0 / gray.shape[1]
+        small = cv2.resize(gray, (640, int(round(gray.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+        found, corners = cv2.findChessboardCorners(
+            small,
+            (cols, rows),
+            flags=cv2.CALIB_CB_ADAPTIVE_THRESH + cv2.CALIB_CB_NORMALIZE_IMAGE + cv2.CALIB_CB_FAST_CHECK,
+        )
+        if not found:
+            found, corners = cv2.findChessboardCornersSB(small, (cols, rows))
+        if found and corners is not None:
+            return True, (corners / scale).astype(np.float32)
+        return False, None
+
     found, corners = cv2.findChessboardCornersSB(gray, (cols, rows), flags=cv2.CALIB_CB_EXHAUSTIVE)
     if not found:
         found, corners = cv2.findChessboardCorners(gray, (cols, rows), None)
@@ -345,6 +367,116 @@ def detect_checkerboard_corners(gray: np.ndarray, cols: int, rows: int) -> tuple
             criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
             corners = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
     return bool(found), corners
+
+
+# Guided 15-shot checkerboard calibration plan:
+# (label, x_range_frac, y_range_frac, w_range_frac)
+CHECKERBOARD_SHOT_PLAN: list[tuple[str, tuple[float, float], tuple[float, float], tuple[float, float]]] = [
+    ("Center, close (~35cm), flat",          (0.38, 0.62), (0.35, 0.65), (0.30, 0.85)),
+    ("Center, close (~35cm), tilt left 30°", (0.35, 0.65), (0.35, 0.65), (0.26, 0.85)),
+    ("Center, close (~35cm), tilt right 30°",(0.35, 0.65), (0.35, 0.65), (0.26, 0.85)),
+    ("Left edge (~55cm)",                    (0.12, 0.42), (0.30, 0.70), (0.18, 0.65)),
+    ("Right edge (~55cm)",                   (0.58, 0.88), (0.30, 0.70), (0.18, 0.65)),
+    ("Upper half (~55cm)",                   (0.32, 0.68), (0.14, 0.44), (0.18, 0.65)),
+    ("Lower half (~55cm, foreground)",       (0.32, 0.68), (0.56, 0.86), (0.18, 0.65)),
+    ("Top-left corner (~60cm), tilted",      (0.12, 0.44), (0.14, 0.46), (0.16, 0.60)),
+    ("Top-right corner (~60cm), tilted",     (0.56, 0.88), (0.14, 0.46), (0.16, 0.60)),
+    ("Bottom-left corner (~60cm), tilted",   (0.12, 0.44), (0.54, 0.86), (0.16, 0.60)),
+    ("Bottom-right corner (~60cm), tilted",  (0.56, 0.88), (0.54, 0.86), (0.16, 0.60)),
+    ("Center (~65cm), tilt top BACK 30°",    (0.35, 0.65), (0.32, 0.68), (0.18, 0.62)),
+    ("Center (~65cm), tilt top FORWARD 30°", (0.35, 0.65), (0.32, 0.68), (0.18, 0.62)),
+    ("Farther (~90cm), left of center",      (0.20, 0.48), (0.30, 0.70), (0.11, 0.45)),
+    ("Farther (~90cm), right of center",     (0.52, 0.80), (0.30, 0.70), (0.11, 0.45)),
+]
+
+
+def format_shot_guidance(
+    shot_num: int,
+    total: int,
+    target_label: str,
+    x_rng: tuple[float, float],
+    y_rng: tuple[float, float],
+    w_rng: tuple[float, float],
+    corners: np.ndarray | None,
+    img_w: int,
+    img_h: int,
+    cols: int,
+    rows: int,
+) -> tuple[bool, str]:
+    """Evaluate live checkerboard corners against a target pose and return (is_good, status_line)."""
+    prefix = f"[#{shot_num}/{total} {target_label}]"
+    if corners is None:
+        return False, f"{prefix} NO ({cols}x{rows} board not seen — bring all squares into frame)"
+
+    pts = corners.reshape(-1, 2)
+    x_min, y_min = float(pts[:, 0].min()), float(pts[:, 1].min())
+    x_max, y_max = float(pts[:, 0].max()), float(pts[:, 1].max())
+    cx, cy = 0.5 * (x_min + x_max), 0.5 * (y_min + y_max)
+    bw = x_max - x_min
+    cx_f, cy_f, bw_f = cx / img_w, cy / img_h, bw / img_w
+    margin_px = min(x_min, y_min, img_w - 1 - x_max, img_h - 1 - y_max)
+
+    hints: list[str] = []
+    if margin_px < 12:
+        hints.append("too close to frame border")
+    if cx_f < x_rng[0]:
+        hints.append("aim RIGHT in frame")
+    elif cx_f > x_rng[1]:
+        hints.append("aim LEFT in frame")
+    if cy_f < y_rng[0]:
+        hints.append("aim DOWN in frame")
+    elif cy_f > y_rng[1]:
+        hints.append("aim UP in frame")
+    if bw_f < w_rng[0]:
+        hints.append("move CLOSER")
+    elif bw_f > w_rng[1]:
+        hints.append("move BACK")
+
+    coords = f"ALL {cols}x{rows} OK | x={cx:.0f}({cx_f*100:.0f}%) y={cy:.0f}({cy_f*100:.0f}%) w={bw:.0f}px({bw_f*100:.0f}%)"
+    if not hints:
+        return True, f"{prefix} {coords}  >>> GOOD! PRESS A NOW <<<"
+    return False, f"{prefix} {coords}  -> {', '.join(hints)}"
+
+
+def format_ground_guidance(
+    corners: np.ndarray | None,
+    img_w: int,
+    img_h: int,
+    cols: int,
+    rows: int,
+) -> tuple[bool, str]:
+    """Evaluate live ground-pose checkerboard corners and return (is_good, status_line)."""
+    prefix = "[#16 Ground Pose]"
+    if corners is None:
+        return False, f"{prefix} NO ({cols}x{rows} board not seen flat on ground — check glare/position)"
+
+    pts = corners.reshape(-1, 2)
+    x_min, y_min = float(pts[:, 0].min()), float(pts[:, 1].min())
+    x_max, y_max = float(pts[:, 0].max()), float(pts[:, 1].max())
+    cx, cy = 0.5 * (x_min + x_max), 0.5 * (y_min + y_max)
+    bw, bh = x_max - x_min, y_max - y_min
+    margin_px = min(x_min, y_min, img_w - 1 - x_max, img_h - 1 - y_max)
+
+    # Nearest-left inner corner (largest y, smallest x among bottom row)
+    pts2d = corners.reshape(rows, cols, 2)
+    if pts2d[0, :, 1].mean() < pts2d[-1, :, 1].mean():
+        pts2d = pts2d[::-1, :, :]
+    if pts2d[0, 0, 0] > pts2d[0, -1, 0]:
+        pts2d = pts2d[:, ::-1, :]
+    nl_x, nl_y = float(pts2d[0, 0, 0]), float(pts2d[0, 0, 1])
+
+    hints: list[str] = []
+    if margin_px < 12:
+        hints.append("too close to frame edge")
+    if bw < bh * 1.1:
+        hints.append("rotate LANDSCAPE (10 squares wide)")
+    if cy / img_h < 0.30:
+        hints.append("board too far — move closer")
+
+    coords = f"ALL {cols}x{rows} OK | center=({cx:.0f},{cy:.0f}) near-left=({nl_x:.0f},{nl_y:.0f}) box={bw:.0f}x{bh:.0f}px"
+    if not hints:
+        return True, f"{prefix} {coords}  >>> GOOD! PRESS A NOW <<<"
+    return False, f"{prefix} {coords}  -> {', '.join(hints)}"
 
 
 class MountedPiCamera:
@@ -427,15 +559,29 @@ class XboxCaptureTrigger:
         self._pygame = pygame
         return self
 
-    def wait_for_action(self, prompt: str) -> str:
-        """Block until user presses capture ('capture') or cancel ('cancel')."""
+    def wait_for_action(
+        self,
+        prompt: str,
+        on_tick: Callable[[], None] | None = None,
+        tick_sec: float = 1.0,
+    ) -> str:
+        """Block until user presses capture ('capture') or cancel ('cancel'), calling on_tick every tick_sec."""
         print(prompt, flush=True)
+        last_tick = 0.0
+
         if self.use_keyboard:
-            resp = input("  [Enter = capture, q + Enter = quit]: ").strip().lower()
-            return "cancel" if resp == "q" else "capture"
+            print("  (Press Enter to capture, or type q + Enter to quit)", flush=True)
+            while True:
+                now = time.monotonic()
+                if on_tick is not None and (now - last_tick) >= tick_sec:
+                    last_tick = now
+                    on_tick()
+                ready, _, _ = select.select([sys.stdin], [], [], 0.05)
+                if ready:
+                    line = sys.stdin.readline().strip().lower()
+                    return "cancel" if line == "q" else "capture"
 
         pygame = self._pygame
-        # Drain stale queued button events before waiting
         pygame.event.clear()
         while True:
             for event in pygame.event.get():
@@ -449,6 +595,10 @@ class XboxCaptureTrigger:
                     if event.button == self.cancel_button:
                         self._last_press = now
                         return "cancel"
+            now = time.monotonic()
+            if on_tick is not None and (now - last_tick) >= tick_sec:
+                last_tick = now
+                on_tick()
             time.sleep(0.02)
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -482,21 +632,46 @@ def capture_and_calibrate_checkerboard(
 
     saved = 0
     while saved < count:
-        action = trigger.wait_for_action(f"[{saved + 1}/{count}] Hold board steady and press A to capture (B to quit)...")
+        target_label, x_rng, y_rng, w_rng = CHECKERBOARD_SHOT_PLAN[saved % len(CHECKERBOARD_SHOT_PLAN)]
+
+        def _tick() -> None:
+            preview_bgr = camera.capture_bgr()
+            preview_gray = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2GRAY)
+            ok, preview_corners = detect_checkerboard_corners(preview_gray, cols, rows, fast=True)
+            _, line = format_shot_guidance(
+                saved + 1,
+                count,
+                target_label,
+                x_rng,
+                y_rng,
+                w_rng,
+                preview_corners if ok else None,
+                preview_gray.shape[1],
+                preview_gray.shape[0],
+                cols,
+                rows,
+            )
+            print("  " + line, flush=True)
+
+        action = trigger.wait_for_action(
+            f"\n--- Shot {saved + 1}/{count}: {target_label} (press A when GOOD, B to quit) ---",
+            on_tick=_tick,
+            tick_sec=1.0,
+        )
         if action == "cancel":
             raise KeyboardInterrupt("Cancelled by user (button B)")
 
         bgr = camera.capture_bgr()
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-        found, _ = detect_checkerboard_corners(gray, cols, rows)
+        found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
         if not found:
-            print("  ✗ Checkerboard NOT detected — keep all corners inside frame and avoid glare, then press A again.", flush=True)
+            print("  ✗ Checkerboard NOT detected at full res — hold steady until it says GOOD, then press A.", flush=True)
             continue
 
         saved += 1
         img_path = capture_dir / f"cb_{saved:02d}.jpg"
         cv2.imwrite(str(img_path), bgr)
-        print(f"  ✓ Saved [{saved}/{count}] {img_path.name} (all {cols}x{rows} corners detected!)", flush=True)
+        print(f"  ✓ SAVED [{saved}/{count}] {img_path.name} (all {cols}x{rows} corners verified!)", flush=True)
 
     print("\nAll shots captured! Solving lens intrinsics...", flush=True)
     return calibrate_intrinsics_from_checkerboard(
@@ -526,19 +701,36 @@ def capture_and_calibrate_ground(
 
     ground_path = capture_dir / "ground_pose.jpg"
     while True:
-        action = trigger.wait_for_action("Press A to capture ground pose (B to quit)...")
+        def _ground_tick() -> None:
+            preview_bgr = camera.capture_bgr()
+            preview_gray = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2GRAY)
+            ok, preview_corners = detect_checkerboard_corners(preview_gray, cols, rows, fast=True)
+            _, line = format_ground_guidance(
+                preview_corners if ok else None,
+                preview_gray.shape[1],
+                preview_gray.shape[0],
+                cols,
+                rows,
+            )
+            print("  " + line, flush=True)
+
+        action = trigger.wait_for_action(
+            "\n--- Shot #16 (Ground Pose): Lay board flat & landscape, press A when GOOD (B to quit) ---",
+            on_tick=_ground_tick,
+            tick_sec=1.0,
+        )
         if action == "cancel":
             raise KeyboardInterrupt("Cancelled by user (button B)")
 
         bgr = camera.capture_bgr()
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-        found, _ = detect_checkerboard_corners(gray, cols, rows)
+        found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
         if not found:
-            print("  ✗ Ground checkerboard NOT detected — check glare/distance and press A again.", flush=True)
+            print("  ✗ Ground checkerboard NOT detected at full res — adjust lighting/position and press A again.", flush=True)
             continue
 
         cv2.imwrite(str(ground_path), bgr)
-        print(f"  ✓ Saved {ground_path.name} (all {cols}x{rows} corners detected!)", flush=True)
+        print(f"  ✓ SAVED {ground_path.name} (all {cols}x{rows} corners verified!)", flush=True)
         break
 
     print("\nSolving camera-to-ground pose...", flush=True)
