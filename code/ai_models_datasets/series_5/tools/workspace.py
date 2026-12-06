@@ -5,7 +5,7 @@ import sys
 TOOLS = Path(__file__).resolve().parent
 SERIES5 = TOOLS.parent
 CONFIGS = TOOLS / "configs"
-CATEGORIES = ("labeling", "datasets", "evaluation", "models", "review")
+CATEGORIES = ("labeling", "datasets", "evaluation", "models", "planning", "review")
 
 
 def activate():

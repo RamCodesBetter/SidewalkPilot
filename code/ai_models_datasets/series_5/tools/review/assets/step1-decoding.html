@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SidewalkPilot | Step 1 Logits, Softmax &amp; Mask Cleanup Viewer</title>
+  <link rel="stylesheet" href="assets/step1-decoding.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SidewalkPilot <span>/ Step 1: Logits, Softmax &amp; Mask Cleanup</span></h1>
+      <p id="scope">Fixed SidewalkPilot-v5.D · 30 focused frames · Raw logits → softmax() → argmax(softmax) → Step 1 cleanup</p>
+    </div>
+    <div class="header-meta">
+      <span class="pill tag" id="category-pill">Loading…</span>
+      <span class="pill" id="model-pill">5.D</span>
+      <span class="pill" id="parity-pill">Parity</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="loading" class="loading-banner">Loading frame logit tensor…</div>
+
+    <div class="toolbar">
+      <div class="actions">
+        <button id="prev" class="icon" title="Previous frame (Left Arrow)" aria-label="Previous frame"><i data-lucide="chevron-left"></i></button>
+        <input id="position" type="number" min="1" value="1" aria-label="Frame number">
+        <span id="total">/ 30</span>
+        <button id="next" class="icon" title="Next frame (Right Arrow)" aria-label="Next frame"><i data-lucide="chevron-right"></i></button>
+      </div>
+
+      <fieldset class="modes" aria-label="Mask overlay mode">
+        <label><input type="radio" name="overlay-mode" value="cleaned" checked>Cleaned mask</label>
+        <label><input type="radio" name="overlay-mode" value="raw">Raw argmax</label>
+        <label><input type="radio" name="overlay-mode" value="diff">Cleanup diff</label>
+        <label><input type="radio" name="overlay-mode" value="heatmap">Softmax heatmap</label>
+        <label><input type="radio" name="overlay-mode" value="mask-only">Mask only</label>
+      </fieldset>
+
+      <label class="slider">
+        Opacity
+        <input type="range" id="opacity" min="0" max="100" value="48">
+        <output id="alpha">48%</output>
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-coarse-lines">
+        16×9 grid lines
+      </label>
+
+      <div class="actions">
+        <button id="zoom-out" class="icon" title="Zoom out" aria-label="Zoom out"><i data-lucide="zoom-out"></i></button>
+        <output id="scale">100%</output>
+        <button id="zoom-in" class="icon" title="Zoom in" aria-label="Zoom in"><i data-lucide="zoom-in"></i></button>
+      </div>
+    </div>
+
+    <div class="meta-bar">
+      <span id="filename"></span>
+      <div class="legend">
+        <span class="legend-item"><i class="swatch sw"></i>Sidewalk (1)</span>
+        <span class="legend-item"><i class="swatch add"></i>Added by cleanup (+1)</span>
+        <span class="legend-item"><i class="swatch rem"></i>Removed speck (-1)</span>
+        <span class="legend-item"><i class="swatch mid"></i>Borderline P(sw) ≈ 0.50</span>
+      </div>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <div class="pane-heading">
+          <strong>Original Image</strong>
+          <span class="sub" id="orig-sub">Click anywhere to inspect pixel logits</span>
+        </div>
+        <div class="stage" id="stage-orig">
+          <div class="imagebox" id="box-orig">
+            <img id="img-orig" alt="Original camera frame">
+            <canvas id="canvas-orig" class="overlay"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-heading">
+          <strong id="mask-heading">Cleaned Mask Over Image</strong>
+          <span class="sub" id="mask-sub"></span>
+        </div>
+        <div class="stage" id="stage-mask">
+          <div class="imagebox" id="box-mask">
+            <img id="img-base" alt="Camera frame under mask">
+            <img id="img-layer" class="layer" alt="Mask overlay">
+            <canvas id="canvas-mask" class="overlay"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="hotspots" id="hotspots">
+      <span class="label">Inspect hotspots:</span>
+    </div>
+
+    <section class="inspector-panel">
+      <div class="inspector-header">
+        <h2>Number Grids: Raw Logits → softmax() → argmax(softmax)</h2>
+        <div class="inspector-controls">
+          <fieldset class="modes" aria-label="Grid resolution mode">
+            <label><input type="radio" name="grid-mode" value="patch" checked>9×9 Pixel Patch</label>
+            <label><input type="radio" name="grid-mode" value="coarse">16×9 Whole Image</label>
+          </fieldset>
+          <label id="stride-wrap">
+            Patch step:
+            <select id="patch-stride">
+              <option value="1" selected>1 px (exact adjacent pixels)</option>
+              <option value="4">4 px</option>
+              <option value="8">8 px</option>
+              <option value="16">16 px</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="math-card" id="math-card">
+        <div class="math-item">
+          <div class="k">Selected Pixel (1280×720)</div>
+          <div class="v" id="m-coord">(x, y)</div>
+          <div class="subv" id="m-model-coord">model 960×540 coord</div>
+        </div>
+        <div class="math-item">
+          <div class="k">Raw Logits [l₀, l₁]</div>
+          <div class="v" id="m-logits">—</div>
+          <div class="subv" id="m-diff">l₁ - l₀ = —</div>
+        </div>
+        <div class="math-item">
+          <div class="k">softmax([l₀, l₁]) = [P₀, P₁]</div>
+          <div class="v" id="m-softmax">—</div>
+          <div class="subv" id="m-uncert">margin = — · entropy = —</div>
+        </div>
+        <div class="math-item">
+          <div class="k">argmax(softmax) &amp; Step 1 Cleanup</div>
+          <div class="v" id="m-argmax">—</div>
+          <div class="subv" id="m-cleanup-note">—</div>
+        </div>
+      </div>
+
+      <div class="grids-wrap">
+        <div class="grid-card">
+          <div class="grid-card-title">
+            <strong>1. Raw Logits</strong>
+            <span>top: l₀ (bg) · bottom: l₁ (sidewalk)</span>
+          </div>
+          <div class="matrix-scroll" id="grid-logits"></div>
+        </div>
+
+        <div class="grid-card">
+          <div class="grid-card-title">
+            <strong>2. softmax()</strong>
+            <span>top: P(bg) · bottom: P(sidewalk)</span>
+          </div>
+          <div class="matrix-scroll" id="grid-softmax"></div>
+        </div>
+
+        <div class="grid-card">
+          <div class="grid-card-title">
+            <strong>3. argmax(softmax)</strong>
+            <span>0 = bg · 1 = sidewalk (+ / - = cleanup)</span>
+          </div>
+          <div class="matrix-scroll" id="grid-argmax"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="audit-section">
+      <div class="audit-card">
+        <h3>Decision 11 Confidence &amp; Uncertainty Summary</h3>
+        <div class="stat-grid" id="uncertainty-stats"></div>
+      </div>
+      <div class="audit-card">
+        <h3>Step 1 Mask Cleanup Audit (click an event to jump to it)</h3>
+        <div class="stat-grid" id="cleanup-stats"></div>
+        <ul class="event-list" id="event-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="assets/lucide.min.js"></script>
+  <script src="data/manifest.js"></script>
+  <script src="assets/step1-decoding.js"></script>
+</body>
+</html>
