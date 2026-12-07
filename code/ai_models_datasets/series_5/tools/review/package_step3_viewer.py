@@ -215,7 +215,7 @@ def main() -> None:
     )
     p.add_argument("--output", type=Path, default=series5_dir / "reviews" / "step3-planner-viewer")
     p.add_argument("--count", type=int, default=30)
-    p.add_argument("--batch", choices=("curated", "validation"), default="validation")
+    p.add_argument("--batch", choices=("curated", "validation", "validation2"), default="validation")
     p.add_argument("--overwrite", action="store_true")
     args = p.parse_args()
     package_step3_viewer(

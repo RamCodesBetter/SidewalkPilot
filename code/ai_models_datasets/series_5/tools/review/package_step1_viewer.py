@@ -60,9 +60,13 @@ def select_focused_frames(manifest: dict, count: int, batch: str = "curated") ->
 
     - batch='curated': the initial 25 high-signal frames starting with #143 + 5 controls.
     - batch='validation': `count` completely disjoint, run-balanced unseen frames from model-viewer.
+    - batch='validation2': another `count` run-balanced frames disjoint from both curated and validation.
     """
-    if batch == "validation":
+    if batch in ("validation", "validation2"):
         excluded = {idx for idx, _ in select_focused_frames(manifest, count=30, batch="curated")}
+        if batch == "validation2":
+            excluded |= {idx for idx, _ in select_focused_frames(manifest, count=30, batch="validation")}
+        label_prefix = "Validation batch" if batch == "validation" else "Fresh validation #2"
         by_run: dict[str, list[int]] = {}
         for i, f in enumerate(manifest["frames"], 1):
             if i not in excluded:
@@ -88,7 +92,7 @@ def select_focused_frames(manifest: dict, count: int, batch: str = "curated") ->
                 if cand not in seen:
                     picked.append(cand)
                     seen.add(cand)
-            selected.extend((c, f"Validation batch ({run})") for c in picked)
+            selected.extend((c, f"{label_prefix} ({run})") for c in picked)
         return selected[:count]
 
     selected = []
