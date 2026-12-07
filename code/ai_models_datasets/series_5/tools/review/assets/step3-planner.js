@@ -128,6 +128,7 @@
       { id: 'invalid', label: 'Invalid', match: f => !f.plan.valid },
       { id: 'tight', label: 'Tight (<30cm)', match: f => f.plan.valid && f.plan.metrics.min_clearance_m < 0.30 },
       { id: 'curved', label: 'Curved (|κ|≥0.6)', match: f => f.plan.valid && f.plan.metrics.max_abs_curvature_inv_m >= 0.60 },
+      { id: 'dp', label: 'Corner DP', match: f => f.plan.planner_mode === 'corner_dp_2d' },
     ];
   }
 
@@ -491,11 +492,13 @@
     const mt = plan.metrics;
     const bs = frame.bev_stats;
 
-    el('planner-id-label').textContent = plan.planner_id;
+    const modeLabel = plan.planner_mode || 'forward_slice';
+    el('planner-id-label').textContent = `${plan.planner_id} · ${modeLabel}`;
     const minRadiusStr = mt.max_abs_curvature_inv_m > 0.01 ? `${(1.0 / mt.max_abs_curvature_inv_m).toFixed(2)} m` : '∞ (straight)';
 
     const boxes = [
       { k: 'Path Validity', v: plan.valid ? 'VALID' : 'INVALID', cls: plan.valid ? '' : 'bad' },
+      { k: 'Planner Mode', v: modeLabel === 'corner_dp_2d' ? 'corner_dp_2d (2D DP)' : 'forward_slice', cls: modeLabel === 'corner_dp_2d' ? 'warn' : '' },
       { k: 'Failure Reason', v: plan.invalid_reason || 'None (all gates passed)', cls: plan.invalid_reason ? 'bad' : '' },
       { k: 'Connected Length', v: `${mt.path_length_m.toFixed(2)} m`, cls: mt.path_length_m < 0.70 ? 'bad' : '' },
       { k: 'Forward Span (cam)', v: `${mt.start_forward_m.toFixed(2)} → ${mt.end_forward_m.toFixed(2)} m` },
@@ -577,9 +580,10 @@
     el('timing-pill').textContent = `${(bs.bev_stage_ms + mt.planner_stage_ms).toFixed(2)} ms (BEV+Plan)`;
 
     const banner = el('status-banner');
+    const modeTag = plan.planner_mode === 'corner_dp_2d' ? ' [2D Corner DP]' : '';
     if (plan.valid) {
       banner.className = 'status-banner';
-      banner.textContent = `VALID PATH · ${mt.waypoint_count} waypoints (${mt.path_length_m.toFixed(2)} m) · min clearance ${(mt.min_clearance_m*100).toFixed(1)} cm (wheel buffer ${(mt.min_edge_buffer_m*100).toFixed(1)} cm) · max |κ|=${mt.max_abs_curvature_inv_m.toFixed(2)}/m · P(sw)=${(mt.mean_p_sidewalk*100).toFixed(1)}% · Calibrated pitch ${cal.extrinsics.pitch_deg}°`;
+      banner.textContent = `VALID PATH${modeTag} · ${mt.waypoint_count} waypoints (${mt.path_length_m.toFixed(2)} m) · min clearance ${(mt.min_clearance_m*100).toFixed(1)} cm (wheel buffer ${(mt.min_edge_buffer_m*100).toFixed(1)} cm) · max |κ|=${mt.max_abs_curvature_inv_m.toFixed(2)}/m · P(sw)=${(mt.mean_p_sidewalk*100).toFixed(1)}% · Calibrated pitch ${cal.extrinsics.pitch_deg}°`;
     } else {
       banner.className = 'status-banner invalid';
       banner.textContent = `INVALID / NO-PATH STOP (Decision 13 & 17) — Reason: ${plan.invalid_reason} · Vehicle must command controlled stop instead of driving on partial/unsafe corridor.`;

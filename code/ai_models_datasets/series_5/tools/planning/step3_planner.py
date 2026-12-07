@@ -15,6 +15,7 @@ Implements Decision 13 from the Series 5 Decision Register:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import heapq
 import math
 import time
 from typing import Any
@@ -50,6 +51,12 @@ class PlannerConfig:
     start_max_lateral_m: float = 0.65
     segment_check_samples: int = 8
     smoothing_passes: int = 8
+
+    # 2D clearance-weighted corner DP fallback (Decision 13: for steep corners > 54 deg)
+    dp_coarse_factor: int = 2         # 2x2 conservative pooling -> 4 cm grid
+    dp_clearance_weight: float = 0.28
+    dp_smoothing_passes: int = 24     # smooth raw 4 cm DP path directly -> single 0.20 m resample
+    dp_trigger_coverage_ratio: float = 0.72
 
     # Safety & validity gates (Decision 13 & 17)
     min_path_length_m: float = 0.70
@@ -152,6 +159,178 @@ def _smooth_lateral_path(
         cand[bad_verts] = out[bad_verts]
         out = cand
     return out
+
+
+def _smooth_polyline_2d(
+    lats: np.ndarray,
+    fwds: np.ndarray,
+    safe_mask: np.ndarray,
+    grid: BevGridSpec,
+    passes: int,
+    n_samples: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Smooth a 2D (lat, fwd) polyline directly while strictly preserving BEV_SAFE_FREE membership."""
+    out_l = lats.astype(np.float64).copy()
+    out_f = fwds.astype(np.float64).copy()
+    n = out_l.size
+    if n < 3 or passes <= 0:
+        return out_l, out_f
+    h, w = safe_mask.shape
+    inv_res = 1.0 / grid.resolution_m
+    fwd_max = grid.forward_max_m
+    lat_half = grid.lateral_half_m
+    ts = np.linspace(0.0, 1.0, max(2, n_samples), dtype=np.float64)
+
+    for _ in range(passes):
+        cand_l = out_l.copy()
+        cand_f = out_f.copy()
+        cand_l[1:-1] = 0.25 * out_l[:-2] + 0.50 * out_l[1:-1] + 0.25 * out_l[2:]
+        cand_f[1:-1] = 0.25 * out_f[:-2] + 0.50 * out_f[1:-1] + 0.25 * out_f[2:]
+        l0, l1 = cand_l[:-1, None], cand_l[1:, None]
+        f0, f1 = cand_f[:-1, None], cand_f[1:, None]
+        seg_cols = np.rint(((l0 + (l1 - l0) * ts[None, :]) + lat_half) * inv_res - 0.5).astype(np.int32)
+        seg_rows = np.rint((fwd_max - (f0 + (f1 - f0) * ts[None, :])) * inv_res - 0.5).astype(np.int32)
+        in_b = (seg_rows >= 0) & (seg_rows < h) & (seg_cols >= 0) & (seg_cols < w)
+        r_clip = np.clip(seg_rows, 0, h - 1)
+        c_clip = np.clip(seg_cols, 0, w - 1)
+        seg_safe = np.all(in_b & safe_mask[r_clip, c_clip], axis=1)
+        if np.all(seg_safe):
+            out_l, out_f = cand_l, cand_f
+            continue
+        bad_verts = np.zeros(n, dtype=bool)
+        bad_segs = ~seg_safe
+        bad_verts[:-1] |= bad_segs
+        bad_verts[1:] |= bad_segs
+        cand_l[bad_verts] = out_l[bad_verts]
+        cand_f[bad_verts] = out_f[bad_verts]
+        out_l, out_f = cand_l, cand_f
+    return out_l, out_f
+
+
+def _plan_corner_dp_2d(
+    safe_mask: np.ndarray,
+    obs_clr: np.ndarray,
+    fov_clr: np.ndarray,
+    bev_prob: np.ndarray,
+    grid: BevGridSpec,
+    start_lat: float,
+    start_fwd: float,
+    blind_zone_m: float,
+    config: PlannerConfig,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """2D clearance-weighted Dijkstra inside BEV_SAFE_FREE for steep turns (> 54 deg)."""
+    k = max(1, int(config.dp_coarse_factor))
+    gh, gw = safe_mask.shape
+    ch, cw = gh // k, gw // k
+    s_trim = safe_mask[: ch * k, : cw * k].reshape(ch, k, cw, k)
+    c_trim = obs_clr[: ch * k, : cw * k].reshape(ch, k, cw, k)
+    f_trim = fov_clr[: ch * k, : cw * k].reshape(ch, k, cw, k)
+    p_trim = bev_prob[: ch * k, : cw * k].reshape(ch, k, cw, k)
+
+    # Conservative pooling: coarse cell is safe only if all k x k subcells are BEV_SAFE_FREE
+    safe_c = np.all(s_trim, axis=(1, 3))
+    if not np.any(safe_c):
+        return None
+    clr_c = np.min(c_trim, axis=(1, 3)).astype(np.float64)
+    fov_c = np.min(f_trim, axis=(1, 3)).astype(np.float64)
+    prob_c = np.min(p_trim, axis=(1, 3)).astype(np.float64)
+    res_c = grid.resolution_m * k
+
+    # Metric centers of coarse cells
+    c_rows, c_cols = np.nonzero(safe_c)
+    c_fwds = grid.forward_max_m - (c_rows + 0.5) * res_c
+    c_lats = -grid.lateral_half_m + (c_cols + 0.5) * res_c
+    d2_start = (c_lats - start_lat) ** 2 + (c_fwds - start_fwd) ** 2
+    s_idx = int(np.argmin(d2_start))
+    if float(math.sqrt(d2_start[s_idx])) > 0.30:
+        return None
+    sr, sc = int(c_rows[s_idx]), int(c_cols[s_idx])
+
+    # Balance obstacle clearance and unseen-FOV clearance (past the bottom blind zone)
+    # so corner paths stay centered in visible safe free space instead of hugging the image border.
+    row_fwds = grid.forward_max_m - (np.arange(ch, dtype=np.float64) + 0.5) * res_c
+    use_fov = (row_fwds > blind_zone_m + 0.16)[:, None]
+    eff_clr = np.where(use_fov, np.minimum(clr_c, fov_c), clr_c)
+
+    step_mult = (
+        1.0
+        + config.dp_clearance_weight / np.maximum(eff_clr, 0.06)
+        + config.w_uncertainty * (1.0 - prob_c)
+    )
+    max_row_allowed = min(ch - 1, sr + 1)  # do not plan backward behind the car's nose
+    max_radius_sq = config.max_plan_forward_m ** 2
+
+    INF = 1e18
+    dist = np.full((ch, cw), INF, dtype=np.float64)
+    parent_r = np.full((ch, cw), -1, dtype=np.int16)
+    parent_c = np.full((ch, cw), -1, dtype=np.int16)
+    dist[sr, sc] = 0.0
+
+    # 8-connected neighbors (row decreases = moving forward)
+    diag_step = res_c * math.sqrt(2.0)
+    neighbors = (
+        (-1, 0, res_c),
+        (-1, -1, diag_step),
+        (-1, 1, diag_step),
+        (0, -1, res_c),
+        (0, 1, res_c),
+        (1, -1, diag_step),
+        (1, 1, diag_step),
+        (1, 0, res_c),
+    )
+
+    heap: list[tuple[float, int, int]] = [(0.0, sr, sc)]
+    best_goal = (sr, sc)
+    best_goal_score = -1.0
+
+    while heap:
+        d_u, r, c = heapq.heappop(heap)
+        if d_u > dist[r, c] + 1e-12:
+            continue
+        f_u = grid.forward_max_m - (r + 0.5) * res_c
+        l_u = -grid.lateral_half_m + (c + 0.5) * res_c
+        r_dist_sq = (l_u - start_lat) ** 2 + (f_u - start_fwd) ** 2
+        if r_dist_sq > max_radius_sq:
+            continue
+        r_dist = math.sqrt(r_dist_sq)
+        g_score = r_dist + 0.45 * min(float(eff_clr[r, c]), config.clearance_cap_m)
+        if g_score > best_goal_score:
+            best_goal_score = g_score
+            best_goal = (r, c)
+
+        for dr, dc, step_m in neighbors:
+            nr, nc = r + dr, c + dc
+            if nr < 0 or nr > max_row_allowed or nc < 0 or nc >= cw or not safe_c[nr, nc]:
+                continue
+            nd = d_u + step_m * float(step_mult[nr, nc])
+            if nd < dist[nr, nc]:
+                dist[nr, nc] = nd
+                parent_r[nr, nc] = r
+                parent_c[nr, nc] = c
+                heapq.heappush(heap, (nd, nr, nc))
+
+    if best_goal == (sr, sc):
+        return None
+
+    # Backtrack coarse path from goal -> start
+    path_lats: list[float] = []
+    path_fwds: list[float] = []
+    cr, cc = best_goal
+    while cr >= 0 and cc >= 0:
+        path_fwds.append(grid.forward_max_m - (cr + 0.5) * res_c)
+        path_lats.append(-grid.lateral_half_m + (cc + 0.5) * res_c)
+        if cr == sr and cc == sc:
+            break
+        pr, pc = int(parent_r[cr, cc]), int(parent_c[cr, cc])
+        cr, cc = pr, pc
+    path_lats.reverse()
+    path_fwds.reverse()
+    if len(path_lats) < 2:
+        return None
+    # Anchor exact start coordinate to the vehicle start anchor
+    path_lats[0] = start_lat
+    path_fwds[0] = start_fwd
+    return np.asarray(path_lats, dtype=np.float64), np.asarray(path_fwds, dtype=np.float64)
 
 
 def _resample_arc_length(
@@ -257,11 +436,16 @@ def plan_bev_path(
     cam_fwd_from_rear_m = float(veh.get("camera_forward_from_rear_axle_m", 0.195))
     blind_zone_m = float(bev_stats.get("blind_zone_forward_m", 0.13))
 
-    def _invalid_response(reason: str, raw_waypoints: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def _invalid_response(
+        reason: str,
+        raw_waypoints: list[dict[str, Any]] | None = None,
+        planner_mode: str = "forward_slice",
+    ) -> dict[str, Any]:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         wps = raw_waypoints or []
         return {
             "planner_id": config.planner_id,
+            "planner_mode": planner_mode,
             "valid": False,
             "invalid_reason": reason,
             "camera_forward_from_rear_axle_m": round(cam_fwd_from_rear_m, 4),
@@ -412,24 +596,68 @@ def plan_bev_path(
         selected_lats.append(chosen_lat)
         selected_fwds.append(fwd_m)
 
-    if len(selected_lats) < 2:
-        return _invalid_response("path_too_short:only_one_slice")
+    start_lat = selected_lats[0]
+    start_fwd = selected_fwds[0]
 
-    raw_lats = np.asarray(selected_lats, dtype=np.float64)
-    raw_fwds = np.asarray(selected_fwds, dtype=np.float64)
+    # Check how far BEV_SAFE_FREE actually reaches radially from the start anchor
+    s_rows, s_cols = np.nonzero(safe_mask)
+    s_fwds = grid.forward_max_m - (s_rows + 0.5) * grid.resolution_m
+    s_lats = -grid.lateral_half_m + (s_cols + 0.5) * grid.resolution_m
+    safe_radial_m = np.hypot(s_lats - start_lat, s_fwds - start_fwd)
+    max_safe_reach_m = float(min(config.max_plan_forward_m, float(safe_radial_m.max()))) if safe_radial_m.size else 0.0
 
-    # Light safety-checked smoothing
-    smooth_lats = _smooth_lateral_path(
-        raw_lats,
-        raw_fwds,
-        safe_mask,
-        grid,
-        passes=config.smoothing_passes,
-        n_samples=config.segment_check_samples,
+    slice_len_m = 0.0
+    if len(selected_lats) >= 2:
+        slice_len_m = float(np.sum(np.hypot(np.diff(selected_lats), np.diff(selected_fwds))))
+
+    # Decision 13 corner DP fallback: trigger only when forward-slice terminates far short of reachable safe space
+    planner_mode = "forward_slice"
+    use_dp = (
+        max_safe_reach_m >= config.min_path_length_m
+        and (
+            slice_len_m < config.min_path_length_m
+            or slice_len_m < config.dp_trigger_coverage_ratio * max_safe_reach_m
+        )
     )
+    dp_path = None
+    if use_dp:
+        dp_path = _plan_corner_dp_2d(
+            safe_mask, obs_clr, fov_clr, bev_prob, grid, start_lat, start_fwd, blind_zone_m, config
+        )
 
-    # Resample to compact uniform arc-length waypoints
-    wp_lats, wp_fwds, wp_s = _resample_arc_length(smooth_lats, raw_fwds, step_m=config.waypoint_step_m)
+    if dp_path is not None:
+        dp_lats, dp_fwds = dp_path
+        dp_len_m = float(np.sum(np.hypot(np.diff(dp_lats), np.diff(dp_fwds))))
+        if dp_len_m > slice_len_m + 0.25:
+            planner_mode = "corner_dp_2d"
+            smooth_lats, smooth_fwds = _smooth_polyline_2d(
+                dp_lats,
+                dp_fwds,
+                safe_mask,
+                grid,
+                passes=config.dp_smoothing_passes,
+                n_samples=config.segment_check_samples,
+            )
+        else:
+            dp_path = None
+
+    if dp_path is None:
+        if len(selected_lats) < 2:
+            return _invalid_response("path_too_short:only_one_slice", planner_mode=planner_mode)
+        raw_lats = np.asarray(selected_lats, dtype=np.float64)
+        raw_fwds = np.asarray(selected_fwds, dtype=np.float64)
+        smooth_lats = _smooth_lateral_path(
+            raw_lats,
+            raw_fwds,
+            safe_mask,
+            grid,
+            passes=config.smoothing_passes,
+            n_samples=config.segment_check_samples,
+        )
+        smooth_fwds = raw_fwds
+
+    # Single resample to compact uniform arc-length waypoints (0.20 m)
+    wp_lats, wp_fwds, wp_s = _resample_arc_length(smooth_lats, smooth_fwds, step_m=config.waypoint_step_m)
     wp_kappas = _compute_signed_curvature(wp_lats, wp_fwds)
     path_length_m = float(wp_s[-1])
 
@@ -463,10 +691,11 @@ def plan_bev_path(
     mean_abs_kappa = float(np.mean(np.abs(wp_kappas)))
     max_lat_off = float(np.max(np.abs(wp_lats)))
 
-    # Preview Pure Pursuit target & geometric curvature at nominal lookahead from rear axle
+    # Preview Pure Pursuit target & geometric curvature at nominal lookahead radius from rear axle
     preview_target = None
     preview_kappa = 0.0
-    best_la_idx = int(np.argmin(np.abs((wp_fwds + cam_fwd_from_rear_m) - config.preview_lookahead_m)))
+    rear_dists = np.hypot(wp_lats, wp_fwds + cam_fwd_from_rear_m)
+    best_la_idx = int(np.argmin(np.abs(rear_dists - config.preview_lookahead_m)))
     t_lat = float(wp_lats[best_la_idx])
     t_fwd = float(wp_fwds[best_la_idx])
     t_fwd_rear = t_fwd + cam_fwd_from_rear_m
@@ -498,6 +727,7 @@ def plan_bev_path(
 
     return {
         "planner_id": config.planner_id,
+        "planner_mode": planner_mode,
         "valid": invalid_reason is None,
         "invalid_reason": invalid_reason,
         "camera_forward_from_rear_axle_m": round(cam_fwd_from_rear_m, 4),
