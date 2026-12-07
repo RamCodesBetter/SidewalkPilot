@@ -28,13 +28,8 @@ from .config import (
     PCA9685_I2C_ADDRESS,
     PCA9685_SERVO_CHANNEL,
     STEERING_SERVO_ACTUATION_RANGE_DEG,
-    STEERING_SERVO_CENTER_OFFSET,
-    STEERING_SERVO_CENTER_PRELOAD,
-    STEERING_SERVO_CENTER_PRELOAD_WINDOW,
     STEERING_SERVO_MAX_PULSE_US,
     STEERING_SERVO_MIN_PULSE_US,
-    STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG,
-    STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG,
     USE_PCA9685_SERVO,
 )
 
@@ -79,80 +74,6 @@ class DummyServo:
         pass
 
 
-def logical_to_reference_steering_degrees(logical_angle_deg: float, actuation_range_deg: float) -> float:
-    actuation_range = max(1.0, float(actuation_range_deg))
-    center_angle = actuation_range / 2.0
-    logical = max(0.0, min(actuation_range, float(logical_angle_deg)))
-    left_limit = max(0.0, min(center_angle, float(STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG)))
-    right_limit = max(center_angle, min(actuation_range, float(STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG)))
-    if logical <= center_angle:
-        left_ratio = (center_angle - logical) / center_angle
-        return center_angle - (left_ratio * (center_angle - left_limit))
-    right_ratio = (logical - center_angle) / center_angle
-    return center_angle + (right_ratio * (right_limit - center_angle))
-
-
-def apply_steering_center_trim_degrees(
-    logical_angle_deg: float,
-    actuation_range_deg: float,
-    center_offset: float,
-    center_preload: float,
-    center_preload_window: float,
-) -> float:
-    actuation_range = max(1.0, float(actuation_range_deg))
-    center_angle = actuation_range / 2.0
-    logical = max(0.0, min(actuation_range, float(logical_angle_deg)))
-    centered = (logical - center_angle) / center_angle
-    adjusted = logical_to_reference_steering_degrees(logical, actuation_range)
-    adjusted += max(-1.0, min(1.0, center_offset)) * center_angle
-    preload_window = max(0.0, float(center_preload_window))
-    if preload_window > 0.0 and abs(centered) < preload_window:
-        preload_scale = 1.0 - (abs(centered) / preload_window)
-        adjusted += max(-1.0, min(1.0, center_preload)) * center_angle * preload_scale
-    return max(0.0, min(actuation_range, adjusted))
-
-
-class CenteredServoAdapter:
-    def __init__(
-        self,
-        servo,
-        center_offset: float = 0.0,
-        center_preload: float = 0.0,
-        center_preload_window: float = 0.0,
-    ):
-        self._servo = servo
-        self._actuation_range_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG)
-        self._center_offset = max(-1.0, min(1.0, center_offset))
-        self._center_preload = max(-1.0, min(1.0, center_preload))
-        self._center_preload_window = max(0.0, float(center_preload_window))
-        self._value = self._actuation_range_deg / 2.0
-        self.value = self._value
-
-    @property
-    def value(self):
-        return self._value
-
-    def set_center_offset(self, center_offset: float):
-        self._center_offset = max(-1.0, min(1.0, float(center_offset)))
-        self.value = self._value
-
-    @value.setter
-    def value(self, raw_value):
-        clamped = max(0.0, min(self._actuation_range_deg, float(raw_value)))
-        adjusted = apply_steering_center_trim_degrees(
-            clamped,
-            self._actuation_range_deg,
-            self._center_offset,
-            self._center_preload,
-            self._center_preload_window,
-        )
-        self._servo.value = ((adjusted / self._actuation_range_deg) * 2.0) - 1.0
-        self._value = clamped
-
-    def close(self):
-        self._servo.close()
-
-
 class PCA9685SteeringServo:
     def __init__(
         self,
@@ -162,9 +83,6 @@ class PCA9685SteeringServo:
         min_pulse_us: int,
         max_pulse_us: int,
         actuation_range_deg: int,
-        center_offset: float = 0.0,
-        center_preload: float = 0.0,
-        center_preload_window: float = 0.0,
     ):
         if ServoKit is None or busio is None or board is None:
             raise RuntimeError("PCA9685 servo dependencies are unavailable")
@@ -173,9 +91,6 @@ class PCA9685SteeringServo:
         self._servo = self._kit.servo[channel]
         self._servo.set_pulse_width_range(min_pulse_us, max_pulse_us)
         self._servo.actuation_range = actuation_range_deg
-        self._center_offset = max(-1.0, min(1.0, center_offset))
-        self._center_preload = max(-1.0, min(1.0, center_preload))
-        self._center_preload_window = max(0.0, float(center_preload_window))
         self._value = self._servo.actuation_range / 2.0
         self.value = self._value
 
@@ -183,21 +98,10 @@ class PCA9685SteeringServo:
     def value(self):
         return self._value
 
-    def set_center_offset(self, center_offset: float):
-        self._center_offset = max(-1.0, min(1.0, float(center_offset)))
-        self.value = self._value
-
     @value.setter
     def value(self, raw_value):
         clamped = max(0.0, min(float(self._servo.actuation_range), float(raw_value)))
-        angle = apply_steering_center_trim_degrees(
-            clamped,
-            self._servo.actuation_range,
-            self._center_offset,
-            self._center_preload,
-            self._center_preload_window,
-        )
-        self._servo.angle = angle
+        self._servo.angle = clamped
         self._value = clamped
 
     def close(self):
@@ -229,9 +133,6 @@ class Hardware:
                         min_pulse_us=STEERING_SERVO_MIN_PULSE_US,
                         max_pulse_us=STEERING_SERVO_MAX_PULSE_US,
                         actuation_range_deg=STEERING_SERVO_ACTUATION_RANGE_DEG,
-                        center_offset=STEERING_SERVO_CENTER_OFFSET,
-                        center_preload=STEERING_SERVO_CENTER_PRELOAD,
-                        center_preload_window=STEERING_SERVO_CENTER_PRELOAD_WINDOW,
                     ),
                 )
                 print(

@@ -64,7 +64,6 @@ from .config import (
     STEERING_AXIS,
     STEERING_CENTER_SNAP_DEG,
     STEERING_SERVO_ACTUATION_RANGE_DEG,
-    STEERING_SERVO_CENTER_OFFSET,
     STEERING_YAW_PID_MODE,
     STEERING_YAW_PID_PORT,
     STEERING_YAW_PID_BAUD,
@@ -73,10 +72,7 @@ from .config import (
     STEERING_YAW_PID_KP,
     STEERING_YAW_PID_KI,
     STEERING_YAW_PID_KD,
-    STEERING_YAW_PID_CURVATURE_COEFFS,
-    STEERING_YAW_PID_LFF_DEG,
-    STEERING_YAW_PID_RFF_DEG,
-    STEERING_YAW_PID_SIDE_DWELL_SEC,
+    STEERING_YAW_PID_KF,
     STEERING_YAW_PID_REF_SPEED_MPS,
     STEERING_YAW_PID_MAX_CORRECTION_DEG,
     STEERING_YAW_PID_STRAIGHT_BAND_DEG,
@@ -421,7 +417,7 @@ def cycle_steering_model(webcam_vision, current_choice: str, direction: int) -> 
 DASHBOARD_PAGE_COORDS = {
     1: (1, 1),    # V1H1 main (speed/PRND/CC/AEB/dir)
     2: (1, 2),    # V1H2 SRVO/TTLE/BRKE/MODE
-    13: (1, 3),   # V1H3 tune DELT/kP/kI/kD
+    13: (1, 3),   # V1H3 tune kP/kI/kD/kF
     15: (1, 4),   # V1H4 yaw
     3: (2, 1),    # V2H1 model MODL/PRED/CONF/IPS
     4: (2, 2),    # V2H2 autonomy ICSE/ADT/IPKM/AUT
@@ -440,8 +436,7 @@ DASHBOARD_COORD_PAGES = {coords: page for page, coords in DASHBOARD_PAGE_COORDS.
 DASHBOARD_VERTICAL_PAGE_COUNT = 6
 STEERING_TRIM_DASHBOARD_PAGE = 13   # v1h3
 LIDAR_DASHBOARD_PAGE = 17           # v6h2 lidar scan view
-YAW_DASHBOARD_PAGE = 15             # v1h4 — yaw-PID telemetry
-STEERING_TRIM_STEP_DEG = 1.0
+YAW_DASHBOARD_PAGE = 15             # v1h4 — yaw-PIDF telemetry
 
 
 def dashboard_page_to_coords(page: int) -> tuple[int, int]:
@@ -463,50 +458,11 @@ def set_dashboard_page(state, page: int) -> None:
     state["dashboard_page_horizontal"] = horizontal_page
 
 
-def steering_center_degrees() -> float:
-    return float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
-
-
-def sync_steering_trim_state(state, center_offset: float) -> None:
-    center_degrees = steering_center_degrees()
-    clamped_offset = max(-1.0, min(1.0, float(center_offset)))
-    delta_degrees = clamped_offset * center_degrees
-    state["steering_center_offset"] = clamped_offset
-    state["steering_trim_delta_deg"] = delta_degrees
-    state["steering_trim_total_deg"] = center_degrees + delta_degrees
-
-
-def adjust_steering_center_trim(state, hardware, direction: int) -> None:
-    center_degrees = steering_center_degrees()
-    current_delta = float(
-        state.get(
-            "steering_trim_delta_deg",
-            STEERING_SERVO_CENTER_OFFSET * center_degrees,
-        )
-    )
-    next_delta = max(-center_degrees, min(center_degrees, current_delta + (int(direction) * STEERING_TRIM_STEP_DEG)))
-    next_offset = next_delta / center_degrees if center_degrees else 0.0
-    sync_steering_trim_state(state, next_offset)
-    servo = getattr(hardware, "steering_servo", None)
-    if hasattr(servo, "set_center_offset"):
-        try:
-            servo.set_center_offset(next_offset)
-        except Exception as exc:
-            print(f"Steering trim update failed: {exc}")
-            return
-    print(
-        "Steering trim -> "
-        f"delta {state['steering_trim_delta_deg']:+.1f} deg, "
-        f"total {state['steering_trim_total_deg']:.1f} deg, "
-        f"STEERING_SERVO_CENTER_OFFSET={state['steering_center_offset']:+.4f}"
-    )
-
-
 # --- On-device steering tuning page (dashboard page 13 / v1h3) ---------------
 # Rows the d-pad up/down cycles through; left/right adjusts the selected one.
-# TUNE page rows: trim + the live yaw-PID gains. D-pad up/down picks the row,
+# TUNE page rows: live yaw-PIDF gains. D-pad up/down picks the row,
 # left/right dec/inc. No SAVE -- gains are tuned live in memory.
-TUNE_ROWS = ("DELT", "KP", "KI", "KD")
+TUNE_ROWS = ("KP", "KI", "KD", "KF")
 
 
 def cycle_tuning_row(state, hat_y: int) -> None:
@@ -515,23 +471,25 @@ def cycle_tuning_row(state, hat_y: int) -> None:
     state["tune_selected_row"] = max(0, min(len(TUNE_ROWS) - 1, row - int(hat_y)))
 
 
-def adjust_tuning_value(state, hardware, direction: int) -> None:
+def adjust_tuning_value(state, _hardware, direction: int) -> None:
     row = int(state.get("tune_selected_row", 0))
     step = int(direction)
-    if row == 0:    # DELT — center trim +/-1 deg, applied to the servo immediately.
-        adjust_steering_center_trim(state, hardware, step)
-    elif row == 1:  # KP +/-0.01
-        state["yaw_kp"] = max(0.0, round(float(state.get("yaw_kp", 0.0)) + step * 0.01, 3))
+    if row == 0:    # kP +/-0.05
+        state["yaw_kp"] = max(0.0, min(99.99, round(float(state.get("yaw_kp", 0.0)) + step * 0.05, 3)))
         state["yaw_pid_reset"] = True
-        print(f"yaw Kp -> {state['yaw_kp']:.2f}")
-    elif row == 2:  # KI +/-0.01
-        state["yaw_ki"] = max(0.0, round(float(state.get("yaw_ki", 0.0)) + step * 0.01, 3))
+        print(f"yaw kP -> {state['yaw_kp']:.2f}")
+    elif row == 1:  # kI +/-0.005
+        state["yaw_ki"] = max(0.0, min(9.999, round(float(state.get("yaw_ki", 0.0)) + step * 0.005, 4)))
         state["yaw_pid_reset"] = True
-        print(f"yaw Ki -> {state['yaw_ki']:.2f}")
-    elif row == 3:  # KD +/-0.01
-        state["yaw_kd"] = max(0.0, round(float(state.get("yaw_kd", 0.0)) + step * 0.01, 3))
+        print(f"yaw kI -> {state['yaw_ki']:.3f}")
+    elif row == 2:  # kD +/-0.005
+        state["yaw_kd"] = max(0.0, min(9.999, round(float(state.get("yaw_kd", 0.0)) + step * 0.005, 4)))
         state["yaw_pid_reset"] = True
-        print(f"yaw Kd -> {state['yaw_kd']:.2f}")
+        print(f"yaw kD -> {state['yaw_kd']:.3f}")
+    elif row == 3:  # kF +/-0.5 (signed straight feed-forward offset in deg)
+        state["yaw_kf"] = max(-90.0, min(90.0, round(float(state.get("yaw_kf", 0.0)) + step * 0.5, 2)))
+        state["yaw_pid_reset"] = True
+        print(f"yaw kF -> {state['yaw_kf']:+.1f}")
 
 
 def dashboard_axis_direction(axis_value: float) -> int:
@@ -1755,16 +1713,13 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
     if abs(servo_degrees - center_degrees) < float(STEERING_CENTER_SNAP_DEG):
         servo_degrees = center_degrees
 
-    # --- IMU yaw-rate closed loop (mode "off" = no-op passthrough = baseline) ---
-    # The open-loop pushback/settle kick has been removed; the IMU loop now owns
-    # drift correction. When engaged it REPLACES the open-loop value above, feeding
-    # the raw model/joystick command into the PID. Disengaged (off / not moving /
-    # lidar override) it leaves the open-loop servo_degrees untouched.
+    # --- IMU yaw-rate closed-loop PIDF (mode "off" = no-op passthrough) ---
     if yaw_controller is not None and yaw_controller.mode != "off":
         # apply the live-tuned gains (dashboard TUNE page) and reset on any change
         yaw_controller.kp = float(state.get("yaw_kp", 0.0))
         yaw_controller.ki = float(state.get("yaw_ki", 0.0))
         yaw_controller.kd = float(state.get("yaw_kd", 0.0))
+        yaw_controller.kf = float(state.get("yaw_kf", 0.0))
         if state.get("yaw_pid_reset"):
             yaw_controller.reset()
             state["yaw_pid_reset"] = False
@@ -1776,15 +1731,14 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
         if imu_reader is not None and speed_mps < 0.05:
             imu_reader.note_stationary()   # stopped -> true yaw is 0, learn out the residual bias
         measured_yaw = imu_reader.get_yaw() if imu_fresh else 0.0
-        # No IMU correction in REVERSE -- yaw-rate feedback inverts driving backward,
-        # so just keep plain open-loop steering (+17D trim) there.
+        # No IMU correction in REVERSE -- yaw-rate feedback inverts driving backward.
         allow = (
             imu_fresh
             and not state.get("lidar_override_active", False)
             and state.get("gear_mode") != "R"
         )
         pid_servo = yaw_controller.compute(raw_command, measured_yaw, speed_mps, dt, allow=allow)
-        if yaw_controller.engaged:
+        if getattr(yaw_controller, "override_active", yaw_controller.engaged):
             servo_degrees = clamp_servo_degrees(pid_servo)
         state["yaw_rate_dps"] = measured_yaw
         state["yaw_pid_engaged"] = yaw_controller.engaged
@@ -1974,15 +1928,14 @@ def run(model_choice=None, inference_host=None):
     gps_reader = GpsReader()
     gps_reader.start()
 
-    # IMU yaw-rate closed-loop steering (MG24 on the GPIO UART). Only opens the
-    # serial port when armed; mode "off" leaves steering exactly open-loop.
+    # IMU yaw-rate closed-loop PIDF steering (MG24 on the GPIO UART). Only opens the
+    # serial port when armed; mode "off" leaves steering open-loop.
     yaw_controller = YawController(
         mode=STEERING_YAW_PID_MODE,
-        kp=STEERING_YAW_PID_KP, ki=STEERING_YAW_PID_KI, kd=STEERING_YAW_PID_KD,
-        curvature_coeffs=STEERING_YAW_PID_CURVATURE_COEFFS,
-        lff_deg=STEERING_YAW_PID_LFF_DEG,
-        rff_deg=STEERING_YAW_PID_RFF_DEG,
-        side_dwell_sec=STEERING_YAW_PID_SIDE_DWELL_SEC,
+        kp=STEERING_YAW_PID_KP,
+        ki=STEERING_YAW_PID_KI,
+        kd=STEERING_YAW_PID_KD,
+        kf=STEERING_YAW_PID_KF,
         ref_speed_mps=STEERING_YAW_PID_REF_SPEED_MPS,
         max_correction_deg=STEERING_YAW_PID_MAX_CORRECTION_DEG,
         straight_band_deg=STEERING_YAW_PID_STRAIGHT_BAND_DEG,
@@ -1995,14 +1948,17 @@ def run(model_choice=None, inference_host=None):
         imu_reader = ImuReader(STEERING_YAW_PID_PORT, STEERING_YAW_PID_BAUD,
                                axis=STEERING_YAW_PID_AXIS, sign=STEERING_YAW_PID_YAW_SIGN)
         if imu_reader.start():
-            print(f"Yaw-rate PID steering ENABLED (mode={STEERING_YAW_PID_MODE}, "
-                  f"LFF={yaw_controller.lff:.1f}/RFF={yaw_controller.rff:.1f}deg) on {STEERING_YAW_PID_PORT}.")
+            print(
+                f"Yaw-rate PIDF steering ENABLED (mode={STEERING_YAW_PID_MODE}, "
+                f"kP={yaw_controller.kp:.2f}, kI={yaw_controller.ki:.3f}, "
+                f"kD={yaw_controller.kd:.3f}, kF={yaw_controller.kf:+.1f}) on {STEERING_YAW_PID_PORT}."
+            )
         else:
-            print("Yaw-rate PID: IMU failed to start; falling back to OPEN-LOOP steering.")
+            print("Yaw-rate PIDF: IMU failed to start; falling back to OPEN-LOOP steering.")
             yaw_controller.mode = "off"
             imu_reader = None
     else:
-        print("Yaw-rate PID steering OFF (open-loop). Set STEERING_YAW_PID_MODE=straight|full to enable.")
+        print("Yaw-rate PIDF steering OFF (open-loop). Set STEERING_YAW_PID_MODE=straight to enable.")
 
     jetson_client = AsyncJetsonSteeringClient(
         jetson_host,
@@ -2554,13 +2510,11 @@ def run(model_choice=None, inference_host=None):
                     camera_fps=webcam_vision.camera_fps if webcam_vision is not None else 0.0,
                     system_status=get_system_status(state),
                     nav_status=latest_nav,
-                    steering_trim_delta_deg=state["steering_trim_delta_deg"],
-                    steering_trim_total_deg=state["steering_trim_total_deg"],
-                    steering_center_offset=state["steering_center_offset"],
                     tune_selected_row=state.get("tune_selected_row", 0),
                     yaw_kp=state.get("yaw_kp", 0.0),
                     yaw_ki=state.get("yaw_ki", 0.0),
                     yaw_kd=state.get("yaw_kd", 0.0),
+                    yaw_kf=state.get("yaw_kf", 0.0),
                     yaw_rate_dps=state.get("yaw_rate_dps", 0.0),
                     yaw_pid_correction_deg=state.get("yaw_pid_correction_deg", 0.0),
                     yaw_pid_engaged=state.get("yaw_pid_engaged", False),

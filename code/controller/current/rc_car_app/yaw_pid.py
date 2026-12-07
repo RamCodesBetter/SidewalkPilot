@@ -1,17 +1,16 @@
-"""yaw_pid.py — closed-loop steering from the MG24 IMU yaw rate.
+"""yaw_pid.py — closed-loop PIDF steering from the MG24 IMU yaw rate.
 
 Two pieces:
   * ImuReader      — background thread that reads the MG24 gyro CSV on a serial
                      port (default /dev/ttyAMA3), filters the yaw axis, exposes
-                     the latest filtered yaw rate (deg/s, + = turning LEFT).
+                     the latest filtered yaw rate (deg/s).
   * YawController  — turns a commanded logical steering angle (0..180) into the
-                     angle to ACTUALLY send, by closing a PID loop on yaw rate.
+                     angle to ACTUALLY send, by closing a PIDF loop on yaw rate.
 
 Modes (set STEERING_YAW_PID_MODE in config):
-  "off"      -> passthrough: returns the commanded angle unchanged (exact baseline).
-  "straight" -> only acts near center: holds yaw=0 when you command ~90; turns pass through.
-  "full"     -> always acts: maps (commanded-90) to a target yaw rate (via the measured
-                curvature slope x speed) and drives the servo to track it on straights AND turns.
+  "off"      -> passthrough: returns the commanded angle unchanged.
+  "straight" -> only acts near center: holds yaw=0 around (center + kF) when
+                commanding near 90; turns pass through untouched.
 
 Sign convention: with the runtime yaw sign, measured yaw + = RIGHT rotation, - = LEFT.
 Standard PID error = target - measured: a LEFT drift (measured negative) yields a
@@ -130,132 +129,67 @@ class ImuReader:
 
 
 class YawController:
-    """PID on yaw rate. compute() returns the logical servo angle to actually send."""
+    """PIDF on yaw rate. compute() returns the logical servo angle to actually send."""
 
-    def __init__(self, mode="off", kp=0.0, ki=0.0, kd=0.0,
-                 curvature_coeffs=(0.0,), lff_deg=None, rff_deg=None,
+    def __init__(self, mode="off", kp=0.0, ki=0.0, kd=0.0, kf=0.0,
                  straight_band_deg=5.0, min_speed_mps=0.2,
                  center_deg=90.0, actuation_range_deg=180.0,
-                 side_dwell_sec=0.12,
                  ref_speed_mps=1.0, max_correction_deg=30.0):
         self.mode = mode
-        self.kp = kp
-        self.ki = ki
-        self.kd = kd
-        self.curv_coeffs = tuple(curvature_coeffs)   # curvature(x) quartic, ascending powers
-        self.lff = lff_deg                           # measured straight FF, last steer LEFT
-        self.rff = rff_deg                           # measured straight FF, last steer RIGHT
-        self.side_dwell_sec = side_dwell_sec         # stick must dwell on a side this long to count (anti-flick)
+        self.kp = float(kp)
+        self.ki = float(ki)
+        self.kd = float(kd)
+        self.kf = float(kf)                                        # straight feed-forward offset (deg)
         self.ref_speed = max(0.1, float(ref_speed_mps))            # speed the gains are tuned at
         self.max_correction = max(1.0, float(max_correction_deg))  # clamp on the PID correction (deg)
         self._speed_norm_floor = 0.3                 # don't divide by tiny speeds
         self._speed_norm_min = 0.3                   # clamp the speed-scale factor
         self._speed_norm_max = 2.0
-        self.straight_band = straight_band_deg
-        self.min_speed = min_speed_mps
-        self.center = center_deg
-        self.range = actuation_range_deg
+        self.straight_band = float(straight_band_deg)
+        self.min_speed = float(min_speed_mps)
+        self.center = float(center_deg)
+        self.range = float(actuation_range_deg)
         self._integral = 0.0
         self._prev_error = None
-        self._last_side = 1           # +1 = last steered right, -1 = left (wheel seating)
-        self._cand_side = 0           # side currently being held, pending the dwell
-        self._cand_dwell = 0.0        # seconds the candidate side has persisted
-        self.engaged = False          # for telemetry / dashboard
+        self.engaged = False          # True when closed-loop PID is actively correcting
+        self.override_active = False  # True when straight-hold FF or PIDF supplies the command
         self.last_target_yaw = 0.0
         self.last_correction = 0.0
-        # F = the open-loop straight angle = where curvature(x) crosses 0 (~109).
-        self.ff_center = self._solve_center()
-        if self.lff is None:                         # unmeasured -> fall back to the curvature root
-            self.lff = self.ff_center
-        if self.rff is None:
-            self.rff = self.ff_center
-
-    def _curvature(self, x):
-        """Predicted curvature (deg/m) at servo angle x, from the calib quartic."""
-        y = 0.0
-        for i, c in enumerate(self.curv_coeffs):
-            y += c * (x ** i)
-        return y
-
-    def _solve_center(self):
-        """Root of curvature(x)=0 in [0, range] -> the feed-forward straight angle."""
-        step = 0.5
-        prev_x = 0.0
-        prev_y = self._curvature(prev_x)
-        x = step
-        while x <= self.range:
-            y = self._curvature(x)
-            if (prev_y <= 0.0 <= y) or (y <= 0.0 <= prev_y):
-                return prev_x if y == prev_y else prev_x + (0.0 - prev_y) * (x - prev_x) / (y - prev_y)
-            prev_x, prev_y = x, y
-            x += step
-        return self.center   # no root in range -> fall back to geometric center
 
     def reset(self):
         self._integral = 0.0
         self._prev_error = None
         self.engaged = False
+        self.override_active = False
         self.last_correction = 0.0
 
     def compute(self, commanded_deg, measured_yaw_dps, speed_mps, dt, allow=True):
         """commanded_deg: model/joystick logical target (0..180).
         measured_yaw_dps: filtered yaw rate (+ = right). speed_mps: forward speed.
-        allow: external gate (autonomous-or-active-steering, no AEB/override/fault).
+        allow: external gate (fresh IMU, forward gear, no LiDAR override).
         Returns the logical angle to send to the servo."""
-        # Off / reverse / lidar-override -> exact passthrough (no F at all).
         if self.mode == "off" or not allow:
             self.reset()
             return commanded_deg
 
-        # Remember which way we last steered (wheel seating) for the hysteresis F.
-        # Persists across the straight hold + brief stops; only a real turn changes it.
-        # A side must DWELL past side_dwell_sec before it counts, so a flick / spring-back
-        # that briefly overshoots center to the far side can't flip _last_side (which
-        # would apply the wrong F and read 109<->119 backwards on release).
-        if commanded_deg > self.center + self.straight_band:
-            side = 1                # right
-        elif commanded_deg < self.center - self.straight_band:
-            side = -1               # left
-        else:
-            side = 0                # near center: keep whatever we last committed
-        if side == 0:
-            self._cand_side = 0
-            self._cand_dwell = 0.0
-        else:
-            if side == self._cand_side:
-                self._cand_dwell += max(0.0, dt)
-            else:
-                self._cand_side = side
-                self._cand_dwell = 0.0
-            if self._cand_dwell >= self.side_dwell_sec:
-                self._last_side = side
+        # Only hold straight near center; let real turns pass through untouched.
+        if abs(commanded_deg - self.center) > self.straight_band:
+            self.reset()
+            return commanded_deg
 
-        # FEED-FORWARD (F): start from the calibrated open-loop angle, PID only trims.
-        if self.mode == "straight":
-            # only hold near center; let real turns pass through untouched
-            if abs(commanded_deg - self.center) > self.straight_band:
-                self.reset()
-                return commanded_deg
-            target_yaw = 0.0
-            # right keeps the curvature root (~109); left bumps up to the higher
-            # left-approach center (~119) to cancel the hysteresis.
-            ff_servo = self.lff if self._last_side < 0 else self.rff
-        else:  # "full" -- shift the stick into the calibrated frame, read target off curvature(x)
-            ff_servo = _clamp(commanded_deg + (self.ff_center - self.center), 0.0, self.range)
-            target_yaw = self._curvature(ff_servo) * speed_mps          # deg/s the car should rotate
+        target_yaw = 0.0
+        ff_servo = _clamp(self.center + self.kf, 0.0, self.range)
 
-        # Below the engage speed: PRE-POSITION the wheels at F (so there's no left
-        # lurch on launch) but DON'T run the PID -- yaw is meaningless near-standstill,
-        # and the integral must not wind while stopped.
+        # Below the engage speed: pre-position at (center + kF) without running PID
+        # so gyro noise/bias at standstill never winds up the integral.
         if speed_mps < self.min_speed:
             self.reset()
+            self.override_active = True
             self.last_target_yaw = target_yaw
-            return _clamp(ff_servo, 0.0, self.range)
+            return ff_servo
 
-        error = target_yaw - measured_yaw_dps          # + = yawing left of target -> raise servo (steer right)
+        error = target_yaw - measured_yaw_dps          # + = yawing left -> raise servo (steer right)
 
-        # (B) anti-windup: cap the integral so ki*integral alone can't exceed the
-        # correction clamp -- no unbounded windup, behaviour stays repeatable.
         self._integral = self._integral + error * dt
         if self.ki > 0.0:
             i_limit = self.max_correction / self.ki
@@ -267,14 +201,13 @@ class YawController:
             deriv = (error - self._prev_error) / dt
         self._prev_error = error
 
-        # (A) speed-normalize: servo->yaw gain grows with speed, so scale the
-        # correction by ref_speed/speed (clamped) -> one gain holds across speeds.
         speed_norm = _clamp(self.ref_speed / max(speed_mps, self._speed_norm_floor),
                             self._speed_norm_min, self._speed_norm_max)
 
         out = (self.kp * error + self.ki * self._integral + self.kd * deriv) * speed_norm
-        out = _clamp(out, -self.max_correction, self.max_correction)   # (B) correction clamp
+        out = _clamp(out, -self.max_correction, self.max_correction)
         self.engaged = True
+        self.override_active = True
         self.last_target_yaw = target_yaw
         self.last_correction = out
         return _clamp(ff_servo + out, 0.0, self.range)

@@ -714,21 +714,21 @@ class DashboardRenderer:
         self._draw_text_row(3, ["/", *in_cells, "|", *out_cells], TEXT_ORANGE, y_offset_px)
 
     def _draw_tuning_page(self, payload: Dict[str, object], y_offset_px: int = 0):
-        # TUNE page. D-pad up/down picks the row (white), left/right dec/inc.
-        #   DELT : +/- N N     center trim (deg)
-        #   kP   :  d d d. d   yaw Kp   (dot after 3rd digit)
-        #   kI   :  d d. d d   yaw Ki   (dot after 2nd digit)
-        #   kD   :  d. d d d   yaw Kd   (dot after 1st digit)
-        delta = float(payload.get("steering_trim_delta_deg", 0.0))
+        # TUNE page (PIDF). D-pad up/down picks the row (white), left/right dec/inc.
+        #   kP :    d d. d d   yaw kP (dd.dd)
+        #   kI :    d. d d d   yaw kI (d.ddd)
+        #   kD :    d. d d d   yaw kD (d.ddd)
+        #   kF :  +/- d d. d   yaw kF (+/-dd.d)
         kp = min(99.99, max(0.0, float(payload.get("yaw_kp", 0.0))))
-        ki = min(99.99, max(0.0, float(payload.get("yaw_ki", 0.0))))
+        ki = min(9.999, max(0.0, float(payload.get("yaw_ki", 0.0))))
         kd = min(9.999, max(0.0, float(payload.get("yaw_kd", 0.0))))
+        kf = min(99.9, max(-99.9, float(payload.get("yaw_kf", 0.0))))
         selected = max(0, min(3, int(payload.get("tune_selected_row", 0))))
         rows = [
-            (["D", "E", "L", "T", ":", *self._signed_two_digit_cells(delta)], TEXT_CYAN),
             (["k", "P", ":", " ", *self._gain_cells(f"{kp:05.2f}")], ARROW_YELLOW),
-            (["k", "I", ":", " ", *self._gain_cells(f"{ki:05.2f}")], TEXT_GREEN),
+            (["k", "I", ":", " ", *self._gain_cells(f"{ki:05.3f}")], TEXT_GREEN),
             (["k", "D", ":", " ", *self._gain_cells(f"{kd:05.3f}")], TEXT_ORANGE),
+            (["k", "F", ":", " ", *self._signed_dd_d(kf)], TEXT_CYAN),
         ]
         for panel_row, (cells, color) in enumerate(rows):
             if panel_row == selected:
@@ -1037,9 +1037,6 @@ def main():
     camera_fps = 0.0
     system_status = "GOOD"
     nav_status: Dict[str, object] = {}
-    steering_trim_delta_deg = 0.0
-    steering_trim_total_deg = 90.0
-    steering_center_offset = 0.0
     tune_selected_row = 0
     autonomy_cause_code = ""
     autonomy_distance_m = 0.0
@@ -1048,6 +1045,7 @@ def main():
     yaw_kp = 0.0
     yaw_ki = 0.0
     yaw_kd = 0.0
+    yaw_kf = 0.0
     receiver_start_time = time.monotonic()
     last_packet_time = time.monotonic()
     have_received_payload = False
@@ -1112,9 +1110,6 @@ def main():
                 "camera_fps": camera_fps,
                 "system_status": status_override or system_status,
                 "nav_status": nav_status,
-                "steering_trim_delta_deg": steering_trim_delta_deg,
-                "steering_trim_total_deg": steering_trim_total_deg,
-                "steering_center_offset": steering_center_offset,
                 "tune_selected_row": tune_selected_row,
                 "autonomy_cause_code": autonomy_cause_code,
                 "autonomy_distance_m": autonomy_distance_m,
@@ -1123,6 +1118,7 @@ def main():
                 "yaw_kp": yaw_kp,
                 "yaw_ki": yaw_ki,
                 "yaw_kd": yaw_kd,
+                "yaw_kf": yaw_kf,
             },
             notification_rows,
         )
@@ -1177,9 +1173,6 @@ def main():
         nonlocal camera_fps
         nonlocal system_status
         nonlocal nav_status
-        nonlocal steering_trim_delta_deg
-        nonlocal steering_trim_total_deg
-        nonlocal steering_center_offset
         nonlocal tune_selected_row
         nonlocal autonomy_cause_code
         nonlocal autonomy_distance_m
@@ -1188,6 +1181,7 @@ def main():
         nonlocal yaw_kp
         nonlocal yaw_ki
         nonlocal yaw_kd
+        nonlocal yaw_kf
         nonlocal telemetry_stale_reported
 
         if payload.get("shutdown"):
@@ -1239,19 +1233,7 @@ def main():
         raw_nav_status = payload.get("nav_status", nav_status)
         if isinstance(raw_nav_status, dict):
             nav_status = dict(raw_nav_status)
-        steering_trim_delta_deg = max(
-            -180.0,
-            min(180.0, float(payload.get("steering_trim_delta_deg", steering_trim_delta_deg))),
-        )
-        steering_trim_total_deg = max(
-            0.0,
-            min(180.0, float(payload.get("steering_trim_total_deg", steering_trim_total_deg))),
-        )
-        steering_center_offset = max(
-            -1.0,
-            min(1.0, float(payload.get("steering_center_offset", steering_center_offset))),
-        )
-        tune_selected_row = max(0, min(4, int(payload.get("tune_selected_row", tune_selected_row))))
+        tune_selected_row = max(0, min(3, int(payload.get("tune_selected_row", tune_selected_row))))
         autonomy_cause_code = str(payload.get("autonomy_cause_code", autonomy_cause_code))[:3]
         autonomy_distance_m = float(payload.get("autonomy_distance_m", autonomy_distance_m))
         autonomy_interv_per_km = float(payload.get("autonomy_interv_per_km", autonomy_interv_per_km))
@@ -1259,6 +1241,7 @@ def main():
         yaw_kp = max(0.0, float(payload.get("yaw_kp", yaw_kp)))
         yaw_ki = max(0.0, float(payload.get("yaw_ki", yaw_ki)))
         yaw_kd = max(0.0, float(payload.get("yaw_kd", yaw_kd)))
+        yaw_kf = max(-99.9, min(99.9, float(payload.get("yaw_kf", yaw_kf))))
         renderer.set_brightness(brightness_percent)
         notification = payload.get("dashboard_notification")
         if isinstance(notification, dict):

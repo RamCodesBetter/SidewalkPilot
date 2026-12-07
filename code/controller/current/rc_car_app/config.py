@@ -98,30 +98,15 @@ CONTROL_LOOP_HZ = 50
 STEERING_SERVO_MIN_PULSE_US = 1000
 STEERING_SERVO_MAX_PULSE_US = 2000
 STEERING_SERVO_ACTUATION_RANGE_DEG = 180
-STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG = float(
-    os.environ.get("RC_CAR_STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG", "48.812")
-)
-STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG = float(
-    os.environ.get("RC_CAR_STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG", "131.188")
-)
-STEERING_SERVO_CENTER_OFFSET = float(
-    os.environ.get(
-        "RC_CAR_STEERING_SERVO_CENTER_OFFSET",
-        str(17.0 / (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)),  # DELT center trim = +17deg (Ram, 2026-07-18)
-    )
-)
-STEERING_SERVO_CENTER_PRELOAD = 0.0
-STEERING_SERVO_CENTER_PRELOAD_WINDOW = 0.0
 # Servo angles within this many degrees of center snap to exactly center.
 # Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the
 # input deadzone already handles stick jitter near center.
 STEERING_CENTER_SNAP_DEG = float(os.environ.get("RC_CAR_STEERING_CENTER_SNAP_DEG", "0.5"))
 
-# --- IMU yaw-rate closed-loop steering (MG24 on /dev/ttyAMA3) ---
-# Direction-dependent feed-forward plus PID correction. Default "straight" = hold
-# yaw=0 when commanding near center (turns pass through open-loop). "full" = also
-# track turns. "off" = no IMU. The integral term corrects residual steady-state
-# error around the measured feed-forward; Kp controls response and Kd adds damping.
+# --- IMU yaw-rate closed-loop PIDF steering (MG24 on /dev/ttyAMA3) ---
+# Clean PIDF with IMU: default "straight" holds yaw=0 near center around (90 + kF)
+# and lets turns pass through open-loop. "off" = no IMU. All PIDF values start at 0
+# and can be live-tuned from the dashboard TUNE page (V1H3).
 STEERING_YAW_PID_MODE = "straight"
 STEERING_YAW_PID_PORT = "/dev/ttyAMA3"
 STEERING_YAW_PID_BAUD = 115200
@@ -131,61 +116,19 @@ STEERING_YAW_PID_AXIS = 2  # 0=X 1=Y 2=Z (yaw)
 # gyro is inverted vs the controller's assumption -> flip it. If a future test shows
 # the correction still pushes INTO the drift, set this back to +1.0.
 STEERING_YAW_PID_YAW_SIGN = -1.0
-# Ram-set gains (2026-07-07): stronger P plus a small I term to hold the line. A pull
-# with centered steering does not establish one cause; motor balance, linkage geometry,
-# wheel loading, surface slope, servo mapping, and trim remain separate candidates.
-# The anti-windup clamp bounds integral growth. If deceleration exposes a correction
-# lurch, reduce Ki and repeat the same controlled test.
-STEERING_YAW_PID_KP = 2.15
-STEERING_YAW_PID_KI = 0.20
-STEERING_YAW_PID_KD = 0.05
-# Curvature quartic from calibration: curvature(x) [deg/m] vs servo angle x, ascending
-# powers c0..c4. Its root (curvature=0) is the open-loop straight angle (~109); full
-# mode also reads target curvature from it. These coefficients came from a local
-# calibration run; its raw CSV is not a tracked publication artifact.
-STEERING_YAW_PID_CURVATURE_COEFFS = (69.59605, -0.242301, -0.0077307, 4.86308e-5, -1.02946e-7)
-# Direction-dependent straight-angle feed-forwards. LFF = straight servo angle when
-# the last steer was LEFT; RFF = when last steer was RIGHT (picked by _last_side).
-# Reverted (2026-07-08, Ram) to the ff_calibrate.py measured straight angles: the
-# open-loop command uses the calibrated angle and the PID corrects around it.
-STEERING_YAW_PID_LFF_DEG = 119.5   # measured (left-approach)
-STEERING_YAW_PID_RFF_DEG = 107.8   # measured (right-approach)
-# A side only counts as "the last steer" once the stick DWELLS there this long.
-# Kills flick / spring-back overshoot: on a quick release the stick briefly crosses
-# center to the opposite side; without this dwell that transient flips the hysteresis
-# F to the wrong value (109<->119 backwards). Real turns dwell well past this.
-STEERING_YAW_PID_SIDE_DWELL_SEC = 0.12
-# (A) Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a
+STEERING_YAW_PID_KP = 0.0
+STEERING_YAW_PID_KI = 0.0
+STEERING_YAW_PID_KD = 0.0
+STEERING_YAW_PID_KF = 0.0
+# Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a
 # fixed kP is too hot fast / sluggish slow. The loop scales the correction by
-# REF_SPEED/speed (clamped) so ONE gain holds across speeds. REF = the speed you tune at.
+# REF_SPEED/speed (clamped) so one gain holds across speeds.
 STEERING_YAW_PID_REF_SPEED_MPS = 1.0
-# (B) Hard cap on the PID correction (deg off the feed-forward center). Bounds rail-slam
+# Hard cap on the PID correction (deg off the feed-forward center). Bounds rail-slam
 # and, with integral clamping, kills windup so behaviour is repeatable run to run.
 STEERING_YAW_PID_MAX_CORRECTION_DEG = 30.0
 STEERING_YAW_PID_STRAIGHT_BAND_DEG = 5.0    # |cmd-90| within this -> hold yaw=0; beyond -> passthrough
-                                            # (keep small: a wide band makes the loop fight your TURNS,
-                                            #  e.g. at servo 70 it tried to cancel the yaw you commanded -> wag)
-STEERING_YAW_PID_MIN_SPEED_MPS = 0.05       # below this the loop disengages. 0.05 = the clean handoff
-                                            # with the gyro bias auto-zero (which runs below 0.05 m/s);
-                                            # going lower would let the loop engage while bias is still
-                                            # being learned -> corrupts the zero. Top speed ~1.48 m/s.
-
-# --- Live-tunable steering overrides (written by the on-device tuning page) ---
-# steering_tune.json IS the persisted defaults: if present it overrides the four
-# values above, so an on-device SAVE survives restarts. Delete the file to
-# revert to the code defaults above.
-import json as _json
-STEERING_TUNE_PATH = os.path.join(os.path.dirname(__file__), "steering_tune.json")
-try:
-    with open(STEERING_TUNE_PATH) as _tune_f:
-        _tune = _json.load(_tune_f)
-    if isinstance(_tune, dict):
-        if "trim_delta_deg" in _tune:
-            STEERING_SERVO_CENTER_OFFSET = float(_tune["trim_delta_deg"]) / (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
-except FileNotFoundError:
-    pass
-except Exception as _tune_exc:
-    print(f"steering_tune.json ignored ({_tune_exc})")
+STEERING_YAW_PID_MIN_SPEED_MPS = 0.05       # below this the PID disengages (handoff with gyro auto-zero)
 
 # Reduce the stronger side below 1.0 if the car pulls while steering is centered.
 LEFT_MOTOR_PWM_SCALE = 1.0
@@ -356,16 +299,12 @@ def create_state():
     return {
         "steer": 0.0,
         "steering_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,
-        "steering_trim_delta_deg": STEERING_SERVO_CENTER_OFFSET * (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0),
         "tune_selected_row": 0,
-        "tune_saved_flash_until": 0.0,
-        "steering_trim_total_deg": (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)
-        + (STEERING_SERVO_CENTER_OFFSET * (STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0)),
-        "steering_center_offset": STEERING_SERVO_CENTER_OFFSET,
-        # Live-tunable yaw PID gains (dashboard TUNE page). Start at config values (0).
+        # Live-tunable yaw PIDF gains (dashboard TUNE page). Start at config values (0).
         "yaw_kp": float(STEERING_YAW_PID_KP),
         "yaw_ki": float(STEERING_YAW_PID_KI),
         "yaw_kd": float(STEERING_YAW_PID_KD),
+        "yaw_kf": float(STEERING_YAW_PID_KF),
         "yaw_pid_reset": False,
         "steering_effective_servo_deg": STEERING_SERVO_ACTUATION_RANGE_DEG / 2.0,
         "_jon_result_sequence": 0,
