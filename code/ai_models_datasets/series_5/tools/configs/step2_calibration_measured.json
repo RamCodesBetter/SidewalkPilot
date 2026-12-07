@@ -108,27 +108,27 @@
     "origin": "camera_ground_point",
     "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
     "ground_image": "ground_pose.jpg",
-    "ground_image_sha256": "c2cf267e74b96cc9024b70c663c23597bd28fd6f68168ffefd1b0042177a2367",
-    "camera_height_m": 0.1938,
+    "ground_image_sha256": "7200ad25bd442b8bcb55ec9051123ee5c9a12a54d3efcc33688a20bea6bd3ba2",
+    "camera_height_m": 0.194,
     "camera_pos_ground_m": [
-      0.0186,
-      -0.1938,
-      -0.0057
+      0.0012,
+      -0.194,
+      0.0154
     ],
-    "pitch_deg": 24.69,
-    "roll_deg": 1.07,
-    "yaw_deg": 0.23,
+    "pitch_deg": 24.65,
+    "roll_deg": 0.74,
+    "yaw_deg": 1.01,
     "rvec": [
-      0.43081370903627597,
-      -0.008331723875508786,
-      -0.021105549672708505
+      0.4301141056453392,
+      -0.02046255090367666,
+      -0.017811904904362713
     ],
     "tvec": [
-      -0.015021642654813334,
-      0.17405670022887704,
-      0.08604888902292245
+      0.0016292816395779338,
+      0.18273567530856497,
+      0.06691018806742013
     ],
-    "mean_reprojection_error_px": 0.249
+    "mean_reprojection_error_px": 0.284
   },
   "vehicle": {
     "chassis": "Yahboom Ackermann 520M",
@@ -138,7 +138,7 @@
     "wheel_diameter_measured": true,
     "wheelbase_m": 0.23,
     "wheelbase_measured": true,
-    "camera_forward_from_rear_axle_m": 0.195,
+    "camera_forward_from_rear_axle_m": 0.1975,
     "camera_offset_measured": true,
     "safety_margin_m": 0.06,
     "total_inflation_radius_m": 0.1575
