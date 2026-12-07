@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SidewalkPilot | Step 4 Pure Pursuit &amp; Throttle Viewer</title>
+  <link rel="stylesheet" href="assets/step4-control.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SidewalkPilot <span>/ Step 4: Pure Pursuit Steering &amp; Deterministic Throttle</span></h1>
+      <p id="scope">Fixed SidewalkPilot-v5.D · Step 3 waypoints → rear-axle Pure Pursuit (Decision 14) + normalized throttle policy (Decision 15)</p>
+    </div>
+    <div class="header-meta">
+      <span class="pill" id="frame-pill">Frame</span>
+      <span class="pill" id="steer-pill">Logical Steer</span>
+      <span class="pill" id="throttle-pill">Throttle</span>
+      <span class="pill" id="timing-pill">Stage ms</span>
+    </div>
+  </header>
+
+  <div id="status-banner" class="status-banner"></div>
+
+  <main>
+    <div class="toolbar">
+      <div class="actions">
+        <button id="prev" class="icon" title="Previous frame (Left Arrow)" aria-label="Previous frame"><i data-lucide="chevron-left"></i></button>
+        <input id="position" type="number" min="1" value="1" aria-label="Frame number">
+        <span id="total">/ 30</span>
+        <button id="next" class="icon" title="Next frame (Right Arrow)" aria-label="Next frame"><i data-lucide="chevron-right"></i></button>
+      </div>
+
+      <div class="filters" id="filter-bar" role="group" aria-label="Frame filter"></div>
+
+      <label class="slider" title="Pure Pursuit look-ahead circle radius from rear axle">
+        Look-ahead L<sub>d</sub>
+        <input type="range" id="ld-slider" min="50" max="200" step="5" value="100">
+        <output id="ld-out">1.00 m</output>
+      </label>
+
+      <fieldset class="modes" aria-label="Throttle policy mode">
+        <label><input type="radio" name="throttle-mode" value="adaptive_deterministic" checked>Adaptive throttle</label>
+        <label><input type="radio" name="throttle-mode" value="fixed_low">Fixed low (0.35)</label>
+      </fieldset>
+
+      <label class="slider" title="Physical front-wheel angle at logical 0/180 (update after SysId)">
+        Max lock δ<sub>max</sub>
+        <input type="range" id="lock-slider" min="18" max="32" step="1" value="25">
+        <output id="lock-out">25°</output>
+      </label>
+
+      <label class="slider">
+        Mask
+        <input type="range" id="mask-opacity" min="0" max="100" value="22">
+        <output id="mask-alpha">22%</output>
+      </label>
+
+      <label class="check-toggle">
+        <input type="checkbox" id="show-wheels" checked>
+        Swept wheels
+      </label>
+    </div>
+
+    <div class="meta-bar">
+      <span id="filename"></span>
+      <div class="legend">
+        <span class="legend-item"><i class="swatch path-ok"></i>Step 3 path</span>
+        <span class="legend-item"><i class="swatch arc"></i>Pure Pursuit Ackermann arc</span>
+        <span class="legend-item"><i class="swatch target"></i>Look-ahead target (x<sub>t</sub>, y<sub>rear</sub>)</span>
+        <span class="legend-item"><i class="swatch circle"></i>L<sub>d</sub> circle (rear axle)</span>
+        <span class="legend-item"><i class="swatch safe"></i>Safe free</span>
+        <span class="legend-item"><i class="swatch margin"></i>15.75 cm margin</span>
+      </div>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <div class="pane-heading">
+          <strong>Camera View + Projected Pure Pursuit Arc</strong>
+          <span class="sub" id="cam-sub">Drag L<sub>d</sub> to see how look-ahead shifts the turning arc live</span>
+        </div>
+        <div class="stage-cam">
+          <div class="cam-box" id="cam-box">
+            <img id="img-cam" alt="Original camera frame">
+            <img id="img-cam-mask" class="layer" alt="Step 1 cleaned mask">
+            <canvas id="canvas-cam"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-heading">
+          <strong>Metric BEV (5.0 m × 5.0 m) + Rear-Axle Look-Ahead Circle</strong>
+          <span class="sub" id="bev-sub">Rear axle sits 19.75 cm behind camera ground origin</span>
+        </div>
+        <div class="stage-bev">
+          <div class="bev-box" id="bev-box">
+            <canvas id="canvas-bev-data"></canvas>
+            <canvas id="canvas-bev-ui"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="control-grid">
+      <section class="card">
+        <h2>Pure Pursuit Steering <span>Decision 14 · 0=L · 90=C · 180=R</span></h2>
+        <div class="gauge-wrap">
+          <canvas id="steer-gauge" width="220" height="126"></canvas>
+          <div class="steer-big" id="steer-big">90.0°</div>
+          <div class="steer-sub" id="steer-sub">wheel δ = 0.0° · κ = 0.00 /m · R = ∞</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Deterministic Throttle Policy <span>Decision 15 · LiDAR AEB independent</span></h2>
+        <div class="factor-list" id="factor-list"></div>
+        <div class="throttle-summary">
+          <div>
+            <div style="font-size:11px;color:var(--muted)">NORMALIZED THROTTLE (0.0–1.0)</div>
+            <div class="big" id="throttle-big">0.00</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:11px;color:var(--muted)">REF MOTOR PWM (0.55–1.0)</div>
+            <div class="big" id="pwm-big">0.00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Target &amp; Contract Diagnostics <span id="ctrl-id-label"></span></h2>
+        <div class="stat-grid" id="ctrl-stats"></div>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:12px">
+      <h2>50 Hz Closed-Loop Kinematic Bicycle Verification <span>Wheelbase L = 0.230 m · Rate limit 360°/s (7.2°/tick) · Offline sim</span></h2>
+      <table class="sim-table">
+        <thead>
+          <tr>
+            <th>Test Scenario</th>
+            <th>Look-ahead L<sub>d</sub></th>
+            <th>Speed</th>
+            <th>Goal Reached</th>
+            <th>Max Cross-Track</th>
+            <th>Final Cross-Track</th>
+            <th>Max Logical Step / 20 ms</th>
+          </tr>
+        </thead>
+        <tbody id="sim-tbody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="assets/lucide.min.js"></script>
+  <script src="data/manifest.js"></script>
+  <script src="assets/step4-control.js"></script>
+</body>
+</html>
