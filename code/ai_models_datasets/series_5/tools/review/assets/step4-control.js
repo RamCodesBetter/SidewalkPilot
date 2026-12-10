@@ -470,11 +470,20 @@
     const dir = logical > 91 ? 'RIGHT' : (logical < 89 ? 'LEFT' : 'STRAIGHT');
     el('steer-big').textContent = `${logical.toFixed(1)}° (${dir})`;
     const rStr = live.steering.radius ? `${live.steering.radius.toFixed(2)} m` : '∞';
-    el('steer-sub').textContent = `wheel δ = ${live.steering.wheelClamped >= 0 ? '+' : ''}${live.steering.wheelClamped.toFixed(1)}° · κ = ${live.steering.curvature >= 0 ? '+' : ''}${live.steering.curvature.toFixed(2)} /m · R = ${rStr}${live.steering.saturated ? ' [SATURATED]' : ''}`;
+    const sign = v => (v >= 0 ? '+' : '');
+    const wheelRad = live.steering.wheelClamped * Math.PI / 180;
+    const kRad = live.steering.curvature;
+    const kDeg = kRad * 180 / Math.PI;
+    el('steer-sub').textContent = `wheel δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad) · κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m) · R = ${rStr}${live.steering.saturated ? ' [SATURATED]' : ''}`;
   }
 
   function renderControlCards(frame, live) {
     drawSteerGauge(live);
+
+    const sign = v => (v >= 0 ? '+' : '');
+    const wheelRad = live.steering.wheelClamped * Math.PI / 180;
+    const kRad = live.steering.curvature;
+    const kDeg = kRad * 180 / Math.PI;
 
     // Throttle bars
     const f = live.throttle.factors;
@@ -502,9 +511,11 @@
     const boxes = [
       { k: 'Control State', v: live.valid ? 'DRIVE (ACTIVE)' : 'CONTROLLED STOP', cls: live.valid ? '' : 'bad' },
       { k: 'Target Match', v: t ? t.mode.replace(/_/g, ' ') : (live.stop_reason || 'invalid') },
-      { k: 'Target Lateral x_t', v: t ? `${t.lateral_m >= 0 ? '+' : ''}${t.lateral_m.toFixed(3)} m` : '—' },
+      { k: 'Target Lateral x_t', v: t ? `${sign(t.lateral_m)}${t.lateral_m.toFixed(3)} m` : '—' },
       { k: 'Target Rear-Axle y', v: t ? `${t.forward_from_rear_axle_m.toFixed(2)} m (L_eff ${t.effLd.toFixed(2)} m)` : '—' },
-      { k: 'Normalized Steer', v: `${live.steering.norm >= 0 ? '+' : ''}${live.steering.norm.toFixed(3)} [-1..+1]` },
+      { k: 'Curvature κ', v: `${sign(kRad)}${kRad.toFixed(3)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m)` },
+      { k: 'Wheel Angle δ', v: `${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(2)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad)` },
+      { k: 'Normalized Steer', v: `${sign(live.steering.norm)}${live.steering.norm.toFixed(3)} [-1..+1]` },
       { k: 'Throttle Mode', v: live.throttle.mode === 'fixed_low' ? 'Fixed low (0.35)' : 'Adaptive deterministic' },
     ];
     el('ctrl-stats').innerHTML = boxes.map(b =>
@@ -513,7 +524,7 @@
 
     // Update header pills & banner live
     const sp = el('steer-pill');
-    sp.textContent = `Steer ${live.steering.logicalDeg.toFixed(1)}° (δ ${live.steering.wheelClamped >= 0 ? '+' : ''}${live.steering.wheelClamped.toFixed(1)}°)`;
+    sp.textContent = `Steer ${live.steering.logicalDeg.toFixed(1)}° (δ ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(2)} rad)`;
     sp.className = 'pill ' + (live.valid ? (live.steering.saturated ? 'warn' : 'ok') : 'bad');
 
     const tp = el('throttle-pill');
@@ -523,7 +534,7 @@
     const banner = el('status-banner');
     if (live.valid) {
       banner.className = 'status-banner';
-      banner.textContent = `PURE PURSUIT ACTIVE · L_d = ${live.ldReq.toFixed(2)} m · Logical steering = ${live.steering.logicalDeg.toFixed(1)}° (wheel δ = ${live.steering.wheelClamped >= 0 ? '+' : ''}${live.steering.wheelClamped.toFixed(1)}°, κ = ${live.steering.curvature >= 0 ? '+' : ''}${live.steering.curvature.toFixed(2)} /m) · Normalized throttle = ${live.throttle.norm.toFixed(2)} (ref ${live.throttle.pwm.toFixed(2)} PWM) · Calibrated pitch ${cal.extrinsics.pitch_deg}°`;
+      banner.textContent = `PURE PURSUIT ACTIVE · L_d = ${live.ldReq.toFixed(2)} m · Logical steering = ${live.steering.logicalDeg.toFixed(1)}° (wheel δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(3)} rad, κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m / ${sign(kDeg)}${kDeg.toFixed(1)}°/m) · Normalized throttle = ${live.throttle.norm.toFixed(2)} (ref ${live.throttle.pwm.toFixed(2)} PWM) · Calibrated pitch ${cal.extrinsics.pitch_deg}°`;
     } else {
       banner.className = 'status-banner invalid';
       banner.textContent = `CONTROLLED STOP (Decision 15 & 17) — Reason: ${live.stop_reason} · Commanding logical steering 90.0° and throttle 0.00.`;
