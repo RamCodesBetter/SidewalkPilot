@@ -98,13 +98,13 @@ CONTROL_LOOP_HZ = 50
 STEERING_SERVO_MIN_PULSE_US = 1000
 STEERING_SERVO_MAX_PULSE_US = 2000
 STEERING_SERVO_ACTUATION_RANGE_DEG = 180
-# Equal-curvature 3-point steering map (2026-12-10 SysId + live driving log):
-#   logical 0   (max left)  -> physical 46.0 deg   (-102 deg/m)
-#   logical 90  (straight)  -> physical 108.0 deg  (true rolling straight)
-#   logical 180 (max right) -> physical 178.0 deg  (+100 deg/m)
-STEERING_SERVO_LEFT_LIMIT_DEG = 46.0
+# Equal-curvature 3-point steering map (2026-12-10 SysId + donut/straight log):
+#   logical 0   (max left)  -> physical 28.0 deg   (~ -158 deg/s)
+#   logical 90  (straight)  -> physical 108.0 deg  (mean_yaw -0.56 dps, mean_cor +0.59 deg)
+#   logical 180 (max right) -> physical 176.0 deg  (~ +158 deg/s)
+STEERING_SERVO_LEFT_LIMIT_DEG = 28.0
 STEERING_SERVO_CENTER_DEG = 108.0
-STEERING_SERVO_RIGHT_LIMIT_DEG = 178.0
+STEERING_SERVO_RIGHT_LIMIT_DEG = 176.0
 # Servo angles within this many degrees of center snap to exactly center.
 # Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the
 # input deadzone already handles stick jitter near center.
@@ -124,12 +124,13 @@ STEERING_YAW_PID_AXIS = 2  # 0=X 1=Y 2=Z (yaw)
 # gyro is inverted vs the controller's assumption -> flip it. If a future test shows
 # the correction still pushes INTO the drift, set this back to +1.0.
 STEERING_YAW_PID_YAW_SIGN = -1.0
-STEERING_YAW_PID_KP = 0.35
-STEERING_YAW_PID_KI = 0.150
+STEERING_YAW_PID_KP = 0.55
+STEERING_YAW_PID_KI = 0.250
 STEERING_YAW_PID_KD = 0.0
 STEERING_YAW_PID_KF = 0.0
-# Stationary backlash kS disabled (0.0); let gentle IMU PI around C=108.0 deg trim rolling slop.
-STEERING_YAW_PID_KS_DEG = 0.0
+# Rolling linkage backlash half-width in physical servo deg (measured from steady straight
+# segments after left vs right turns: +/-2.1 logical deg ~= +/-2.0 physical deg).
+STEERING_YAW_PID_KS_DEG = 2.0
 STEERING_YAW_PID_SIDE_DWELL_SEC = 0.12  # turn must persist this long to flip backlash side
 # Cooldown after releasing a turn before PID engages so leftover turn momentum decays
 # naturally instead of causing a violent opposite-direction counter-whip.

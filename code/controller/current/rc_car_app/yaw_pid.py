@@ -37,7 +37,7 @@ class ImuReader:
     """Background reader for the MG24 gyro stream `gx,gy,gz` (deg/s, bias-corrected
     by the firmware). Mirrors the LidarParser/GpsReader thread pattern."""
 
-    def __init__(self, port="/dev/ttyAMA3", baud=115200, axis=2, sign=1.0, median=5, ema=0.3):
+    def __init__(self, port="/dev/ttyAMA3", baud=115200, axis=2, sign=1.0, median=3, ema=0.45):
         self.port = port
         self.baud = baud
         self.axis = axis
