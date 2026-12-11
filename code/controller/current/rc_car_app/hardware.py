@@ -28,8 +28,11 @@ from .config import (
     PCA9685_I2C_ADDRESS,
     PCA9685_SERVO_CHANNEL,
     STEERING_SERVO_ACTUATION_RANGE_DEG,
+    STEERING_SERVO_CENTER_DEG,
+    STEERING_SERVO_LEFT_LIMIT_DEG,
     STEERING_SERVO_MAX_PULSE_US,
     STEERING_SERVO_MIN_PULSE_US,
+    STEERING_SERVO_RIGHT_LIMIT_DEG,
     USE_PCA9685_SERVO,
 )
 
@@ -74,6 +77,50 @@ class DummyServo:
         pass
 
 
+def logical_to_physical_steering_deg(
+    logical_deg: float,
+    left_limit_deg: float = STEERING_SERVO_LEFT_LIMIT_DEG,
+    center_deg: float = STEERING_SERVO_CENTER_DEG,
+    right_limit_deg: float = STEERING_SERVO_RIGHT_LIMIT_DEG,
+    actuation_range_deg: float = STEERING_SERVO_ACTUATION_RANGE_DEG,
+) -> float:
+    """Piecewise-linear 3-point map: logical 0..90..180 -> physical L..C..R."""
+    actuation_range = max(1.0, float(actuation_range_deg))
+    half = actuation_range / 2.0
+    logical = max(0.0, min(actuation_range, float(logical_deg)))
+    left_l = float(left_limit_deg)
+    center_c = float(center_deg)
+    right_r = float(right_limit_deg)
+    if logical <= half:
+        phys = left_l + (logical / half) * (center_c - left_l)
+    else:
+        phys = center_c + ((logical - half) / half) * (right_r - center_c)
+    return max(0.0, min(actuation_range, phys))
+
+
+def physical_to_logical_steering_deg(
+    physical_deg: float,
+    left_limit_deg: float = STEERING_SERVO_LEFT_LIMIT_DEG,
+    center_deg: float = STEERING_SERVO_CENTER_DEG,
+    right_limit_deg: float = STEERING_SERVO_RIGHT_LIMIT_DEG,
+    actuation_range_deg: float = STEERING_SERVO_ACTUATION_RANGE_DEG,
+) -> float:
+    """Inverse of the 3-point L/C/R map: physical servo deg -> logical 0..180."""
+    actuation_range = max(1.0, float(actuation_range_deg))
+    half = actuation_range / 2.0
+    phys = float(physical_deg)
+    left_l = float(left_limit_deg)
+    center_c = float(center_deg)
+    right_r = float(right_limit_deg)
+    if phys <= center_c:
+        span = max(1e-6, center_c - left_l)
+        logical = half * (phys - left_l) / span
+    else:
+        span = max(1e-6, right_r - center_c)
+        logical = half + half * (phys - center_c) / span
+    return max(0.0, min(actuation_range, logical))
+
+
 class PCA9685SteeringServo:
     def __init__(
         self,
@@ -83,6 +130,9 @@ class PCA9685SteeringServo:
         min_pulse_us: int,
         max_pulse_us: int,
         actuation_range_deg: int,
+        left_limit_deg: float | None = None,
+        center_deg: float | None = None,
+        right_limit_deg: float | None = None,
     ):
         if ServoKit is None or busio is None or board is None:
             raise RuntimeError("PCA9685 servo dependencies are unavailable")
@@ -91,6 +141,11 @@ class PCA9685SteeringServo:
         self._servo = self._kit.servo[channel]
         self._servo.set_pulse_width_range(min_pulse_us, max_pulse_us)
         self._servo.actuation_range = actuation_range_deg
+        # Default to raw 0..90..180 so calibration scripts command raw physical angles;
+        # Hardware passes the measured L/C/R endpoints for normal driving.
+        self._left_limit_deg = 0.0 if left_limit_deg is None else float(left_limit_deg)
+        self._center_deg = (actuation_range_deg / 2.0) if center_deg is None else float(center_deg)
+        self._right_limit_deg = float(actuation_range_deg) if right_limit_deg is None else float(right_limit_deg)
         self._value = self._servo.actuation_range / 2.0
         self.value = self._value
 
@@ -101,7 +156,13 @@ class PCA9685SteeringServo:
     @value.setter
     def value(self, raw_value):
         clamped = max(0.0, min(float(self._servo.actuation_range), float(raw_value)))
-        self._servo.angle = clamped
+        self._servo.angle = logical_to_physical_steering_deg(
+            clamped,
+            left_limit_deg=self._left_limit_deg,
+            center_deg=self._center_deg,
+            right_limit_deg=self._right_limit_deg,
+            actuation_range_deg=float(self._servo.actuation_range),
+        )
         self._value = clamped
 
     def close(self):
@@ -133,6 +194,9 @@ class Hardware:
                         min_pulse_us=STEERING_SERVO_MIN_PULSE_US,
                         max_pulse_us=STEERING_SERVO_MAX_PULSE_US,
                         actuation_range_deg=STEERING_SERVO_ACTUATION_RANGE_DEG,
+                        left_limit_deg=STEERING_SERVO_LEFT_LIMIT_DEG,
+                        center_deg=STEERING_SERVO_CENTER_DEG,
+                        right_limit_deg=STEERING_SERVO_RIGHT_LIMIT_DEG,
                     ),
                 )
                 print(

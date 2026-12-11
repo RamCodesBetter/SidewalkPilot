@@ -129,9 +129,10 @@ class ImuReader:
 
 
 class YawController:
-    """PIDF on yaw rate. compute() returns the logical servo angle to actually send."""
+    """PIDF + directional backlash kS on yaw rate. compute() returns the logical servo angle."""
 
     def __init__(self, mode="off", kp=0.0, ki=0.0, kd=0.0, kf=0.0,
+                 ks_after_left_deg=0.0, ks_after_right_deg=0.0, side_dwell_sec=0.12,
                  straight_band_deg=5.0, min_speed_mps=0.2,
                  center_deg=90.0, actuation_range_deg=180.0,
                  ref_speed_mps=1.0, max_correction_deg=30.0):
@@ -139,7 +140,10 @@ class YawController:
         self.kp = float(kp)
         self.ki = float(ki)
         self.kd = float(kd)
-        self.kf = float(kf)                                        # straight feed-forward offset (deg)
+        self.kf = float(kf)                                        # straight feed-forward offset (logical deg)
+        self.ks_after_left = max(0.0, float(ks_after_left_deg))    # +shift after a left turn (takes up slack)
+        self.ks_after_right = max(0.0, float(ks_after_right_deg))  # -shift after a right turn (takes up slack)
+        self.side_dwell_sec = max(0.0, float(side_dwell_sec))      # anti-flick dwell before flipping side
         self.ref_speed = max(0.1, float(ref_speed_mps))            # speed the gains are tuned at
         self.max_correction = max(1.0, float(max_correction_deg))  # clamp on the PID correction (deg)
         self._speed_norm_floor = 0.3                 # don't divide by tiny speeds
@@ -151,8 +155,11 @@ class YawController:
         self.range = float(actuation_range_deg)
         self._integral = 0.0
         self._prev_error = None
+        self._last_side = 0           # -1 = last turned left, +1 = last turned right, 0 = none yet
+        self._cand_side = 0
+        self._cand_dwell = 0.0
         self.engaged = False          # True when closed-loop PID is actively correcting
-        self.override_active = False  # True when straight-hold FF or PIDF supplies the command
+        self.override_active = False  # True when straight-hold FF/kS or PIDF supplies the command
         self.last_target_yaw = 0.0
         self.last_correction = 0.0
 
@@ -172,13 +179,39 @@ class YawController:
             self.reset()
             return commanded_deg
 
+        # Track which side we last genuinely steered toward (dwell-gated so stick spring-back
+        # cannot accidentally flip the backlash compensation backwards).
+        if commanded_deg > self.center + self.straight_band:
+            side = 1    # right turn
+        elif commanded_deg < self.center - self.straight_band:
+            side = -1   # left turn
+        else:
+            side = 0
+        if side == 0:
+            self._cand_side = 0
+            self._cand_dwell = 0.0
+        else:
+            if side == self._cand_side:
+                self._cand_dwell += max(0.0, dt)
+            else:
+                self._cand_side = side
+                self._cand_dwell = max(0.0, dt)
+            if self._cand_dwell >= self.side_dwell_sec:
+                self._last_side = side
+
         # Only hold straight near center; let real turns pass through untouched.
         if abs(commanded_deg - self.center) > self.straight_band:
             self.reset()
             return commanded_deg
 
         target_yaw = 0.0
-        ff_servo = _clamp(self.center + self.kf, 0.0, self.range)
+        if self._last_side < 0:
+            ks_shift = self.ks_after_left      # came from left -> push right past C to take up slop
+        elif self._last_side > 0:
+            ks_shift = -self.ks_after_right    # came from right -> pull left before C to take up slop
+        else:
+            ks_shift = 0.0
+        ff_servo = _clamp(self.center + self.kf + ks_shift, 0.0, self.range)
 
         # Below the engage speed: pre-position at (center + kF) without running PID
         # so gyro noise/bias at standstill never winds up the integral.

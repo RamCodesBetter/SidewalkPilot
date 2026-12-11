@@ -28,6 +28,7 @@ for _mod_name in ("psutil", "pygame", "cv2", "serial"):
             sys.modules[_mod_name] = types.ModuleType(_mod_name)
 
 from rc_car_app import config as C  # noqa: E402
+from rc_car_app import hardware as H  # noqa: E402
 from rc_car_app import runtime  # noqa: E402
 from rc_car_app.yaw_pid import YawController  # noqa: E402
 
@@ -54,12 +55,16 @@ D = load_dashboard_module()
 
 
 class YawPidfTuneTest(unittest.TestCase):
-    def test_config_resets_pidf_and_removes_legacy_trim_and_polynomial(self):
+    def test_config_has_sysid_lcr_and_pidf_ks_defaults(self):
+        self.assertEqual(C.STEERING_SERVO_LEFT_LIMIT_DEG, 69.04)
+        self.assertEqual(C.STEERING_SERVO_CENTER_DEG, 117.39)
+        self.assertEqual(C.STEERING_SERVO_RIGHT_LIMIT_DEG, 177.38)
         self.assertEqual(C.STEERING_YAW_PID_MODE, "straight")
-        self.assertEqual(C.STEERING_YAW_PID_KP, 0.0)
-        self.assertEqual(C.STEERING_YAW_PID_KI, 0.0)
-        self.assertEqual(C.STEERING_YAW_PID_KD, 0.0)
+        self.assertEqual(C.STEERING_YAW_PID_KP, 0.65)
+        self.assertEqual(C.STEERING_YAW_PID_KI, 0.125)
+        self.assertEqual(C.STEERING_YAW_PID_KD, 0.015)
         self.assertEqual(C.STEERING_YAW_PID_KF, 0.0)
+        self.assertEqual(C.STEERING_YAW_PID_KS_DEG, 6.49)
         for removed in (
             "STEERING_SERVO_REFERENCE_LEFT_LIMIT_DEG",
             "STEERING_SERVO_REFERENCE_RIGHT_LIMIT_DEG",
@@ -68,9 +73,53 @@ class YawPidfTuneTest(unittest.TestCase):
             "STEERING_YAW_PID_CURVATURE_COEFFS",
             "STEERING_YAW_PID_LFF_DEG",
             "STEERING_YAW_PID_RFF_DEG",
-            "STEERING_YAW_PID_SIDE_DWELL_SEC",
         ):
             self.assertFalse(hasattr(C, removed), f"legacy config {removed} should be removed")
+
+    def test_three_point_lcr_map_and_inverse(self):
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(0.0), 69.04, places=2)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(90.0), 117.39, places=2)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(180.0), 177.38, places=2)
+        for phys in (69.04, 110.90, 117.39, 123.88, 177.38):
+            logical = H.physical_to_logical_steering_deg(phys)
+            self.assertAlmostEqual(H.logical_to_physical_steering_deg(logical), phys, places=2)
+
+    def test_yaw_controller_ks_backlash_hits_measured_physical_angles(self):
+        ks_left = H.physical_to_logical_steering_deg(C.STEERING_SERVO_CENTER_DEG + C.STEERING_YAW_PID_KS_DEG) - 90.0
+        ks_right = 90.0 - H.physical_to_logical_steering_deg(C.STEERING_SERVO_CENTER_DEG - C.STEERING_YAW_PID_KS_DEG)
+        ctrl = YawController(
+            mode="straight",
+            kp=0.65,
+            ki=0.125,
+            kd=0.015,
+            kf=0.0,
+            ks_after_left_deg=ks_left,
+            ks_after_right_deg=ks_right,
+            side_dwell_sec=0.12,
+            straight_band_deg=5.0,
+            min_speed_mps=0.05,
+        )
+        # Before any turn: center stays at exact C (117.39 phys).
+        out0 = ctrl.compute(90.0, 0.0, 0.0, 0.02, allow=True)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(out0), 117.39, places=2)
+
+        # Hold a left turn >= 0.12s, then release -> hits C + kS = 123.88 phys.
+        for _ in range(7):
+            ctrl.compute(40.0, -30.0, 1.0, 0.02, allow=True)
+        out_after_l = ctrl.compute(90.0, 0.0, 0.0, 0.02, allow=True)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(out_after_l), 123.88, places=2)
+
+        # A tiny 0.04s right spring-back flick must NOT flip the backlash side.
+        for _ in range(2):
+            ctrl.compute(105.0, 5.0, 1.0, 0.02, allow=True)
+        out_still_l = ctrl.compute(90.0, 0.0, 0.0, 0.02, allow=True)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(out_still_l), 123.88, places=2)
+
+        # Hold a real right turn >= 0.12s, then release -> hits C - kS = 110.90 phys.
+        for _ in range(7):
+            ctrl.compute(140.0, 30.0, 1.0, 0.02, allow=True)
+        out_after_r = ctrl.compute(90.0, 0.0, 0.0, 0.02, allow=True)
+        self.assertAlmostEqual(H.logical_to_physical_steering_deg(out_after_r), 110.90, places=2)
 
     def test_yaw_controller_pure_pidf_straight_and_turn_passthrough(self):
         ctrl = YawController(
@@ -102,19 +151,19 @@ class YawPidfTuneTest(unittest.TestCase):
     def test_tune_page_rows_and_step_sizes(self):
         self.assertEqual(runtime.TUNE_ROWS, ("KP", "KI", "KD", "KF"))
         state = C.create_state()
-        self.assertEqual((state["yaw_kp"], state["yaw_ki"], state["yaw_kd"], state["yaw_kf"]), (0.0, 0.0, 0.0, 0.0))
+        self.assertEqual((state["yaw_kp"], state["yaw_ki"], state["yaw_kd"], state["yaw_kf"]), (0.65, 0.125, 0.015, 0.0))
 
         state["tune_selected_row"] = 0
         runtime.adjust_tuning_value(state, None, 1)
-        self.assertAlmostEqual(state["yaw_kp"], 0.05)
+        self.assertAlmostEqual(state["yaw_kp"], 0.70)
 
         state["tune_selected_row"] = 1
         runtime.adjust_tuning_value(state, None, 1)
-        self.assertAlmostEqual(state["yaw_ki"], 0.005)
+        self.assertAlmostEqual(state["yaw_ki"], 0.130)
 
         state["tune_selected_row"] = 2
         runtime.adjust_tuning_value(state, None, 1)
-        self.assertAlmostEqual(state["yaw_kd"], 0.005)
+        self.assertAlmostEqual(state["yaw_kd"], 0.020)
 
         state["tune_selected_row"] = 3
         runtime.adjust_tuning_value(state, None, -1)

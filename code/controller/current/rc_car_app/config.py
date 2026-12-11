@@ -98,15 +98,24 @@ CONTROL_LOOP_HZ = 50
 STEERING_SERVO_MIN_PULSE_US = 1000
 STEERING_SERVO_MAX_PULSE_US = 2000
 STEERING_SERVO_ACTUATION_RANGE_DEG = 180
+# Equal-curvature 3-point steering map measured by steering_sysid.py (2026-12-10,
+# R^2=0.999 left / 0.992 right, matched +/-82.6 deg/m):
+#   logical 0   (max left)  -> physical 69.04 deg
+#   logical 90  (straight)  -> physical 117.39 deg
+#   logical 180 (max right) -> physical 177.38 deg
+STEERING_SERVO_LEFT_LIMIT_DEG = 69.04
+STEERING_SERVO_CENTER_DEG = 117.39
+STEERING_SERVO_RIGHT_LIMIT_DEG = 177.38
 # Servo angles within this many degrees of center snap to exactly center.
 # Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the
 # input deadzone already handles stick jitter near center.
 STEERING_CENTER_SNAP_DEG = float(os.environ.get("RC_CAR_STEERING_CENTER_SNAP_DEG", "0.5"))
 
-# --- IMU yaw-rate closed-loop PIDF steering (MG24 on /dev/ttyAMA3) ---
-# Clean PIDF with IMU: default "straight" holds yaw=0 near center around (90 + kF)
-# and lets turns pass through open-loop. "off" = no IMU. All PIDF values start at 0
-# and can be live-tuned from the dashboard TUNE page (V1H3).
+# --- IMU yaw-rate closed-loop PIDF + kS steering (MG24 on /dev/ttyAMA3) ---
+# Default "straight" holds yaw=0 near center around (90 + kF +/- kS) and lets
+# turns pass through open-loop. "off" = no IMU. Starting gains come from the
+# 2026-12-10 SysId run (scaled from physical to logical deg through L/C/R).
+# Because C=117.39 deg is baked into the L/C/R map, kF starts at 0.0 (fine trim).
 STEERING_YAW_PID_MODE = "straight"
 STEERING_YAW_PID_PORT = "/dev/ttyAMA3"
 STEERING_YAW_PID_BAUD = 115200
@@ -116,10 +125,14 @@ STEERING_YAW_PID_AXIS = 2  # 0=X 1=Y 2=Z (yaw)
 # gyro is inverted vs the controller's assumption -> flip it. If a future test shows
 # the correction still pushes INTO the drift, set this back to +1.0.
 STEERING_YAW_PID_YAW_SIGN = -1.0
-STEERING_YAW_PID_KP = 0.0
-STEERING_YAW_PID_KI = 0.0
-STEERING_YAW_PID_KD = 0.0
+STEERING_YAW_PID_KP = 0.65
+STEERING_YAW_PID_KI = 0.125
+STEERING_YAW_PID_KD = 0.015
 STEERING_YAW_PID_KF = 0.0
+# Linkage backlash half-width in physical servo deg (from-left 123.89, from-right 110.90).
+# Converted automatically to logical deg via the L/C/R map.
+STEERING_YAW_PID_KS_DEG = 6.49
+STEERING_YAW_PID_SIDE_DWELL_SEC = 0.12  # turn must persist this long to flip backlash side
 # Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a
 # fixed kP is too hot fast / sluggish slow. The loop scales the correction by
 # REF_SPEED/speed (clamped) so one gain holds across speeds.

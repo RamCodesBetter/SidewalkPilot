@@ -64,6 +64,7 @@ from .config import (
     STEERING_AXIS,
     STEERING_CENTER_SNAP_DEG,
     STEERING_SERVO_ACTUATION_RANGE_DEG,
+    STEERING_SERVO_CENTER_DEG,
     STEERING_YAW_PID_MODE,
     STEERING_YAW_PID_PORT,
     STEERING_YAW_PID_BAUD,
@@ -73,6 +74,8 @@ from .config import (
     STEERING_YAW_PID_KI,
     STEERING_YAW_PID_KD,
     STEERING_YAW_PID_KF,
+    STEERING_YAW_PID_KS_DEG,
+    STEERING_YAW_PID_SIDE_DWELL_SEC,
     STEERING_YAW_PID_REF_SPEED_MPS,
     STEERING_YAW_PID_MAX_CORRECTION_DEG,
     STEERING_YAW_PID_STRAIGHT_BAND_DEG,
@@ -108,7 +111,7 @@ from .config import (
     absolute_throttle_to_reference,
     reference_throttle_to_absolute,
 )
-from .hardware import Hardware
+from .hardware import Hardware, physical_to_logical_steering_deg
 from .lidar import (
     BAUD_RATE,
     MAX_LIDAR_RANGE_M,
@@ -1928,19 +1931,31 @@ def run(model_choice=None, inference_host=None):
     gps_reader = GpsReader()
     gps_reader.start()
 
-    # IMU yaw-rate closed-loop PIDF steering (MG24 on the GPIO UART). Only opens the
+    # IMU yaw-rate closed-loop PIDF + kS steering (MG24 on the GPIO UART). Only opens the
     # serial port when armed; mode "off" leaves steering open-loop.
+    logical_center_deg = float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0
+    ks_after_left_logical = (
+        physical_to_logical_steering_deg(STEERING_SERVO_CENTER_DEG + STEERING_YAW_PID_KS_DEG)
+        - logical_center_deg
+    )
+    ks_after_right_logical = (
+        logical_center_deg
+        - physical_to_logical_steering_deg(STEERING_SERVO_CENTER_DEG - STEERING_YAW_PID_KS_DEG)
+    )
     yaw_controller = YawController(
         mode=STEERING_YAW_PID_MODE,
         kp=STEERING_YAW_PID_KP,
         ki=STEERING_YAW_PID_KI,
         kd=STEERING_YAW_PID_KD,
         kf=STEERING_YAW_PID_KF,
+        ks_after_left_deg=ks_after_left_logical,
+        ks_after_right_deg=ks_after_right_logical,
+        side_dwell_sec=STEERING_YAW_PID_SIDE_DWELL_SEC,
         ref_speed_mps=STEERING_YAW_PID_REF_SPEED_MPS,
         max_correction_deg=STEERING_YAW_PID_MAX_CORRECTION_DEG,
         straight_band_deg=STEERING_YAW_PID_STRAIGHT_BAND_DEG,
         min_speed_mps=STEERING_YAW_PID_MIN_SPEED_MPS,
-        center_deg=float(STEERING_SERVO_ACTUATION_RANGE_DEG) / 2.0,
+        center_deg=logical_center_deg,
         actuation_range_deg=float(STEERING_SERVO_ACTUATION_RANGE_DEG),
     )
     imu_reader = None
@@ -1951,7 +1966,8 @@ def run(model_choice=None, inference_host=None):
             print(
                 f"Yaw-rate PIDF steering ENABLED (mode={STEERING_YAW_PID_MODE}, "
                 f"kP={yaw_controller.kp:.2f}, kI={yaw_controller.ki:.3f}, "
-                f"kD={yaw_controller.kd:.3f}, kF={yaw_controller.kf:+.1f}) on {STEERING_YAW_PID_PORT}."
+                f"kD={yaw_controller.kd:.3f}, kF={yaw_controller.kf:+.1f}, "
+                f"kS=+/-{STEERING_YAW_PID_KS_DEG:.2f}phys) on {STEERING_YAW_PID_PORT}."
             )
         else:
             print("Yaw-rate PIDF: IMU failed to start; falling back to OPEN-LOOP steering.")
