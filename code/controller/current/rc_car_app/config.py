@@ -98,14 +98,14 @@ CONTROL_LOOP_HZ = 50
 STEERING_SERVO_MIN_PULSE_US = 1000
 STEERING_SERVO_MAX_PULSE_US = 2000
 STEERING_SERVO_ACTUATION_RANGE_DEG = 180
-# Equal-curvature 3-point steering map measured by steering_sysid.py (2026-12-10,
-# R^2=0.999 left / 0.992 right, matched +/-82.6 deg/m):
-#   logical 0   (max left)  -> physical 69.04 deg
-#   logical 90  (straight)  -> physical 117.39 deg
-#   logical 180 (max right) -> physical 177.38 deg
-STEERING_SERVO_LEFT_LIMIT_DEG = 69.04
-STEERING_SERVO_CENTER_DEG = 117.39
-STEERING_SERVO_RIGHT_LIMIT_DEG = 177.38
+# Equal-curvature 3-point steering map from 2026-12-10 SysId corrected for the
+# single-wheel (left rear) Hall sensor (v_center = v_left - omega * 0.0976 m):
+#   logical 0   (max left)  -> physical 46.0 deg   (-102 deg/m)
+#   logical 90  (straight)  -> physical 123.0 deg  (0 deg/m rolling straight)
+#   logical 180 (max right) -> physical 180.0 deg  (+102 deg/m)
+STEERING_SERVO_LEFT_LIMIT_DEG = 46.0
+STEERING_SERVO_CENTER_DEG = 123.0
+STEERING_SERVO_RIGHT_LIMIT_DEG = 180.0
 # Servo angles within this many degrees of center snap to exactly center.
 # Keep small so fine offsets (e.g. 88/89/91/92) are still commandable; the
 # input deadzone already handles stick jitter near center.
@@ -125,13 +125,13 @@ STEERING_YAW_PID_AXIS = 2  # 0=X 1=Y 2=Z (yaw)
 # gyro is inverted vs the controller's assumption -> flip it. If a future test shows
 # the correction still pushes INTO the drift, set this back to +1.0.
 STEERING_YAW_PID_YAW_SIGN = -1.0
-STEERING_YAW_PID_KP = 0.65
-STEERING_YAW_PID_KI = 0.125
+STEERING_YAW_PID_KP = 0.55
+STEERING_YAW_PID_KI = 0.100
 STEERING_YAW_PID_KD = 0.015
 STEERING_YAW_PID_KF = 0.0
-# Linkage backlash half-width in physical servo deg (from-left 123.89, from-right 110.90).
-# Converted automatically to logical deg via the L/C/R map.
-STEERING_YAW_PID_KS_DEG = 6.49
+# Stationary backlash kS disabled (0.0): parked scrub hysteresis (+/-6.5 deg) over-corrected
+# rolling right-to-center returns left; let IMU PIDF around C=123.0 deg handle rolling slop.
+STEERING_YAW_PID_KS_DEG = 0.0
 STEERING_YAW_PID_SIDE_DWELL_SEC = 0.12  # turn must persist this long to flip backlash side
 # Speed-normalize the correction: the servo->yaw plant gain grows with speed, so a
 # fixed kP is too hot fast / sluggish slow. The loop scales the correction by
