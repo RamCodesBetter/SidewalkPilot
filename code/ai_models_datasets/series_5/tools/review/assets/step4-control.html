@@ -10,11 +10,12 @@
   <header>
     <div>
       <h1>SidewalkPilot <span>/ Step 4: Pure Pursuit Steering &amp; Deterministic Throttle</span></h1>
-      <p id="scope">Fixed SidewalkPilot-v5.D · Step 3 waypoints → rear-axle Pure Pursuit (Decision 14) + normalized throttle policy (Decision 15)</p>
+      <p id="scope">Fixed SidewalkPilot-v5.D · Step 3 waypoints → rear-axle Pure Pursuit (Decision 14) → Pi 5 L/C/R 28°/108°/176° + IMU PIDF+kS (6ae3954)</p>
     </div>
     <div class="header-meta">
       <span class="pill" id="frame-pill">Frame</span>
-      <span class="pill" id="steer-pill">Logical Steer</span>
+      <span class="pill" id="steer-pill">Logical → Phys</span>
+      <span class="pill" id="pid-pill">Yaw PID</span>
       <span class="pill" id="throttle-pill">Throttle</span>
       <span class="pill" id="timing-pill">Stage ms</span>
     </div>
@@ -44,10 +45,10 @@
         <label><input type="radio" name="throttle-mode" value="fixed_low">Fixed low (0.35)</label>
       </fieldset>
 
-      <label class="slider" title="Physical front-wheel angle at logical 0/180 (update after SysId)">
-        Max lock δ<sub>max</sub>
-        <input type="range" id="lock-slider" min="18" max="32" step="1" value="25">
-        <output id="lock-out">25°</output>
+      <label class="slider" title="Equivalent front-wheel lock at L/C/R = 28°/108°/176° (SysId default 26.2° = 2.14 rad/m = 122.6°/m)">
+        SysId Lock δ<sub>max</sub>
+        <input type="range" id="lock-slider" min="20.0" max="34.0" step="0.2" value="26.2">
+        <output id="lock-out">26.2°</output>
       </label>
 
       <label class="slider">
@@ -105,11 +106,13 @@
 
     <div class="control-grid">
       <section class="card">
-        <h2>Pure Pursuit Steering <span>Decision 14 · 0=L · 90=C · 180=R</span></h2>
+        <h2>Pure Pursuit → Pi 5 Steering <span>Equal-κ L/C/R · ±5° IMU band</span></h2>
         <div class="gauge-wrap">
-          <canvas id="steer-gauge" width="220" height="126"></canvas>
-          <div class="steer-big" id="steer-big">90.0°</div>
-          <div class="steer-sub" id="steer-sub">wheel δ = 0.0° · κ = 0.00 /m · R = ∞</div>
+          <canvas id="steer-gauge" width="248" height="142"></canvas>
+          <div class="steer-big" id="steer-big">90.0° (STRAIGHT)</div>
+          <div class="steer-phys" id="steer-phys">PCA9685 physical: 108.0° (L 28° · C 108° · R 176°)</div>
+          <div class="pid-badge" id="pid-region-badge">IMU STRAIGHT HOLD (PIDF+kS)</div>
+          <div class="steer-sub" id="steer-sub">wheel δ = 0.0° (0.000 rad) · κ = 0.00 rad/m (0.0°/m) · R = ∞</div>
         </div>
       </section>
 
@@ -135,16 +138,22 @@
     </div>
 
     <section class="card" style="margin-top:12px">
-      <h2>50 Hz Closed-Loop Kinematic Bicycle Verification <span>Wheelbase L = 0.230 m · Rate limit 360°/s (7.2°/tick) · Offline sim</span></h2>
+      <h2>Locked Pi 5 SysId + IMU PIDF Steering Contract <span id="pidf-commit-label">rc_car_app @ 6ae3954</span></h2>
+      <div class="contract-strip" id="pidf-contract-grid"></div>
+      <div class="contract-note" id="pidf-note"></div>
+    </section>
+
+    <section class="card" style="margin-top:12px">
+      <h2>50 Hz Closed-Loop Bicycle Verification (Measured SysId Dynamics vs Ideal) <span id="sim-heading-sub">Wheelbase L = 0.230 m · Rate limit 360°/s · SysId lag τ = 0.231 s + 0.082 s dead time</span></h2>
       <table class="sim-table">
         <thead>
           <tr>
             <th>Test Scenario</th>
             <th>Look-ahead L<sub>d</sub></th>
             <th>Speed</th>
-            <th>Goal Reached</th>
-            <th>Max Cross-Track</th>
-            <th>Final Cross-Track</th>
+            <th>SysId Goal</th>
+            <th>SysId Max CTE (Ideal)</th>
+            <th>SysId Final CTE (Ideal)</th>
             <th>Max Logical Step / 20 ms</th>
           </tr>
         </thead>

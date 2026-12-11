@@ -36,7 +36,7 @@ def gzip_b64(data: bytes) -> str:
 
 
 def run_closed_loop_suite(calibration: dict, base_cfg: ControllerConfig) -> list[dict]:
-    """Run 4 standard 50 Hz closed-loop kinematic bicycle scenarios for viewer verification."""
+    """Run 4 standard 50 Hz closed-loop kinematic bicycle scenarios (ideal + SysId lag)."""
     wb = float(calibration.get("vehicle", {}).get("wheelbase_m", base_cfg.wheelbase_m))
     cfg_dict = asdict(base_cfg)
     cfg_dict["wheelbase_m"] = wb
@@ -44,46 +44,60 @@ def run_closed_loop_suite(calibration: dict, base_cfg: ControllerConfig) -> list
     cfg_corner = ControllerConfig(**{**cfg_dict, "fixed_lookahead_m": 0.80})
 
     y1 = np.linspace(0.0, 6.0, 61)
-    s1 = simulate_bicycle_closed_loop(
-        np.column_stack([np.zeros_like(y1), y1]),
-        start_x=-0.25, start_y=0.0, speed_mps=1.0, steps=400, config=cfg_1m,
-    )
+    p1 = np.column_stack([np.zeros_like(y1), y1])
     y2 = np.linspace(0.0, 8.0, 81)
-    s2 = simulate_bicycle_closed_loop(
-        np.column_stack([0.50 * np.sin(2 * math.pi * y2 / 8.0), y2]),
-        start_x=0.0, start_y=0.0, speed_mps=1.0, steps=550, config=cfg_1m,
-    )
+    p2 = np.column_stack([0.50 * np.sin(2 * math.pi * y2 / 8.0), y2])
     y3 = np.linspace(0.0, 6.5, 66)
-    s3 = simulate_bicycle_closed_loop(
-        np.column_stack([0.45 * np.exp(-((y3 - 3.0) / 1.1) ** 2), y3]),
-        start_x=0.0, start_y=0.0, speed_mps=1.0, steps=450, config=cfg_1m,
-    )
+    p3 = np.column_stack([0.45 * np.exp(-((y3 - 3.0) / 1.1) ** 2), y3])
     seg_a = np.column_stack([np.zeros(21), np.linspace(0.0, 2.0, 21)])
     ang = np.linspace(0.0, math.pi / 2.0, 25)[1:]
     seg_arc = np.column_stack([0.90 * (1.0 - np.cos(ang)), 2.0 + 0.90 * np.sin(ang)])
     seg_b = np.column_stack([0.90 + np.linspace(0.1, 2.5, 25), np.full(25, 2.90)])
-    s4 = simulate_bicycle_closed_loop(
-        np.vstack([seg_a, seg_arc, seg_b]),
-        start_x=0.0, start_y=0.0, speed_mps=0.8, steps=500, config=cfg_corner,
-    )
+    p4 = np.vstack([seg_a, seg_arc, seg_b])
 
-    def _pack(name: str, ld: float, spd: float, res: dict) -> dict:
-        return {
+    scenarios = [
+        ("Straight 25 cm lateral offset recovery", 1.00, 1.0, p1, -0.25, 400, cfg_1m),
+        ("Gentle S-curve (0.50 m amplitude)", 1.00, 1.0, p2, 0.0, 550, cfg_1m),
+        ("Trash-bin chicane (0.45 m sidestep)", 1.00, 1.0, p3, 0.0, 450, cfg_1m),
+        ("90° rounded right corner (R = 0.90 m)", 0.80, 0.8, p4, 0.0, 500, cfg_corner),
+    ]
+
+    out: list[dict] = []
+    for name, ld, spd, path_xy, sx, steps, cfg in scenarios:
+        res_sysid = simulate_bicycle_closed_loop(
+            path_xy,
+            start_x=sx,
+            start_y=0.0,
+            speed_mps=spd,
+            steps=steps,
+            config=cfg,
+            steering_tau_s=cfg.sysid_tau_s,
+            steering_dead_time_s=cfg.sysid_dead_time_s,
+        )
+        res_ideal = simulate_bicycle_closed_loop(
+            path_xy,
+            start_x=sx,
+            start_y=0.0,
+            speed_mps=spd,
+            steps=steps,
+            config=cfg,
+            steering_tau_s=0.0,
+            steering_dead_time_s=0.0,
+        )
+        out.append({
             "name": name,
             "lookahead_m": ld,
             "speed_mps": spd,
-            "reached_goal": res["reached_goal"],
-            "max_cross_track_m": res["max_cross_track_m"],
-            "final_cross_track_m": res["final_cross_track_m"],
-            "max_logical_step_deg": res["max_logical_step_deg"],
-        }
-
-    return [
-        _pack("Straight 25 cm lateral offset recovery", 1.00, 1.0, s1),
-        _pack("Gentle S-curve (0.50 m amplitude)", 1.00, 1.0, s2),
-        _pack("Trash-bin chicane (0.45 m sidestep)", 1.00, 1.0, s3),
-        _pack("90° rounded right corner (R = 0.90 m)", 0.80, 0.8, s4),
-    ]
+            "reached_goal": res_sysid["reached_goal"],
+            "max_cross_track_m": res_sysid["max_cross_track_m"],
+            "final_cross_track_m": res_sysid["final_cross_track_m"],
+            "max_logical_step_deg": res_sysid["max_logical_step_deg"],
+            "ideal_max_cross_track_m": res_ideal["max_cross_track_m"],
+            "ideal_final_cross_track_m": res_ideal["final_cross_track_m"],
+            "steering_tau_s": res_sysid["steering_tau_s"],
+            "steering_dead_time_s": res_sysid["steering_dead_time_s"],
+        })
+    return out
 
 
 def package_step4_viewer(
@@ -173,17 +187,35 @@ def package_step4_viewer(
             })
             print(
                 f"[{pos:2d}/{len(selected)}] V#{viewer_idx:3d}: {'DRIVE' if control['valid'] else 'STOP '} "
-                f"steer={st['logical_deg']:5.1f}deg (delta={st['wheel_angle_clamped_deg']:+5.1f}deg) "
-                f"throttle={th['normalized_throttle']:.2f} "
+                f"log={st['logical_deg']:5.1f}deg -> phys={st['physical_servo_deg']:5.1f}deg "
+                f"(k={st['curvature_inv_m']:+.2f}rad/m, {st['yaw_pid_region']}) "
+                f"thr={th['normalized_throttle']:.2f} "
                 f"({bs['bev_stage_ms']:.2f}+{mt['planner_stage_ms']:.2f}+{control['control_stage_ms']:.2f}ms)",
                 flush=True,
             )
 
+        in_band_count = sum(
+            1 for f in frame_records if f["control"]["valid"] and f["control"]["steering"]["in_yaw_straight_band"]
+        )
+        nudge_held_count = sum(
+            1 for f in frame_records
+            if f["control"]["valid"] and f["control"]["steering"]["yaw_pid_region"] == "straight_band_nudge_held"
+        )
+        open_loop_count = sum(
+            1 for f in frame_records
+            if f["control"]["valid"] and f["control"]["steering"]["yaw_pid_region"] == "open_loop_lcr_turn"
+        )
+
         manifest_obj = {
-            "schema": "sidewalkpilot-step4-control-viewer-v1",
+            "schema": "sidewalkpilot-step4-control-viewer-v2",
             "batch": batch,
             "count": len(frame_records),
             "valid_count": valid_count,
+            "yaw_band_summary": {
+                "in_straight_band_count": in_band_count,
+                "straight_band_nudge_held_count": nudge_held_count,
+                "open_loop_lcr_turn_count": open_loop_count,
+            },
             "bev_size": [grid_spec.width, grid_spec.height],
             "grid_spec": bev["grid_spec"],
             "calibration": calibration,

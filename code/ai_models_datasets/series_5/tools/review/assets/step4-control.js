@@ -17,6 +17,57 @@
   const wb = cal.vehicle.wheelbase_m || baseCfg.wheelbase_m || 0.230;
   const camOffDefault = cal.vehicle.camera_forward_from_rear_axle_m || 0.1975;
 
+  // Locked Pi 5 SysId + IMU PIDF steering contract (from rc_car_app/config.py)
+  const servoL = baseCfg.servo_left_limit_deg ?? 28.0;
+  const servoC = baseCfg.servo_center_deg ?? 108.0;
+  const servoR = baseCfg.servo_right_limit_deg ?? 176.0;
+  const centerSnapDeg = baseCfg.center_snap_deg ?? 0.5;
+  const yawPidMode = baseCfg.yaw_pid_mode ?? 'straight';
+  const straightBandDeg = baseCfg.yaw_pid_straight_band_deg ?? 5.0;
+  const steeringMapMode = baseCfg.steering_map_mode ?? 'equal_curvature';
+
+  function logicalToPhysicalSteeringDeg(logicalDeg) {
+    const val = clamp(Number(logicalDeg), 0, 180);
+    const phys = val <= 90
+      ? servoL + (val / 90) * (servoC - servoL)
+      : servoC + ((val - 90) / 90) * (servoR - servoC);
+    return clamp(phys, 0, 180);
+  }
+
+  function physicalToLogicalSteeringDeg(physDeg) {
+    const p = Number(physDeg);
+    if (p <= servoC) {
+      const span = servoC - servoL;
+      return clamp(span > 1e-9 ? ((p - servoL) / span) * 90 : 90, 0, 90);
+    }
+    const span = servoR - servoC;
+    return clamp(span > 1e-9 ? 90 + ((p - servoC) / span) * 90 : 90, 90, 180);
+  }
+
+  function classifyPiHandoff(logicalDeg, effKappa) {
+    const snappedLogicalDeg = Math.abs(logicalDeg - 90) < centerSnapDeg ? 90.0 : logicalDeg;
+    const physicalServoDeg = logicalToPhysicalSteeringDeg(snappedLogicalDeg);
+    const offset = Math.abs(snappedLogicalDeg - 90);
+    let inStraightBand = false;
+    let yawPidRegion = 'open_loop_pid_off';
+    if (yawPidMode !== 'off') {
+      if (offset <= straightBandDeg + 1e-9) {
+        inStraightBand = true;
+        yawPidRegion = offset < 1e-6 ? 'straight_hold_pidf_ks' : 'straight_band_nudge_held';
+      } else {
+        inStraightBand = false;
+        yawPidRegion = 'open_loop_lcr_turn';
+      }
+    }
+    return {
+      snappedLogicalDeg,
+      physicalServoDeg,
+      inStraightBand,
+      yawPidRegion,
+      targetYaw1mpsDps: (effKappa * 180) / Math.PI,
+    };
+  }
+
   // Build exact camera projection helpers (R, t, K, dist) so dragging L_d projects live onto photo
   const K = cal.intrinsics.K;
   const fx = K[0][0], fy = K[1][1], cx = K[0][2], cy = K[1][2];
@@ -115,13 +166,14 @@
     const camOff = plan.camera_forward_from_rear_axle_m || camOffDefault;
 
     if (!plan.valid || !plan.waypoints || !plan.waypoints.length) {
+      const handoff = classifyPiHandoff(90.0, 0);
       return {
         valid: false,
         stop_requested: true,
         stop_reason: plan.invalid_reason || 'invalid_path',
         ldReq,
         target: null,
-        steering: { curvature: 0, radius: null, wheelDeg: 0, wheelClamped: 0, saturated: false, norm: 0, logicalDeg: 90.0 },
+        steering: { curvature: 0, radius: null, wheelDeg: 0, wheelClamped: 0, saturated: false, norm: 0, logicalDeg: 90.0, ...handoff },
         throttle: { mode: tMode, norm: 0, pwm: 0, factors: { curvature: 0, clearance_buffer: 0, path_length: 0, confidence: 0, combined: 0 } },
         arcPts: [],
       };
@@ -161,14 +213,25 @@
     }
 
     const effLd = Math.max(0.10, Math.hypot(best.x, best.yRear));
+    const kappaMax = Math.tan(maxLockDeg * Math.PI / 180) / wb;
     const kappa = (2 * best.x) / (effLd * effLd);
     const wheelDeg = Math.atan(wb * kappa) * 180 / Math.PI;
-    const wheelClamped = clamp(wheelDeg, -maxLockDeg, maxLockDeg);
-    const saturated = Math.abs(wheelDeg) > maxLockDeg + 1e-6;
-    const norm = wheelClamped / maxLockDeg;
+    let wheelClamped, saturated, norm, effKappa;
+    if (steeringMapMode === 'equal_curvature') {
+      const kappaClamped = clamp(kappa, -kappaMax, kappaMax);
+      saturated = Math.abs(kappa) > kappaMax + 1e-6;
+      norm = kappaMax > 1e-9 ? (kappaClamped / kappaMax) : 0;
+      effKappa = norm * kappaMax;
+      wheelClamped = Math.atan(wb * effKappa) * 180 / Math.PI;
+    } else {
+      wheelClamped = clamp(wheelDeg, -maxLockDeg, maxLockDeg);
+      saturated = Math.abs(wheelDeg) > maxLockDeg + 1e-6;
+      norm = wheelClamped / maxLockDeg;
+      effKappa = Math.tan(wheelClamped * Math.PI / 180) / wb;
+    }
     const logicalDeg = clamp(90 + norm * 90, 0, 180);
-    const effKappa = Math.tan(wheelClamped * Math.PI / 180) / wb;
     const radius = Math.abs(effKappa) > 1e-4 ? (1.0 / Math.abs(effKappa)) : null;
+    const handoff = classifyPiHandoff(logicalDeg, effKappa);
 
     // Deterministic throttle factors (exact match to step4_control.py)
     const mt = plan.metrics;
@@ -214,7 +277,7 @@
         forward_cam_m: best.yRear - camOff,
         effLd,
       },
-      steering: { curvature: effKappa, radius, wheelDeg, wheelClamped, saturated, norm, logicalDeg },
+      steering: { curvature: effKappa, radius, wheelDeg, wheelClamped, saturated, norm, logicalDeg, ...handoff },
       throttle: {
         mode: tMode,
         norm: normT,
@@ -232,7 +295,8 @@
       { id: 'all', label: 'All', match: () => true },
       { id: 'valid', label: 'Valid', match: f => f.control.valid },
       { id: 'invalid', label: 'Stop', match: f => !f.control.valid },
-      { id: 'turn', label: 'Turn (|δ|≥6°)', match: f => f.control.valid && Math.abs(f.control.steering.wheel_angle_clamped_deg) >= 6.0 },
+      { id: 'open_loop', label: 'Open-loop (>5°)', match: f => f.control.valid && f.control.steering.yaw_pid_region === 'open_loop_lcr_turn' },
+      { id: 'imu_band', label: 'In ±5° IMU band', match: f => f.control.valid && f.control.steering.in_yaw_straight_band },
       { id: 'slow', label: 'Slow (<0.75)', match: f => f.control.valid && f.control.throttle.normalized_throttle < 0.75 },
     ];
   }
@@ -428,34 +492,96 @@
     }
   }
 
+  function pidRegionMeta(live) {
+    if (!live.valid) {
+      return {
+        shortLabel: 'STOP · 90°',
+        badge: 'CONTROLLED STOP · 90.0° logical → 108.0° phys',
+        cls: 'bad',
+        desc: 'Controlled stop',
+      };
+    }
+    const r = live.steering.yawPidRegion;
+    if (r === 'straight_hold_pidf_ks') {
+      return {
+        shortLabel: 'IMU STRAIGHT HOLD',
+        badge: `IMU STRAIGHT HOLD (PIDF+kS · ${servoC.toFixed(0)}° ± ${(baseCfg.yaw_pid_ks_physical_deg ?? 2.0).toFixed(1)}° phys)`,
+        cls: 'ok',
+        desc: 'IMU straight hold (yaw=0)',
+      };
+    }
+    if (r === 'straight_band_nudge_held') {
+      const diff = live.steering.snappedLogicalDeg - 90;
+      const sign = diff >= 0 ? '+' : '';
+      return {
+        shortLabel: `IN ±${straightBandDeg.toFixed(0)}° IMU BAND`,
+        badge: `IN ±${straightBandDeg.toFixed(0)}° IMU BAND (${sign}${diff.toFixed(1)}° nudge held straight on Pi)`,
+        cls: 'warn',
+        desc: `In ±${straightBandDeg.toFixed(0)}° band (held at yaw=0)`,
+      };
+    }
+    if (r === 'open_loop_lcr_turn') {
+      return {
+        shortLabel: 'OPEN-LOOP L/C/R',
+        badge: `OPEN-LOOP TURN (L/C/R) · ${(baseCfg.yaw_pid_release_delay_sec ?? 0.25).toFixed(2)}s release cooldown`,
+        cls: 'turn',
+        desc: 'Open-loop L/C/R turn',
+      };
+    }
+    return {
+      shortLabel: 'OPEN-LOOP (PID OFF)',
+      badge: 'OPEN-LOOP L/C/R (IMU PID OFF)',
+      cls: 'turn',
+      desc: 'Open-loop (PID off)',
+    };
+  }
+
   function drawSteerGauge(live) {
     const canvas = el('steer-gauge');
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    const cxG = w / 2, cyG = h - 16, rG = 86;
+    const cxG = w / 2, cyG = h - 28, rG = 86;
 
     // Semicircle track (left=0 deg -> pi, center=90 -> 1.5*pi, right=180 -> 2*pi)
     ctx.lineWidth = 14;
     ctx.strokeStyle = '#e2e8f0';
     ctx.beginPath(); ctx.arc(cxG, cyG, rG, Math.PI, Math.PI * 2); ctx.stroke();
 
+    // Shade the +/-5 deg IMU straight-hold band around 90 deg (85..95 deg logical)
+    if (yawPidMode !== 'off' && straightBandDeg > 0) {
+      const angBandLo = Math.PI + ((90 - straightBandDeg) / 180) * Math.PI;
+      const angBandHi = Math.PI + ((90 + straightBandDeg) / 180) * Math.PI;
+      ctx.lineWidth = 18;
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.36)';
+      ctx.beginPath();
+      ctx.arc(cxG, cyG, rG, angBandLo, angBandHi);
+      ctx.stroke();
+      ctx.lineWidth = 14;
+    }
+
     // Active sweep from center (90) to logicalDeg
     const logical = live.steering.logicalDeg;
     const angCenter = Math.PI * 1.5;
     const angCmd = Math.PI + (logical / 180) * Math.PI;
-    ctx.strokeStyle = !live.valid ? '#ef4444' : (live.steering.saturated ? '#f59e0b' : '#126f61');
+    ctx.strokeStyle = !live.valid
+      ? '#ef4444'
+      : (live.steering.saturated
+        ? '#f59e0b'
+        : (live.steering.yawPidRegion === 'straight_band_nudge_held' ? '#d97706' : '#126f61'));
     ctx.beginPath();
     ctx.arc(cxG, cyG, rG, Math.min(angCenter, angCmd), Math.max(angCenter, angCmd));
     ctx.stroke();
 
-    // Ticks & labels
+    // Dual logical / physical ticks & labels
     ctx.fillStyle = '#5d6a6c';
     ctx.font = '11px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('0° L', cxG - rG - 4, cyG + 12);
-    ctx.fillText('90°', cxG, cyG - rG - 10);
-    ctx.fillText('180° R', cxG + rG + 2, cyG + 12);
+    ctx.fillText('0° L', cxG - rG - 6, cyG + 12);
+    ctx.fillText(`(${servoL.toFixed(0)}°p)`, cxG - rG - 6, cyG + 24);
+    ctx.fillText(`90° (${servoC.toFixed(0)}°p)`, cxG, cyG - rG - 12);
+    ctx.fillText('180° R', cxG + rG + 6, cyG + 12);
+    ctx.fillText(`(${servoR.toFixed(0)}°p)`, cxG + rG + 6, cyG + 24);
 
     // Needle
     ctx.strokeStyle = '#1f292a';
@@ -467,14 +593,21 @@
     ctx.fillStyle = '#1f292a';
     ctx.beginPath(); ctx.arc(cxG, cyG, 5, 0, Math.PI * 2); ctx.fill();
 
-    const dir = logical > 91 ? 'RIGHT' : (logical < 89 ? 'LEFT' : 'STRAIGHT');
+    const dir = logical > 90 + centerSnapDeg ? 'RIGHT' : (logical < 90 - centerSnapDeg ? 'LEFT' : 'STRAIGHT');
     el('steer-big').textContent = `${logical.toFixed(1)}° (${dir})`;
+    el('steer-phys').textContent = `PCA9685 physical: ${live.steering.physicalServoDeg.toFixed(1)}° (L ${servoL.toFixed(0)}° · C ${servoC.toFixed(0)}° · R ${servoR.toFixed(0)}°)`;
+    const meta = pidRegionMeta(live);
+    const badge = el('pid-region-badge');
+    badge.textContent = meta.badge;
+    badge.className = `pid-badge ${meta.cls}`;
+
     const rStr = live.steering.radius ? `${live.steering.radius.toFixed(2)} m` : '∞';
     const sign = v => (v >= 0 ? '+' : '');
     const wheelRad = live.steering.wheelClamped * Math.PI / 180;
     const kRad = live.steering.curvature;
     const kDeg = kRad * 180 / Math.PI;
-    el('steer-sub').textContent = `wheel δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad) · κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m) · R = ${rStr}${live.steering.saturated ? ' [SATURATED]' : ''}`;
+    const yaw1 = live.steering.targetYaw1mpsDps;
+    el('steer-sub').textContent = `δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad) · κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m) · R = ${rStr} · ω@1m/s = ${sign(yaw1)}${yaw1.toFixed(1)}°/s${live.steering.saturated ? ' [SATURATED]' : ''}`;
   }
 
   function renderControlCards(frame, live) {
@@ -484,6 +617,8 @@
     const wheelRad = live.steering.wheelClamped * Math.PI / 180;
     const kRad = live.steering.curvature;
     const kDeg = kRad * 180 / Math.PI;
+    const yaw1 = live.steering.targetYaw1mpsDps;
+    const meta = pidRegionMeta(live);
 
     // Throttle bars
     const f = live.throttle.factors;
@@ -509,13 +644,13 @@
     el('ctrl-id-label').textContent = baseCfg.controller_id;
     const t = live.target;
     const boxes = [
-      { k: 'Control State', v: live.valid ? 'DRIVE (ACTIVE)' : 'CONTROLLED STOP', cls: live.valid ? '' : 'bad' },
-      { k: 'Target Match', v: t ? t.mode.replace(/_/g, ' ') : (live.stop_reason || 'invalid') },
-      { k: 'Target Lateral x_t', v: t ? `${sign(t.lateral_m)}${t.lateral_m.toFixed(3)} m` : '—' },
-      { k: 'Target Rear-Axle y', v: t ? `${t.forward_from_rear_axle_m.toFixed(2)} m (L_eff ${t.effLd.toFixed(2)} m)` : '—' },
+      { k: 'Control State', v: live.valid ? 'DRIVE (ACTIVE)' : 'CONTROLLED STOP', cls: live.valid ? 'ok' : 'bad' },
+      { k: 'Pi 5 YawController', v: meta.desc, cls: meta.cls },
+      { k: 'Logical → Physical', v: `${live.steering.snappedLogicalDeg.toFixed(1)}° → ${live.steering.physicalServoDeg.toFixed(1)}° PCA9685` },
+      { k: 'Implied Yaw @ 1 m/s', v: `${sign(yaw1)}${yaw1.toFixed(1)} deg/s (MG24 scale)` },
+      { k: 'Target (x_t, y_rear)', v: t ? `${sign(t.lateral_m)}${t.lateral_m.toFixed(3)} m, ${t.forward_from_rear_axle_m.toFixed(2)} m (L_eff ${t.effLd.toFixed(2)} m)` : '—' },
       { k: 'Curvature κ', v: `${sign(kRad)}${kRad.toFixed(3)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m)` },
       { k: 'Wheel Angle δ', v: `${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(2)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad)` },
-      { k: 'Normalized Steer', v: `${sign(live.steering.norm)}${live.steering.norm.toFixed(3)} [-1..+1]` },
       { k: 'Throttle Mode', v: live.throttle.mode === 'fixed_low' ? 'Fixed low (0.35)' : 'Adaptive deterministic' },
     ];
     el('ctrl-stats').innerHTML = boxes.map(b =>
@@ -524,8 +659,12 @@
 
     // Update header pills & banner live
     const sp = el('steer-pill');
-    sp.textContent = `Steer ${live.steering.logicalDeg.toFixed(1)}° (δ ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(2)} rad)`;
+    sp.textContent = `Steer ${live.steering.logicalDeg.toFixed(1)}° → ${live.steering.physicalServoDeg.toFixed(1)}°p (δ ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(2)} rad)`;
     sp.className = 'pill ' + (live.valid ? (live.steering.saturated ? 'warn' : 'ok') : 'bad');
+
+    const pp = el('pid-pill');
+    pp.textContent = meta.shortLabel;
+    pp.className = 'pill ' + meta.cls;
 
     const tp = el('throttle-pill');
     tp.textContent = live.stop_requested ? 'STOP (0.00)' : `Throttle ${live.throttle.norm.toFixed(2)}`;
@@ -534,24 +673,54 @@
     const banner = el('status-banner');
     if (live.valid) {
       banner.className = 'status-banner';
-      banner.textContent = `PURE PURSUIT ACTIVE · L_d = ${live.ldReq.toFixed(2)} m · Logical steering = ${live.steering.logicalDeg.toFixed(1)}° (wheel δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(3)} rad, κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m / ${sign(kDeg)}${kDeg.toFixed(1)}°/m) · Normalized throttle = ${live.throttle.norm.toFixed(2)} (ref ${live.throttle.pwm.toFixed(2)} PWM) · Calibrated pitch ${cal.extrinsics.pitch_deg}°`;
+      banner.textContent = `PURE PURSUIT ACTIVE · L_d = ${live.ldReq.toFixed(2)} m · Logical ${live.steering.logicalDeg.toFixed(1)}° → Physical ${live.steering.physicalServoDeg.toFixed(1)}° (δ = ${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(1)}° / ${sign(wheelRad)}${wheelRad.toFixed(3)} rad, κ = ${sign(kRad)}${kRad.toFixed(2)} rad/m / ${sign(kDeg)}${kDeg.toFixed(1)}°/m) · Pi 5: ${meta.desc} · Throttle = ${live.throttle.norm.toFixed(2)} (${live.throttle.pwm.toFixed(2)} PWM)`;
     } else {
       banner.className = 'status-banner invalid';
-      banner.textContent = `CONTROLLED STOP (Decision 15 & 17) — Reason: ${live.stop_reason} · Commanding logical steering 90.0° and throttle 0.00.`;
+      banner.textContent = `CONTROLLED STOP (Decision 15 & 17) — Reason: ${live.stop_reason} · Commanding logical 90.0° (physical ${servoC.toFixed(1)}°) and throttle 0.00.`;
     }
+  }
+
+  function renderPidfContractCard() {
+    const commit = baseCfg.sysid_commit || '6ae3954';
+    el('pidf-commit-label').textContent = `rc_car_app @ ${commit} · equal-curvature map`;
+    const ksPhys = baseCfg.yaw_pid_ks_physical_deg ?? 2.0;
+    const ksLeftLog = physicalToLogicalSteeringDeg(servoC + ksPhys) - 90.0;
+    const ksRightLog = 90.0 - physicalToLogicalSteeringDeg(servoC - ksPhys);
+    const kMax = Math.tan((baseCfg.max_wheel_angle_deg ?? 26.2) * Math.PI / 180) / wb;
+    const kMaxDeg = kMax * 180 / Math.PI;
+    const items = [
+      { k: '3-Point L / C / R Map', v: `${servoL.toFixed(0)}° / ${servoC.toFixed(0)}° / ${servoR.toFixed(0)}° phys` },
+      { k: 'Matched Lock (0/180)', v: `±${kMax.toFixed(2)} rad/m (±${kMaxDeg.toFixed(1)}°/m)` },
+      { k: 'IMU Yaw PI Gains', v: `kP ${baseCfg.yaw_pid_kp.toFixed(2)} · kI ${baseCfg.yaw_pid_ki.toFixed(3)} · kD ${baseCfg.yaw_pid_kd.toFixed(1)} · kF ${baseCfg.yaw_pid_kf.toFixed(1)}` },
+      { k: 'Rolling Backlash kS', v: `±${ksPhys.toFixed(1)}°p (+${ksLeftLog.toFixed(2)}° / -${ksRightLog.toFixed(2)}° log)` },
+      { k: 'Release Delay & Plant', v: `delay ${(baseCfg.yaw_pid_release_delay_sec ?? 0.25).toFixed(2)}s · τ ${(baseCfg.sysid_tau_s ?? 0.231).toFixed(3)}s + ${(baseCfg.sysid_dead_time_s ?? 0.082).toFixed(3)}s` },
+      { k: 'MG24 Filter & Band', v: `med=${baseCfg.imu_median_window ?? 3} ema=${(baseCfg.imu_ema_alpha ?? 0.45).toFixed(2)} · ±${straightBandDeg.toFixed(1)}° straight` },
+    ];
+    el('pidf-contract-grid').innerHTML = items.map(b =>
+      `<div class="stat-box"><div class="k">${b.k}</div><div class="v">${b.v}</div></div>`
+    ).join('');
+
+    const sum = manifest.yaw_band_summary || {};
+    const nudges = sum.straight_band_nudge_held_count ?? 0;
+    const openTurns = sum.open_loop_lcr_turn_count ?? 0;
+    el('pidf-note').innerHTML = `<strong>Step 4 → Pi 5 Handoff Note:</strong> Step 4 emits clean logical steering [0..180]° so <code>hardware.py</code> applies L/C/R (${servoL.toFixed(0)}°/${servoC.toFixed(0)}°/${servoR.toFixed(0)}°) once. On this ${manifest.count}-frame set at default L<sub>d</sub> = ${(baseCfg.fixed_lookahead_m ?? 1.0).toFixed(2)} m, <strong>${openTurns}</strong> frames command open-loop L/C/R turns (&gt;±${straightBandDeg.toFixed(0)}°) and <strong>${nudges}</strong> frames request gentle nudges inside the ±${straightBandDeg.toFixed(0)}° straight band (85°–95°) that <code>mode="straight"</code> currently holds at yaw = 0 — a key Step 5 integration choice (narrow autonomous straight band or track Pure Pursuit target yaw rate ω = κ·v).`;
   }
 
   function renderSimTable() {
     const sims = manifest.closed_loop_simulations || [];
-    el('sim-tbody').innerHTML = sims.map(s => `<tr>
-      <td><strong>${s.name}</strong></td>
-      <td>${s.lookahead_m.toFixed(2)} m</td>
-      <td>${s.speed_mps.toFixed(1)} m/s</td>
-      <td style="color:${s.reached_goal ? '#166534' : '#991b1b'};font-weight:600">${s.reached_goal ? 'PASS' : 'FAIL'}</td>
-      <td>${(s.max_cross_track_m * 100).toFixed(1)} cm</td>
-      <td>${(s.final_cross_track_m * 100).toFixed(2)} cm</td>
-      <td>${s.max_logical_step_deg.toFixed(2)}° (≤ 7.20°)</td>
-    </tr>`).join('');
+    el('sim-tbody').innerHTML = sims.map(s => {
+      const idealMax = s.ideal_max_cross_track_m != null ? ` (${(s.ideal_max_cross_track_m * 100).toFixed(1)} cm)` : '';
+      const idealFinal = s.ideal_final_cross_track_m != null ? ` (${(s.ideal_final_cross_track_m * 100).toFixed(2)} cm)` : '';
+      return `<tr>
+        <td><strong>${s.name}</strong></td>
+        <td>${s.lookahead_m.toFixed(2)} m</td>
+        <td>${s.speed_mps.toFixed(1)} m/s</td>
+        <td style="color:${s.reached_goal ? '#166534' : '#991b1b'};font-weight:600">${s.reached_goal ? 'PASS' : 'FAIL'}</td>
+        <td>${(s.max_cross_track_m * 100).toFixed(1)} cm<span style="color:var(--muted)">${idealMax}</span></td>
+        <td>${(s.final_cross_track_m * 100).toFixed(2)} cm<span style="color:var(--muted)">${idealFinal}</span></td>
+        <td>${s.max_logical_step_deg.toFixed(2)}° (≤ 7.20°)</td>
+      </tr>`;
+    }).join('');
   }
 
   async function showFilteredPos(pos) {
@@ -609,8 +778,10 @@
     el('ld-out').textContent = `${(Number(ev.target.value) / 100).toFixed(2)} m`;
     redrawCurrent();
   });
+  el('lock-slider').value = String(baseCfg.max_wheel_angle_deg ?? 26.2);
+  el('lock-out').textContent = `${Number(el('lock-slider').value).toFixed(1)}°`;
   el('lock-slider').addEventListener('input', ev => {
-    el('lock-out').textContent = `${ev.target.value}°`;
+    el('lock-out').textContent = `${Number(ev.target.value).toFixed(1)}°`;
     redrawCurrent();
   });
   document.querySelectorAll('input[name="throttle-mode"]').forEach(r => r.addEventListener('change', redrawCurrent));
@@ -623,6 +794,7 @@
   window.addEventListener('resize', redrawCurrent);
 
   if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  renderPidfContractCard();
   renderSimTable();
   buildFilterBar();
   showFilteredPos(0);
