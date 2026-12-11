@@ -133,9 +133,10 @@ class YawController:
 
     def __init__(self, mode="off", kp=0.0, ki=0.0, kd=0.0, kf=0.0,
                  ks_after_left_deg=0.0, ks_after_right_deg=0.0, side_dwell_sec=0.12,
+                 release_delay_sec=0.0,
                  straight_band_deg=5.0, min_speed_mps=0.2,
                  center_deg=90.0, actuation_range_deg=180.0,
-                 ref_speed_mps=1.0, max_correction_deg=30.0):
+                 ref_speed_mps=1.0, max_correction_deg=20.0):
         self.mode = mode
         self.kp = float(kp)
         self.ki = float(ki)
@@ -144,11 +145,12 @@ class YawController:
         self.ks_after_left = max(0.0, float(ks_after_left_deg))    # +shift after a left turn (takes up slack)
         self.ks_after_right = max(0.0, float(ks_after_right_deg))  # -shift after a right turn (takes up slack)
         self.side_dwell_sec = max(0.0, float(side_dwell_sec))      # anti-flick dwell before flipping side
+        self.release_delay_sec = max(0.0, float(release_delay_sec))  # post-turn settle before PID engages
         self.ref_speed = max(0.1, float(ref_speed_mps))            # speed the gains are tuned at
         self.max_correction = max(1.0, float(max_correction_deg))  # clamp on the PID correction (deg)
-        self._speed_norm_floor = 0.3                 # don't divide by tiny speeds
-        self._speed_norm_min = 0.3                   # clamp the speed-scale factor
-        self._speed_norm_max = 2.0
+        self._speed_norm_floor = 0.5                 # don't over-amplify gains at crawling speeds
+        self._speed_norm_min = 0.4                   # clamp the speed-scale factor
+        self._speed_norm_max = 1.2
         self.straight_band = float(straight_band_deg)
         self.min_speed = float(min_speed_mps)
         self.center = float(center_deg)
@@ -158,6 +160,7 @@ class YawController:
         self._last_side = 0           # -1 = last turned left, +1 = last turned right, 0 = none yet
         self._cand_side = 0
         self._cand_dwell = 0.0
+        self._release_cooldown = 0.0  # seconds left to hold open-loop straight after a turn
         self.engaged = False          # True when closed-loop PID is actively correcting
         self.override_active = False  # True when straight-hold FF/kS or PIDF supplies the command
         self.last_target_yaw = 0.0
@@ -199,9 +202,11 @@ class YawController:
             if self._cand_dwell >= self.side_dwell_sec:
                 self._last_side = side
 
-        # Only hold straight near center; let real turns pass through untouched.
+        # Only hold straight near center; let real turns pass through untouched and arm
+        # the post-turn settle cooldown so turn momentum decays before PID re-engages.
         if abs(commanded_deg - self.center) > self.straight_band:
             self.reset()
+            self._release_cooldown = self.release_delay_sec
             return commanded_deg
 
         target_yaw = 0.0
@@ -212,6 +217,15 @@ class YawController:
         else:
             ks_shift = 0.0
         ff_servo = _clamp(self.center + self.kf + ks_shift, 0.0, self.range)
+
+        # Wait out post-turn settle cooldown: hold open-loop straight while the wheels
+        # finish returning and leftover turn yaw rate dies out (prevents counter-whip).
+        if self._release_cooldown > 0.0:
+            self._release_cooldown = max(0.0, self._release_cooldown - max(0.0, dt))
+            self.reset()
+            self.override_active = True
+            self.last_target_yaw = target_yaw
+            return ff_servo
 
         # Below the engage speed: pre-position at (center + kF) without running PID
         # so gyro noise/bias at standstill never winds up the integral.
