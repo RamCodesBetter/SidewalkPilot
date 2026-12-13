@@ -92,14 +92,133 @@ def is_series5(version: str) -> bool:
     return version.strip().lower().startswith("5.")
 
 
-def resolve_onnx_path(version: str, models_dir: Path) -> Path:
+def resolve_model_path(version: str, models_dir: Path) -> Path:
     candidate = Path(version).expanduser()
     if candidate.is_file():
         return candidate
-    path = models_dir / f"SidewalkPilot-v{version}.onnx"
-    if not path.is_file():
-        raise FileNotFoundError(f"ONNX model not found: {path}")
-    return path
+    for ext in (".engine", ".onnx"):
+        path = models_dir / f"SidewalkPilot-v{version}{ext}"
+        if path.is_file():
+            return path
+    raise FileNotFoundError(f"Model not found (.engine or .onnx): {models_dir / f'SidewalkPilot-v{version}.*'}")
+
+
+def _import_tensorrt() -> Any:
+    try:
+        import tensorrt as trt
+        return trt
+    except ImportError:
+        sys_dist = "/usr/lib/python3/dist-packages"
+        if Path(sys_dist).is_dir() and sys_dist not in sys.path:
+            sys.path.append(sys_dist)
+        import tensorrt as trt
+        return trt
+
+
+class TensorRTEngineRunner:
+    """Minimal TensorRT .engine runner using PyTorch CUDA tensors (no pycuda needed)."""
+
+    def __init__(self, engine_path: Path):
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("PyTorch CUDA is required to run TensorRT .engine buffers")
+        self.torch = torch
+        self.trt = _import_tensorrt()
+        logger = self.trt.Logger(self.trt.Logger.WARNING)
+        runtime = self.trt.Runtime(logger)
+        self.engine = runtime.deserialize_cuda_engine(engine_path.read_bytes())
+        if self.engine is None:
+            raise RuntimeError(f"Failed to deserialize TensorRT engine: {engine_path}")
+        self.context = self.engine.create_execution_context()
+        self.provider = f"TensorRT-{self.trt.__version__}"
+        self.use_v3 = hasattr(self.engine, "num_io_tensors")
+
+        self.input_names: list[str] = []
+        self.output_names: list[str] = []
+        self.shapes: dict[str, tuple[int, ...]] = {}
+        self.buffers: dict[str, Any] = {}
+
+        if self.use_v3:
+            for idx in range(self.engine.num_io_tensors):
+                name = self.engine.get_tensor_name(idx)
+                shape = tuple(int(d) for d in self.engine.get_tensor_shape(name))
+                dtype = self._trt_to_torch_dtype(self.engine.get_tensor_dtype(name))
+                self.shapes[name] = shape
+                self.buffers[name] = torch.empty(shape, dtype=dtype, device="cuda")
+                mode = self.engine.get_tensor_mode(name)
+                if mode == self.trt.TensorIOMode.INPUT:
+                    self.input_names.append(name)
+                else:
+                    self.output_names.append(name)
+        else:
+            for idx in range(self.engine.num_bindings):
+                name = self.engine.get_binding_name(idx)
+                shape = tuple(int(d) for d in self.engine.get_binding_shape(idx))
+                dtype = self._trt_to_torch_dtype(self.engine.get_binding_dtype(idx))
+                self.shapes[name] = shape
+                self.buffers[name] = torch.empty(shape, dtype=dtype, device="cuda")
+                if self.engine.binding_is_input(idx):
+                    self.input_names.append(name)
+                else:
+                    self.output_names.append(name)
+
+        self.input_shape = list(self.shapes[self.input_names[0]])
+
+    def _trt_to_torch_dtype(self, trt_dtype: Any) -> Any:
+        t = self.torch
+        trt = self.trt
+        mapping = {
+            trt.float32: t.float32,
+            trt.float16: t.float16,
+            trt.int32: t.int32,
+            trt.int8: t.int8,
+            trt.bool: t.bool,
+        }
+        return mapping.get(trt_dtype, t.float32)
+
+    def run_frame(self, frame_bgr: np.ndarray, version: str) -> np.ndarray:
+        in_name = self.input_names[0]
+        shape = self.shapes[in_name]
+        h = shape[2] if len(shape) >= 4 else (540 if is_series5(version) else 180)
+        w = shape[3] if len(shape) >= 4 else (960 if is_series5(version) else 320)
+        arr = preprocess_frame(frame_bgr, version, (h, w))
+
+        buf_in = self.buffers[in_name]
+        host_t = self.torch.from_numpy(arr).to(dtype=buf_in.dtype)
+        buf_in.copy_(host_t, non_blocking=False)
+
+        stream = self.torch.cuda.current_stream()
+        if self.use_v3:
+            for name, buf in self.buffers.items():
+                self.context.set_tensor_address(name, int(buf.data_ptr()))
+            ok = self.context.execute_async_v3(stream_handle=int(stream.cuda_stream))
+        else:
+            bindings = [int(self.buffers[self.engine.get_binding_name(i)].data_ptr()) for i in range(self.engine.num_bindings)]
+            ok = self.context.execute_async_v2(bindings=bindings, stream_handle=int(stream.cuda_stream))
+        if not ok:
+            raise RuntimeError("TensorRT execute_async failed")
+        stream.synchronize()
+        return self.buffers[self.output_names[0]].float().cpu().numpy()
+
+
+def load_runner(version: str, models_dir: Path, provider: str) -> tuple[str, Any, list[Any]]:
+    path = resolve_model_path(version, models_dir)
+    if path.suffix.lower() == ".engine":
+        if provider == "CPUExecutionProvider":
+            raise RuntimeError(f"Cannot run TensorRT engine {path.name} on CPUExecutionProvider")
+        runner = TensorRTEngineRunner(path)
+        return runner.provider, runner, runner.input_shape
+    sess = make_ort_session(path, provider)
+    in_shape = [d if isinstance(d, int) else str(d) for d in sess.get_inputs()[0].shape]
+    return sess.get_providers()[0], sess, in_shape
+
+
+def run_loaded(runner: Any, frame_bgr: np.ndarray, version: str) -> np.ndarray:
+    if isinstance(runner, TensorRTEngineRunner):
+        return runner.run_frame(frame_bgr, version)
+    feed = build_inputs(runner, frame_bgr, version)
+    return runner.run(None, feed)[0]
 
 
 def load_test_frame(image_path: str | None) -> np.ndarray:
@@ -166,26 +285,31 @@ def bench_local(models: list[str], models_dir: Path, frame_bgr: np.ndarray, prov
                 warmup: int, runs: int, s5_runs: int) -> list[dict[str, Any]]:
     results = []
     for ver in models:
-        path = resolve_onnx_path(ver, models_dir)
-        sess = make_ort_session(path, provider)
-        in_shape = sess.get_inputs()[0].shape
+        prov_name, runner, in_shape = load_runner(ver, models_dir, provider)
         n_runs = s5_runs if is_series5(ver) else runs
         for _ in range(warmup):
-            sess.run(None, build_inputs(sess, frame_bgr, ver))
+            run_loaded(runner, frame_bgr, ver)
         total_ms: list[float] = []
         infer_only_ms: list[float] = []
         for _ in range(n_runs):
-            t0 = time.perf_counter()
-            feed = build_inputs(sess, frame_bgr, ver)
-            t1 = time.perf_counter()
-            sess.run(None, feed)
-            t2 = time.perf_counter()
-            total_ms.append((t2 - t0) * 1000.0)
-            infer_only_ms.append((t2 - t1) * 1000.0)
+            if isinstance(runner, TensorRTEngineRunner):
+                t0 = time.perf_counter()
+                run_loaded(runner, frame_bgr, ver)
+                t2 = time.perf_counter()
+                total_ms.append((t2 - t0) * 1000.0)
+                infer_only_ms.append((t2 - t0) * 1000.0)
+            else:
+                t0 = time.perf_counter()
+                feed = build_inputs(runner, frame_bgr, ver)
+                t1 = time.perf_counter()
+                runner.run(None, feed)
+                t2 = time.perf_counter()
+                total_ms.append((t2 - t0) * 1000.0)
+                infer_only_ms.append((t2 - t1) * 1000.0)
         row = {
             "model": ver,
-            "input_shape": [d if isinstance(d, int) else str(d) for d in in_shape],
-            "provider": sess.get_providers()[0],
+            "input_shape": in_shape,
+            "provider": prov_name,
             "runs": n_runs,
             "total": summarize_ms(total_ms),
             "infer_only": summarize_ms(infer_only_ms),
@@ -259,15 +383,15 @@ def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: st
 
     def get_session(ver: str) -> Any:
         if state["version"] != ver or state["session"] is None:
-            path = resolve_onnx_path(ver, models_dir)
-            print(f"[jetson-bench-server] loading {path.name} on {provider} ...", flush=True)
-            # Release previous model before loading the next (especially before heavy 5.D)
+            path = resolve_model_path(ver, models_dir)
+            print(f"[jetson-bench-server] loading {path.name} ...", flush=True)
+            # Release previous model before loading the next (especially before heavy 5.D / TRT)
             state["session"] = None
             state["version"] = None
-            sess = make_ort_session(path, provider)
-            state["session"] = sess
+            prov_name, runner, _shape = load_runner(ver, models_dir, provider)
+            state["session"] = runner
             state["version"] = ver
-            print(f"[jetson-bench-server] ready: v{ver} ({sess.get_providers()[0]})", flush=True)
+            print(f"[jetson-bench-server] ready: v{ver} ({prov_name})", flush=True)
         return state["session"]
 
     def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
@@ -303,10 +427,9 @@ def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: st
                     if frame is None:
                         break
                     with gpu_lock:
-                        sess = get_session(ver)
+                        runner = get_session(ver)
                         t_inf = time.perf_counter()
-                        feed = build_inputs(sess, frame, ver)
-                        out = sess.run(None, feed)[0]
+                        out = run_loaded(runner, frame, ver)
                         _ = float(out.flat[0])  # ensure GPU output is synchronized
                         infer_ms = (time.perf_counter() - t_inf) * 1000.0
                     server_total_ms = (time.perf_counter() - t0) * 1000.0
@@ -456,10 +579,32 @@ def compare_reports(pi_path: Path, jetson_path: Path) -> None:
         )
 
 
+def check_parity(models_dir: Path, ref_ver: str, test_ver: str, frame_bgr: np.ndarray) -> None:
+    """Compare Series 5 sidewalk mask predictions between two models (e.g., 5.D FP32 ONNX vs 5.Dt FP16 TRT)."""
+    ref_prov, ref_runner, _ = load_runner(ref_ver, models_dir, "CUDAExecutionProvider")
+    ref_out = run_loaded(ref_runner, frame_bgr, ref_ver)
+    del ref_runner
+
+    test_prov, test_runner, _ = load_runner(test_ver, models_dir, "CUDAExecutionProvider")
+    test_out = run_loaded(test_runner, frame_bgr, test_ver)
+    del test_runner
+
+    max_diff = float(np.max(np.abs(ref_out - test_out)))
+    mean_diff = float(np.mean(np.abs(ref_out - test_out)))
+    ref_mask = np.argmax(ref_out[0], axis=0)
+    test_mask = np.argmax(test_out[0], axis=0)
+    total_px = int(ref_mask.size)
+    mismatch_px = int(np.sum(ref_mask != test_mask))
+    agree_pct = 100.0 * (1.0 - mismatch_px / max(1, total_px))
+    print(f"[parity] ref=v{ref_ver} ({ref_prov}) vs test=v{test_ver} ({test_prov})")
+    print(f"[parity] mask agreement = {agree_pct:.4f}% ({mismatch_px} mismatched / {total_px} px)")
+    print(f"[parity] logit diff     = mean {mean_diff:.5f}, max {max_diff:.5f}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", required=True, choices=["local-cpu", "local-gpu", "jetson-server", "jetson-ethernet", "compare"])
-    ap.add_argument("--models", default=",".join(DEFAULT_MODELS), help="Comma-separated model versions (default: 1.9,2.4,3.4,4.0f,5.D)")
+    ap.add_argument("--mode", required=True, choices=["local-cpu", "local-gpu", "jetson-server", "jetson-ethernet", "compare", "check-parity"])
+    ap.add_argument("--models", default=",".join(DEFAULT_MODELS), help="Comma-separated model versions (default: 1.9,2.4,3.4,4.0f,5.D; supports .engine like 5.Dt)")
     ap.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
     ap.add_argument("--image", default=None, help="Optional 1280x720 test image path (defaults to deterministic textured frame)")
     ap.add_argument("--host", default="10.42.0.2", help="Jetson IP for jetson-ethernet (default: 10.42.0.2) or bind addr for jetson-server")
@@ -480,6 +625,12 @@ def main() -> int:
         return 0
 
     models_dir = Path(args.models_dir).expanduser().resolve()
+    if args.mode == "check-parity":
+        models = [m.strip() for m in args.models.split(",") if m.strip()]
+        ref_ver = models[0] if len(models) >= 1 else "5.D"
+        test_ver = models[1] if len(models) >= 2 else "5.Dt"
+        check_parity(models_dir, ref_ver, test_ver, load_test_frame(args.image))
+        return 0
     if args.mode == "jetson-server":
         bind_host = "0.0.0.0" if args.host == "10.42.0.2" else args.host
         run_jetson_bench_server(models_dir, bind_host, args.port, "CUDAExecutionProvider")
