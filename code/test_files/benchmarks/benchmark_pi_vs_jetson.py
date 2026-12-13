@@ -210,29 +210,35 @@ def recv_exact(sock: socket.socket, n: int) -> bytes | None:
     return buf
 
 
+_TEMP_LOCK = threading.Lock()
 _TEMP_CACHE = {"t": 0.0, "cpu": 0.0, "gpu": 0.0}
 
 
 def _read_tegra_temps() -> tuple[float, float]:
     import glob
-    now = time.time()
-    if now - _TEMP_CACHE["t"] < 2.0:
-        return _TEMP_CACHE["cpu"], _TEMP_CACHE["gpu"]
-    cpu = gpu = 0.0
-    for zone in glob.glob("/sys/class/thermal/thermal_zone*"):
+    with _TEMP_LOCK:
+        now = time.time()
+        if now - _TEMP_CACHE["t"] < 2.0:
+            return _TEMP_CACHE["cpu"], _TEMP_CACHE["gpu"]
+        cpu = gpu = 0.0
         try:
-            ztype = Path(zone, "type").read_text(encoding="utf-8").strip().lower()
-            c = float(Path(zone, "temp").read_text(encoding="utf-8").strip()) / 1000.0
-        except OSError:
-            continue
-        except ValueError:
-            continue
-        if "cpu" in ztype:
-            cpu = max(cpu, c)
-        elif "gpu" in ztype:
-            gpu = max(gpu, c)
-    _TEMP_CACHE.update({"t": now, "cpu": cpu, "gpu": gpu})
-    return cpu, gpu
+            for zone in glob.glob("/sys/class/thermal/thermal_zone*"):
+                try:
+                    ztype = Path(zone, "type").read_bytes().decode("utf-8", errors="ignore").strip().lower()
+                    raw = Path(zone, "temp").read_bytes().decode("utf-8", errors="ignore").strip()
+                    if not raw:
+                        continue
+                    c = float(raw) / 1000.0
+                except Exception:
+                    continue
+                if "cpu" in ztype:
+                    cpu = max(cpu, c)
+                elif "gpu" in ztype:
+                    gpu = max(gpu, c)
+        except Exception:
+            pass
+        _TEMP_CACHE.update({"t": now, "cpu": cpu, "gpu": gpu})
+        return cpu, gpu
 
 
 def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: str) -> None:
