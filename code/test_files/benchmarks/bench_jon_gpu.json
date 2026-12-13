@@ -1,0 +1,224 @@
+{
+  "mode": "jetson-ethernet",
+  "hostname": "raspberrypi5",
+  "platform": "Linux-6.18.34+rpt-rpi-2712-aarch64-with-glibc2.41",
+  "timestamp": "2026-12-13T02:04:03-0800",
+  "jpeg_quality": 80,
+  "results": [
+    {
+      "model": "1.9",
+      "runs": 30,
+      "jpeg_bytes": 263867,
+      "jetson_cpu_temp_c": 54.2,
+      "jetson_gpu_temp_c": 54.5,
+      "total_e2e": {
+        "mean_ms": 31.947,
+        "p50_ms": 32.21,
+        "p95_ms": 33.048,
+        "p99_ms": 33.24,
+        "min_ms": 28.989,
+        "max_ms": 33.3,
+        "fps_p50": 31.05
+      },
+      "jpeg_encode": {
+        "mean_ms": 6.709,
+        "p50_ms": 6.704,
+        "p95_ms": 6.967,
+        "p99_ms": 7.278,
+        "min_ms": 6.491,
+        "max_ms": 7.398,
+        "fps_p50": 149.16
+      },
+      "ethernet_plus_decode": {
+        "mean_ms": 16.514,
+        "p50_ms": 16.67,
+        "p95_ms": 17.469,
+        "p99_ms": 17.599,
+        "min_ms": 14.088,
+        "max_ms": 17.642,
+        "fps_p50": 59.99
+      },
+      "jetson_infer": {
+        "mean_ms": 8.725,
+        "p50_ms": 8.781,
+        "p95_ms": 8.976,
+        "p99_ms": 9.013,
+        "min_ms": 8.005,
+        "max_ms": 9.026,
+        "fps_p50": 113.88
+      }
+    },
+    {
+      "model": "2.4",
+      "runs": 30,
+      "jpeg_bytes": 263867,
+      "jetson_cpu_temp_c": 54.2,
+      "jetson_gpu_temp_c": 54.5,
+      "total_e2e": {
+        "mean_ms": 32.515,
+        "p50_ms": 32.783,
+        "p95_ms": 33.416,
+        "p99_ms": 33.559,
+        "min_ms": 30.452,
+        "max_ms": 33.596,
+        "fps_p50": 30.5
+      },
+      "jpeg_encode": {
+        "mean_ms": 6.722,
+        "p50_ms": 6.696,
+        "p95_ms": 7.01,
+        "p99_ms": 7.602,
+        "min_ms": 6.503,
+        "max_ms": 7.831,
+        "fps_p50": 149.34
+      },
+      "ethernet_plus_decode": {
+        "mean_ms": 16.967,
+        "p50_ms": 17.106,
+        "p95_ms": 17.688,
+        "p99_ms": 17.919,
+        "min_ms": 15.236,
+        "max_ms": 18.01,
+        "fps_p50": 58.46
+      },
+      "jetson_infer": {
+        "mean_ms": 8.826,
+        "p50_ms": 8.875,
+        "p95_ms": 9.085,
+        "p99_ms": 9.118,
+        "min_ms": 8.313,
+        "max_ms": 9.124,
+        "fps_p50": 112.68
+      }
+    },
+    {
+      "model": "3.4",
+      "runs": 30,
+      "jpeg_bytes": 263867,
+      "jetson_cpu_temp_c": 54.3,
+      "jetson_gpu_temp_c": 54.6,
+      "total_e2e": {
+        "mean_ms": 32.299,
+        "p50_ms": 32.693,
+        "p95_ms": 33.159,
+        "p99_ms": 33.891,
+        "min_ms": 29.659,
+        "max_ms": 34.189,
+        "fps_p50": 30.59
+      },
+      "jpeg_encode": {
+        "mean_ms": 6.714,
+        "p50_ms": 6.653,
+        "p95_ms": 7.037,
+        "p99_ms": 7.612,
+        "min_ms": 6.507,
+        "max_ms": 7.805,
+        "fps_p50": 150.3
+      },
+      "ethernet_plus_decode": {
+        "mean_ms": 17.858,
+        "p50_ms": 18.29,
+        "p95_ms": 18.655,
+        "p99_ms": 19.219,
+        "min_ms": 15.411,
+        "max_ms": 19.443,
+        "fps_p50": 54.67
+      },
+      "jetson_infer": {
+        "mean_ms": 7.728,
+        "p50_ms": 7.748,
+        "p95_ms": 7.833,
+        "p99_ms": 7.914,
+        "min_ms": 7.47,
+        "max_ms": 7.945,
+        "fps_p50": 129.06
+      }
+    },
+    {
+      "model": "4.0f",
+      "runs": 30,
+      "jpeg_bytes": 263867,
+      "jetson_cpu_temp_c": 54.3,
+      "jetson_gpu_temp_c": 54.8,
+      "total_e2e": {
+        "mean_ms": 38.0,
+        "p50_ms": 37.92,
+        "p95_ms": 41.156,
+        "p99_ms": 43.854,
+        "min_ms": 34.392,
+        "max_ms": 44.805,
+        "fps_p50": 26.37
+      },
+      "jpeg_encode": {
+        "mean_ms": 6.954,
+        "p50_ms": 6.732,
+        "p95_ms": 9.354,
+        "p99_ms": 9.526,
+        "min_ms": 6.51,
+        "max_ms": 9.584,
+        "fps_p50": 148.55
+      },
+      "ethernet_plus_decode": {
+        "mean_ms": 22.821,
+        "p50_ms": 22.882,
+        "p95_ms": 24.141,
+        "p99_ms": 26.489,
+        "min_ms": 19.585,
+        "max_ms": 27.304,
+        "fps_p50": 43.7
+      },
+      "jetson_infer": {
+        "mean_ms": 8.225,
+        "p50_ms": 8.208,
+        "p95_ms": 8.512,
+        "p99_ms": 8.585,
+        "min_ms": 7.907,
+        "max_ms": 8.61,
+        "fps_p50": 121.83
+      }
+    },
+    {
+      "model": "5.D",
+      "runs": 10,
+      "jpeg_bytes": 263867,
+      "jetson_cpu_temp_c": 55.4,
+      "jetson_gpu_temp_c": 56.5,
+      "total_e2e": {
+        "mean_ms": 178.732,
+        "p50_ms": 176.14,
+        "p95_ms": 186.774,
+        "p99_ms": 189.108,
+        "min_ms": 175.477,
+        "max_ms": 189.692,
+        "fps_p50": 5.68
+      },
+      "jpeg_encode": {
+        "mean_ms": 9.642,
+        "p50_ms": 9.734,
+        "p95_ms": 9.976,
+        "p99_ms": 10.003,
+        "min_ms": 9.115,
+        "max_ms": 10.009,
+        "fps_p50": 102.73
+      },
+      "ethernet_plus_decode": {
+        "mean_ms": 23.115,
+        "p50_ms": 23.139,
+        "p95_ms": 23.284,
+        "p99_ms": 23.31,
+        "min_ms": 22.681,
+        "max_ms": 23.316,
+        "fps_p50": 43.22
+      },
+      "jetson_infer": {
+        "mean_ms": 145.974,
+        "p50_ms": 143.819,
+        "p95_ms": 153.759,
+        "p99_ms": 155.929,
+        "min_ms": 142.877,
+        "max_ms": 156.471,
+        "fps_p50": 6.95
+      }
+    }
+  ]
+}
