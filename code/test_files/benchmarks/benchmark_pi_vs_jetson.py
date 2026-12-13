@@ -232,13 +232,9 @@ class TensorRTEngineRunner:
             self.output_names.append(name)
             self.host_outputs[name] = np.empty(shape, dtype=dtype)
 
-    def run_frame(self, frame_bgr: np.ndarray, version: str) -> np.ndarray:
+    def run_preprocessed(self, arr: np.ndarray) -> np.ndarray:
         in_name = self.input_names[0]
         out_name = self.output_names[0]
-        shape = self.shapes[in_name]
-        h = shape[2] if len(shape) >= 4 else (540 if is_series5(version) else 180)
-        w = shape[3] if len(shape) >= 4 else (960 if is_series5(version) else 320)
-        arr = preprocess_frame(frame_bgr, version, (h, w))
         host_in = np.ascontiguousarray(arr, dtype=self.dtypes[in_name])
 
         self._cuda_check(
@@ -276,6 +272,14 @@ class TensorRTEngineRunner:
         )
         self._cuda_check(self.cudart.cudaStreamSynchronize(self.stream), "cudaStreamSynchronize")
         return np.array(host_out, dtype=np.float32, copy=True)
+
+    def run_frame(self, frame_bgr: np.ndarray, version: str) -> np.ndarray:
+        in_name = self.input_names[0]
+        shape = self.shapes[in_name]
+        h = shape[2] if len(shape) >= 4 else (540 if is_series5(version) else 180)
+        w = shape[3] if len(shape) >= 4 else (960 if is_series5(version) else 320)
+        arr = preprocess_frame(frame_bgr, version, (h, w))
+        return self.run_preprocessed(arr)
 
     def __del__(self) -> None:
         try:
