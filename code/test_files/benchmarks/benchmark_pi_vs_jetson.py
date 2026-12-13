@@ -110,9 +110,12 @@ def _import_tensorrt() -> Any:
         import tensorrt as trt
         return trt
     except ImportError:
-        sys_dist = "/usr/lib/python3/dist-packages"
-        if Path(sys_dist).is_dir() and sys_dist not in sys.path:
-            sys.path.append(sys_dist)
+        for sys_dist in (
+            f"/usr/lib/python{sys.version_info.major}.{sys.version_info.minor}/dist-packages",
+            "/usr/lib/python3/dist-packages",
+        ):
+            if Path(sys_dist).is_dir() and sys_dist not in sys.path:
+                sys.path.append(sys_dist)
         import tensorrt as trt
         return trt
 
