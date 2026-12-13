@@ -210,8 +210,14 @@ def recv_exact(sock: socket.socket, n: int) -> bytes | None:
     return buf
 
 
+_TEMP_CACHE = {"t": 0.0, "cpu": 0.0, "gpu": 0.0}
+
+
 def _read_tegra_temps() -> tuple[float, float]:
     import glob
+    now = time.time()
+    if now - _TEMP_CACHE["t"] < 2.0:
+        return _TEMP_CACHE["cpu"], _TEMP_CACHE["gpu"]
     cpu = gpu = 0.0
     for zone in glob.glob("/sys/class/thermal/thermal_zone*"):
         try:
@@ -225,6 +231,7 @@ def _read_tegra_temps() -> tuple[float, float]:
             cpu = max(cpu, c)
         elif "gpu" in ztype:
             gpu = max(gpu, c)
+    _TEMP_CACHE.update({"t": now, "cpu": cpu, "gpu": gpu})
     return cpu, gpu
 
 
@@ -285,6 +292,7 @@ def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: st
                         break
 
                     t0 = time.perf_counter()
+                    jcpu, jgpu = _read_tegra_temps()
                     frame = cv2.imdecode(np.frombuffer(jpg_bytes, np.uint8), cv2.IMREAD_COLOR)
                     if frame is None:
                         break
@@ -296,7 +304,8 @@ def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: st
                         _ = float(out.flat[0])  # ensure GPU output is synchronized
                         infer_ms = (time.perf_counter() - t_inf) * 1000.0
                     server_total_ms = (time.perf_counter() - t0) * 1000.0
-                    conn.sendall(struct.pack(">2f", infer_ms, server_total_ms))
+                    # Match the real 60-byte '>15f' live telemetry reply size (includes CPU/GPU temps)
+                    conn.sendall(struct.pack(">15f", infer_ms, server_total_ms, jcpu, jgpu, *([0.0] * 11)))
 
                 elif tag & 0x80:
                     # Live car v2 packet (e.g. idle status ping while car runs in manual mode)
@@ -368,11 +377,12 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
                     + struct.pack(">I", len(data))
                     + data
                 )
-                reply = recv_exact(sock, 8)
+                reply = recv_exact(sock, 60)
                 t2 = time.perf_counter()
                 if reply is None:
                     raise RuntimeError(f"Benchmark server disconnected during model v{ver}")
-                infer_ms, _srv_tot_ms = struct.unpack(">2f", reply)
+                vals = struct.unpack(">15f", reply)
+                infer_ms, _srv_tot_ms, jcpu, jgpu = vals[0], vals[1], vals[2], vals[3]
                 if i >= warmup:
                     enc = (t1 - t0) * 1000.0
                     rtt = (t2 - t1) * 1000.0
@@ -385,6 +395,8 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
                 "model": ver,
                 "runs": n_runs,
                 "jpeg_bytes": last_jpeg_len,
+                "jetson_cpu_temp_c": round(float(jcpu), 1),
+                "jetson_gpu_temp_c": round(float(jgpu), 1),
                 "total_e2e": summarize_ms(e2e_ms),
                 "jpeg_encode": summarize_ms(enc_ms),
                 "ethernet_plus_decode": summarize_ms(eth_ms),
@@ -395,7 +407,7 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
                 f"[jetson-eth] v{ver:5s}  "
                 f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (p95={row['total_e2e']['p95_ms']:6.2f}, p99={row['total_e2e']['p99_ms']:6.2f}, FPS={row['total_e2e']['fps_p50']:5.1f}) | "
                 f"jpeg={row['jpeg_encode']['p50_ms']:4.2f} ms  eth+dec={row['ethernet_plus_decode']['p50_ms']:5.2f} ms  "
-                f"gpu={row['jetson_infer']['p50_ms']:6.2f} ms",
+                f"gpu={row['jetson_infer']['p50_ms']:6.2f} ms  temp={row['jetson_cpu_temp_c']:.0f}/{row['jetson_gpu_temp_c']:.0f}C",
                 flush=True,
             )
     finally:
