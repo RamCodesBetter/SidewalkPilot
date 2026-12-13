@@ -32,6 +32,7 @@ code/ai_models_datasets/series_3_and_4/dataset_real_*/
 # Model checkpoints / exports — kept local / hosted on Hugging Face, never pushed to GitHub
 *.pth
 *.onnx
+*.engine
 
 # Device benchmark reports are synchronized locally but not committed.
 code/test_files/models/device_benchmark_results/
