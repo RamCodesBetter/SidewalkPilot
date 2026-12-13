@@ -22,6 +22,8 @@ Simple tabletop workflow (with car + dash running in MANUAL mode on Raspberry Pi
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.util
 import json
 import math
 import platform
@@ -115,16 +117,57 @@ def _import_tensorrt() -> Any:
         return trt
 
 
+def _load_cudart() -> ctypes.CDLL:
+    candidates: list[str] = []
+    found = ctypes.util.find_library("cudart")
+    if found:
+        candidates.append(found)
+    candidates.extend([
+        "/usr/local/cuda/lib64/libcudart.so",
+        "/usr/local/cuda/lib64/libcudart.so.12",
+        "/usr/local/cuda/targets/aarch64-linux/lib/libcudart.so",
+        "libcudart.so",
+        "libcudart.so.12",
+    ])
+    for path in sorted(Path("/usr/local").glob("cuda*/lib64/libcudart.so*")):
+        candidates.append(str(path))
+    last_err: Exception | None = None
+    for cand in candidates:
+        try:
+            lib = ctypes.CDLL(cand)
+            lib.cudaMalloc.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_size_t]
+            lib.cudaMalloc.restype = ctypes.c_int
+            lib.cudaFree.argtypes = [ctypes.c_void_p]
+            lib.cudaFree.restype = ctypes.c_int
+            lib.cudaMemcpyAsync.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_void_p
+            ]
+            lib.cudaMemcpyAsync.restype = ctypes.c_int
+            lib.cudaStreamCreate.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+            lib.cudaStreamCreate.restype = ctypes.c_int
+            lib.cudaStreamSynchronize.argtypes = [ctypes.c_void_p]
+            lib.cudaStreamSynchronize.restype = ctypes.c_int
+            lib.cudaStreamDestroy.argtypes = [ctypes.c_void_p]
+            lib.cudaStreamDestroy.restype = ctypes.c_int
+            return lib
+        except OSError as exc:
+            last_err = exc
+    raise RuntimeError(f"Could not load CUDA runtime library (libcudart.so): {last_err}")
+
+
 class TensorRTEngineRunner:
-    """Minimal TensorRT .engine runner using PyTorch CUDA tensors (no pycuda needed)."""
+    """Minimal TensorRT .engine runner using libcudart via ctypes (no pycuda or PyTorch CUDA needed)."""
+
+    _H2D = 1
+    _D2H = 2
 
     def __init__(self, engine_path: Path):
-        import torch
-
-        if not torch.cuda.is_available():
-            raise RuntimeError("PyTorch CUDA is required to run TensorRT .engine buffers")
-        self.torch = torch
+        self.cudart = _load_cudart()
         self.trt = _import_tensorrt()
+        self.dev_buffers: dict[str, ctypes.c_void_p] = {}
+        self.stream = ctypes.c_void_p()
+        self._cuda_check(self.cudart.cudaStreamCreate(ctypes.byref(self.stream)), "cudaStreamCreate")
+
         logger = self.trt.Logger(self.trt.Logger.WARNING)
         runtime = self.trt.Runtime(logger)
         self.engine = runtime.deserialize_cuda_engine(engine_path.read_bytes())
@@ -137,69 +180,110 @@ class TensorRTEngineRunner:
         self.input_names: list[str] = []
         self.output_names: list[str] = []
         self.shapes: dict[str, tuple[int, ...]] = {}
-        self.buffers: dict[str, Any] = {}
+        self.dtypes: dict[str, np.dtype] = {}
+        self.host_outputs: dict[str, np.ndarray] = {}
 
         if self.use_v3:
             for idx in range(self.engine.num_io_tensors):
                 name = self.engine.get_tensor_name(idx)
                 shape = tuple(int(d) for d in self.engine.get_tensor_shape(name))
-                dtype = self._trt_to_torch_dtype(self.engine.get_tensor_dtype(name))
-                self.shapes[name] = shape
-                self.buffers[name] = torch.empty(shape, dtype=dtype, device="cuda")
-                mode = self.engine.get_tensor_mode(name)
-                if mode == self.trt.TensorIOMode.INPUT:
-                    self.input_names.append(name)
-                else:
-                    self.output_names.append(name)
+                dtype = self._trt_to_np_dtype(self.engine.get_tensor_dtype(name))
+                self._alloc_tensor(name, shape, dtype, self.engine.get_tensor_mode(name) == self.trt.TensorIOMode.INPUT)
         else:
             for idx in range(self.engine.num_bindings):
                 name = self.engine.get_binding_name(idx)
                 shape = tuple(int(d) for d in self.engine.get_binding_shape(idx))
-                dtype = self._trt_to_torch_dtype(self.engine.get_binding_dtype(idx))
-                self.shapes[name] = shape
-                self.buffers[name] = torch.empty(shape, dtype=dtype, device="cuda")
-                if self.engine.binding_is_input(idx):
-                    self.input_names.append(name)
-                else:
-                    self.output_names.append(name)
+                dtype = self._trt_to_np_dtype(self.engine.get_binding_dtype(idx))
+                self._alloc_tensor(name, shape, dtype, bool(self.engine.binding_is_input(idx)))
 
         self.input_shape = list(self.shapes[self.input_names[0]])
 
-    def _trt_to_torch_dtype(self, trt_dtype: Any) -> Any:
-        t = self.torch
+    @staticmethod
+    def _cuda_check(err: int, op: str) -> None:
+        if err != 0:
+            raise RuntimeError(f"{op} failed with cudaError={err}")
+
+    def _trt_to_np_dtype(self, trt_dtype: Any) -> np.dtype:
         trt = self.trt
+        if hasattr(trt, "nptype"):
+            return np.dtype(trt.nptype(trt_dtype))
         mapping = {
-            trt.float32: t.float32,
-            trt.float16: t.float16,
-            trt.int32: t.int32,
-            trt.int8: t.int8,
-            trt.bool: t.bool,
+            trt.float32: np.float32,
+            trt.float16: np.float16,
+            trt.int32: np.int32,
+            trt.int8: np.int8,
+            trt.bool: np.bool_,
         }
-        return mapping.get(trt_dtype, t.float32)
+        return np.dtype(mapping.get(trt_dtype, np.float32))
+
+    def _alloc_tensor(self, name: str, shape: tuple[int, ...], dtype: np.dtype, is_input: bool) -> None:
+        self.shapes[name] = shape
+        self.dtypes[name] = dtype
+        nbytes = int(np.prod(shape)) * dtype.itemsize
+        dev_ptr = ctypes.c_void_p()
+        self._cuda_check(self.cudart.cudaMalloc(ctypes.byref(dev_ptr), nbytes), f"cudaMalloc({name})")
+        self.dev_buffers[name] = dev_ptr
+        if is_input:
+            self.input_names.append(name)
+        else:
+            self.output_names.append(name)
+            self.host_outputs[name] = np.empty(shape, dtype=dtype)
 
     def run_frame(self, frame_bgr: np.ndarray, version: str) -> np.ndarray:
         in_name = self.input_names[0]
+        out_name = self.output_names[0]
         shape = self.shapes[in_name]
         h = shape[2] if len(shape) >= 4 else (540 if is_series5(version) else 180)
         w = shape[3] if len(shape) >= 4 else (960 if is_series5(version) else 320)
         arr = preprocess_frame(frame_bgr, version, (h, w))
+        host_in = np.ascontiguousarray(arr, dtype=self.dtypes[in_name])
 
-        buf_in = self.buffers[in_name]
-        host_t = self.torch.from_numpy(arr).to(dtype=buf_in.dtype)
-        buf_in.copy_(host_t, non_blocking=False)
+        self._cuda_check(
+            self.cudart.cudaMemcpyAsync(
+                self.dev_buffers[in_name],
+                ctypes.c_void_p(host_in.ctypes.data),
+                host_in.nbytes,
+                self._H2D,
+                self.stream,
+            ),
+            "cudaMemcpyAsync(H2D)",
+        )
 
-        stream = self.torch.cuda.current_stream()
+        stream_handle = int(self.stream.value or 0)
         if self.use_v3:
-            for name, buf in self.buffers.items():
-                self.context.set_tensor_address(name, int(buf.data_ptr()))
-            ok = self.context.execute_async_v3(stream_handle=int(stream.cuda_stream))
+            for name, dev_ptr in self.dev_buffers.items():
+                self.context.set_tensor_address(name, int(dev_ptr.value))
+            ok = self.context.execute_async_v3(stream_handle=stream_handle)
         else:
-            bindings = [int(self.buffers[self.engine.get_binding_name(i)].data_ptr()) for i in range(self.engine.num_bindings)]
-            ok = self.context.execute_async_v2(bindings=bindings, stream_handle=int(stream.cuda_stream))
+            bindings = [int(self.dev_buffers[self.engine.get_binding_name(i)].value) for i in range(self.engine.num_bindings)]
+            ok = self.context.execute_async_v2(bindings=bindings, stream_handle=stream_handle)
         if not ok:
             raise RuntimeError("TensorRT execute_async failed")
-        stream.synchronize()
-        return self.buffers[self.output_names[0]].float().cpu().numpy()
+
+        host_out = self.host_outputs[out_name]
+        self._cuda_check(
+            self.cudart.cudaMemcpyAsync(
+                ctypes.c_void_p(host_out.ctypes.data),
+                self.dev_buffers[out_name],
+                host_out.nbytes,
+                self._D2H,
+                self.stream,
+            ),
+            "cudaMemcpyAsync(D2H)",
+        )
+        self._cuda_check(self.cudart.cudaStreamSynchronize(self.stream), "cudaStreamSynchronize")
+        return np.array(host_out, dtype=np.float32, copy=True)
+
+    def __del__(self) -> None:
+        try:
+            for dev_ptr in getattr(self, "dev_buffers", {}).values():
+                if dev_ptr and dev_ptr.value:
+                    self.cudart.cudaFree(dev_ptr)
+            stream = getattr(self, "stream", None)
+            if stream and stream.value:
+                self.cudart.cudaStreamDestroy(stream)
+        except Exception:
+            pass
 
 
 def load_runner(version: str, models_dir: Path, provider: str) -> tuple[str, Any, list[Any]]:
