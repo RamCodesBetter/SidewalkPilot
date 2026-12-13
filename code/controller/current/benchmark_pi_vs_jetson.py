@@ -73,12 +73,16 @@ def percentile(values: list[float], pct: float) -> float:
 
 def summarize_ms(values: list[float]) -> dict[str, float]:
     if not values:
-        return {"mean_ms": 0.0, "p50_ms": 0.0, "p95_ms": 0.0, "min_ms": 0.0, "max_ms": 0.0, "fps_p50": 0.0}
+        return {
+            "mean_ms": 0.0, "p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0,
+            "min_ms": 0.0, "max_ms": 0.0, "fps_p50": 0.0,
+        }
     p50 = percentile(values, 50.0)
     return {
         "mean_ms": round(sum(values) / len(values), 3),
         "p50_ms": round(p50, 3),
         "p95_ms": round(percentile(values, 95.0), 3),
+        "p99_ms": round(percentile(values, 99.0), 3),
         "min_ms": round(min(values), 3),
         "max_ms": round(max(values), 3),
         "fps_p50": round(1000.0 / p50, 2) if p50 > 0.0 else 0.0,
@@ -190,7 +194,7 @@ def bench_local(models: list[str], models_dir: Path, frame_bgr: np.ndarray, prov
         results.append(row)
         print(
             f"[local:{row['provider']}] v{ver:5s}  "
-            f"total p50={row['total']['p50_ms']:7.2f} ms (p95={row['total']['p95_ms']:7.2f} ms)  "
+            f"total p50={row['total']['p50_ms']:7.2f} ms (p95={row['total']['p95_ms']:7.2f}, p99={row['total']['p99_ms']:7.2f})  "
             f"FPS={row['total']['fps_p50']:6.1f}",
             flush=True,
         )
@@ -305,7 +309,7 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
                 results.append(row)
                 print(
                     f"[jetson-eth] v{ver:5s}  "
-                    f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (FPS={row['total_e2e']['fps_p50']:5.1f}) | "
+                    f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (p95={row['total_e2e']['p95_ms']:6.2f}, p99={row['total_e2e']['p99_ms']:6.2f}, FPS={row['total_e2e']['fps_p50']:5.1f}) | "
                     f"jpeg={row['jpeg_encode']['p50_ms']:4.2f} ms  eth+dec={row['ethernet_plus_decode']['p50_ms']:5.2f} ms  "
                     f"gpu={row['jetson_infer']['p50_ms']:6.2f} ms",
                     flush=True,
@@ -335,7 +339,7 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
             results.append(row)
             print(
                 f"[jetson-eth] v{ver:5s}  "
-                f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (FPS={row['total_e2e']['fps_p50']:5.1f}) | "
+                f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (p95={row['total_e2e']['p95_ms']:6.2f}, p99={row['total_e2e']['p99_ms']:6.2f}, FPS={row['total_e2e']['fps_p50']:5.1f}) | "
                 f"jpeg={row['jpeg_encode']['p50_ms']:4.2f} ms  eth+dec={row['ethernet_plus_decode']['p50_ms']:5.2f} ms  "
                 f"gpu={row['jetson_infer']['p50_ms']:6.2f} ms",
                 flush=True,
@@ -352,14 +356,16 @@ def compare_reports(pi_path: Path, jetson_path: Path) -> None:
     jn_map = {r["model"]: r for r in jn_data.get("results", [])}
     models = list(dict.fromkeys([*pi_map.keys(), *jn_map.keys()]))
 
-    print("\n| Model | Pi 5 CPU p50 (ms) | Pi 5 FPS | Jetson+Eth E2E p50 (ms) | Jetson E2E FPS | Eth+JPEG Overhead (ms) | GPU Only (ms) | Speedup |")
-    print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+    print("\n| Model | Pi 5 p50 (ms) | Pi 5 p99 (ms) | Pi 5 FPS | Jetson+Eth p50 (ms) | Jetson+Eth p99 (ms) | Jetson FPS | Eth+JPEG (ms) | GPU Only (ms) | Speedup |")
+    print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for m in models:
         pr = pi_map.get(m)
         jr = jn_map.get(m)
         pi_ms = pr["total"]["p50_ms"] if pr else None
+        pi_p99 = pr["total"].get("p99_ms") if pr else None
         pi_fps = pr["total"]["fps_p50"] if pr else None
         jn_ms = jr["total_e2e"]["p50_ms"] if jr else None
+        jn_p99 = jr["total_e2e"].get("p99_ms") if jr else None
         jn_fps = jr["total_e2e"]["fps_p50"] if jr else None
         ov_ms = (jr["jpeg_encode"]["p50_ms"] + jr["ethernet_plus_decode"]["p50_ms"]) if jr else None
         gpu_ms = jr["jetson_infer"]["p50_ms"] if jr else None
@@ -367,8 +373,10 @@ def compare_reports(pi_path: Path, jetson_path: Path) -> None:
         print(
             f"| v{m} | "
             f"{f'{pi_ms:.1f}' if pi_ms is not None else '—'} | "
+            f"{f'{pi_p99:.1f}' if pi_p99 is not None else '—'} | "
             f"{f'{pi_fps:.1f}' if pi_fps is not None else '—'} | "
             f"{f'{jn_ms:.1f}' if jn_ms is not None else '—'} | "
+            f"{f'{jn_p99:.1f}' if jn_p99 is not None else '—'} | "
             f"{f'{jn_fps:.1f}' if jn_fps is not None else '—'} | "
             f"{f'{ov_ms:.1f}' if ov_ms is not None else '—'} | "
             f"{f'{gpu_ms:.1f}' if gpu_ms is not None else '—'} | "
