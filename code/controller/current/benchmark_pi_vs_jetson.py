@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
 """Read-only tabletop latency benchmark: Raspberry Pi 5 CPU vs. Jetson Orin Nano GPU (+ Ethernet).
 
-Measures real end-to-end latency (p50, p95, mean ms, and effective FPS) across
-representative SidewalkPilot ONNX models from Series 1 through Series 5 without
-touching GPIO, servos, motors, or live autonomous driving controls.
+Measures real end-to-end latency (p50, p95, p99, mean ms, and effective FPS) across
+representative SidewalkPilot ONNX models from Series 1 through Series 5 on port 8770
+without touching GPIO, servos, motors, or live autonomous driving controls.
 
-Typical tabletop workflow (with rc_car.py parked/manual on Raspberry Pi 5 for realistic CPU load):
+Simple tabletop workflow (with car + dash running in MANUAL mode on Raspberry Pi 5):
 
-  1) On Jetson Orin Nano (terminal 1 — live Series 1–4 server):
-       ./start_jetson_inference.sh --model highest
+  1) Stop the normal inference server on Jetson Orin Nano, then start the single
+     benchmark server on port 8770 (serves Series 1–5 on Jetson GPU):
+       python3 benchmark_pi_vs_jetson.py --mode jetson-server
 
-  2) On Jetson Orin Nano (terminal 2 — temporary read-only Series 5.D Ethernet echo server):
-       python3 benchmark_pi_vs_jetson.py --mode s5-server --port 8771
-
-  3) On Raspberry Pi 5 (while rc_car.py is running in manual/parked mode):
+  2) On Raspberry Pi 5 (while car + dash run in manual mode):
        python3 benchmark_pi_vs_jetson.py --mode local-cpu --out bench_pi_cpu.json
-       python3 benchmark_pi_vs_jetson.py --mode jetson-ethernet --host 10.42.0.2 --s5-port 8771 --out bench_jetson_eth.json
-
-  4) Compare both saved JSON reports side by side:
+       python3 benchmark_pi_vs_jetson.py --mode jetson-ethernet --out bench_jetson_eth.json
        python3 benchmark_pi_vs_jetson.py --mode compare --pi-json bench_pi_cpu.json --jetson-json bench_jetson_eth.json
+
+  3) Ctrl+C the benchmark server on Jetson Orin Nano and restart your normal server.
 """
 
 from __future__ import annotations
@@ -26,11 +24,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import platform
 import socket
 import struct
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -50,9 +48,10 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_MODELS_DIR = REPO_ROOT / "code" / "ai_models"
-sys.path.insert(0, str(SCRIPT_DIR))
 
 DEFAULT_MODELS = ("1.9", "2.4", "3.4", "4.0f", "5.D")
+DEFAULT_PORT = 8770
+BENCH_MAGIC = 0x42  # 'B' — distinct from live car client's 0x80 high-bit v2 header
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
@@ -113,7 +112,7 @@ def load_test_frame(image_path: str | None) -> np.ndarray:
         if frame.shape[1] != 1280 or frame.shape[0] != 720:
             frame = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
         return frame
-    # Deterministic textured 1280x720 BGR frame so JPEG size (~50-80 KB) matches real outdoor camera frames
+    # Deterministic textured 1280x720 BGR frame so JPEG size (~50-80 KB) matches real camera frames
     rng = np.random.default_rng(42)
     y = np.linspace(0, 255, 720, dtype=np.float32)[:, None]
     x = np.linspace(0, 255, 1280, dtype=np.float32)[None, :]
@@ -142,7 +141,7 @@ def preprocess_frame(frame_bgr: np.ndarray, version: str, input_hw: tuple[int, i
 
 def make_ort_session(onnx_path: Path, provider: str) -> Any:
     if ort is None:
-        raise RuntimeError("onnxruntime is required for local/server inference benchmarks")
+        raise RuntimeError("onnxruntime is required for inference benchmarks")
     providers = [provider] if provider == "CPUExecutionProvider" else ["CUDAExecutionProvider"]
     available = ort.get_available_providers()
     if providers[0] not in available:
@@ -211,24 +210,72 @@ def recv_exact(sock: socket.socket, n: int) -> bytes | None:
     return buf
 
 
-def run_s5_echo_server(models_dir: Path, model_version: str, host: str, port: int, provider: str) -> None:
-    """Read-only temporary TCP benchmark server for Series 5.D over Ethernet (no GPIO/driving)."""
-    path = resolve_onnx_path(model_version, models_dir)
-    sess = make_ort_session(path, provider)
-    print(f"[s5-bench-server] loaded {path.name} on {sess.get_providers()[0]}", flush=True)
+def _read_tegra_temps() -> tuple[float, float]:
+    import glob
+    cpu = gpu = 0.0
+    for zone in glob.glob("/sys/class/thermal/thermal_zone*"):
+        try:
+            ztype = Path(zone, "type").read_text(encoding="utf-8").strip().lower()
+            c = float(Path(zone, "temp").read_text(encoding="utf-8").strip()) / 1000.0
+        except OSError:
+            continue
+        except ValueError:
+            continue
+        if "cpu" in ztype:
+            cpu = max(cpu, c)
+        elif "gpu" in ztype:
+            gpu = max(gpu, c)
+    return cpu, gpu
 
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind((host, port))
-    srv.listen(2)
-    print(f"[s5-bench-server] listening on {host}:{port} (Ctrl+C to stop)", flush=True)
-    try:
-        while True:
-            conn, addr = srv.accept()
-            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            print(f"[s5-bench-server] client connected: {addr}", flush=True)
-            try:
-                while True:
+
+def run_jetson_bench_server(models_dir: Path, host: str, port: int, provider: str) -> None:
+    """Unified read-only benchmark server on port 8770 for Series 1–5 on Jetson GPU.
+
+    Handles multiple concurrent TCP clients cleanly:
+      - Benchmark packets (0x42 magic byte): loads/caches the requested Series 1–5 ONNX
+        model on GPU, runs preprocess + session.run, and returns (infer_ms, server_total_ms).
+      - Live car status pings (0x80 high-bit v2 header with 0-byte JPEG): replies with a
+        valid 60-byte idle status packet so car + dash can stay open in manual mode without
+        blocking the benchmark.
+    """
+    if cv2 is None:
+        raise RuntimeError("opencv-python (cv2) is required on the benchmark server")
+
+    gpu_lock = threading.Lock()
+    state: dict[str, Any] = {"version": None, "session": None}
+
+    def get_session(ver: str) -> Any:
+        if state["version"] != ver or state["session"] is None:
+            path = resolve_onnx_path(ver, models_dir)
+            print(f"[jetson-bench-server] loading {path.name} on {provider} ...", flush=True)
+            # Release previous model before loading the next (especially before heavy 5.D)
+            state["session"] = None
+            state["version"] = None
+            sess = make_ort_session(path, provider)
+            state["session"] = sess
+            state["version"] = ver
+            print(f"[jetson-bench-server] ready: v{ver} ({sess.get_providers()[0]})", flush=True)
+        return state["session"]
+
+    def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        print(f"[jetson-bench-server] connected: {addr}", flush=True)
+        try:
+            while True:
+                b0 = recv_exact(conn, 1)
+                if b0 is None:
+                    break
+                tag = b0[0]
+
+                if tag == BENCH_MAGIC:
+                    vlen_b = recv_exact(conn, 1)
+                    if vlen_b is None:
+                        break
+                    vlen = vlen_b[0]
+                    vbytes = recv_exact(conn, vlen) if vlen else b""
+                    if vbytes is None:
+                        break
+                    ver = vbytes.decode("utf-8", errors="replace").strip()
                     hdr = recv_exact(conn, 4)
                     if hdr is None:
                         break
@@ -236,101 +283,108 @@ def run_s5_echo_server(models_dir: Path, model_version: str, host: str, port: in
                     jpg_bytes = recv_exact(conn, jpg_len)
                     if jpg_bytes is None:
                         break
+
                     t0 = time.perf_counter()
                     frame = cv2.imdecode(np.frombuffer(jpg_bytes, np.uint8), cv2.IMREAD_COLOR)
                     if frame is None:
                         break
-                    t_inf = time.perf_counter()
-                    out = sess.run(None, build_inputs(sess, frame, model_version))[0]
-                    # Compute sidewalk pixel ratio just to ensure output tensor is realized
-                    sidewalk_frac = float(np.mean(out[0, 1] > out[0, 0]))
-                    infer_ms = (time.perf_counter() - t_inf) * 1000.0
+                    with gpu_lock:
+                        sess = get_session(ver)
+                        t_inf = time.perf_counter()
+                        feed = build_inputs(sess, frame, ver)
+                        out = sess.run(None, feed)[0]
+                        _ = float(out.flat[0])  # ensure GPU output is synchronized
+                        infer_ms = (time.perf_counter() - t_inf) * 1000.0
                     server_total_ms = (time.perf_counter() - t0) * 1000.0
-                    conn.sendall(struct.pack(">3f", infer_ms, server_total_ms, sidewalk_frac))
-            finally:
-                conn.close()
+                    conn.sendall(struct.pack(">2f", infer_ms, server_total_ms))
+
+                elif tag & 0x80:
+                    # Live car v2 packet (e.g. idle status ping while car runs in manual mode)
+                    vlen = tag & 0x7F
+                    if vlen and recv_exact(conn, vlen) is None:
+                        break
+                    hcnt_b = recv_exact(conn, 1)
+                    if hcnt_b is None:
+                        break
+                    hcnt = hcnt_b[0]
+                    if hcnt and recv_exact(conn, 4 * hcnt) is None:
+                        break
+                    hdr = recv_exact(conn, 4)
+                    if hdr is None:
+                        break
+                    (jpg_len,) = struct.unpack(">I", hdr)
+                    if jpg_len and recv_exact(conn, jpg_len) is None:
+                        break
+                    jcpu, jgpu = _read_tegra_temps()
+                    conn.sendall(struct.pack(">15f", 90.0, 0.0, jcpu, jgpu, 0.0, 0.0, *([0.0] * 9)))
+                else:
+                    break
+        except (OSError, FileNotFoundError, RuntimeError) as exc:
+            print(f"[jetson-bench-server] client {addr} ended: {exc}", flush=True)
+        finally:
+            conn.close()
+            print(f"[jetson-bench-server] disconnected: {addr}", flush=True)
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((host, port))
+    srv.listen(4)
+    print(f"[jetson-bench-server] listening on {host}:{port} (Series 1–5 on {provider}; Ctrl+C to stop)", flush=True)
+    try:
+        while True:
+            conn, addr = srv.accept()
+            t = threading.Thread(target=handle_client, args=(conn, addr), daemon=True)
+            t.start()
     except KeyboardInterrupt:
-        print("\n[s5-bench-server] stopped.")
+        print("\n[jetson-bench-server] stopped.")
     finally:
         srv.close()
 
 
 def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, port: int,
-                          s5_port: int | None, jpeg_quality: int, warmup: int, runs: int,
-                          s5_runs: int) -> list[dict[str, Any]]:
-    from rc_car_app.jetson_client import JetsonSteeringClient
-
+                          jpeg_quality: int, warmup: int, runs: int, s5_runs: int) -> list[dict[str, Any]]:
     results = []
-    client = JetsonSteeringClient(host, port=port, jpeg_quality=jpeg_quality, timeout=5.0)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(30.0)
+    sock.connect((host, port))
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     try:
         for ver in models:
-            if is_series5(ver):
-                if not s5_port:
-                    print(f"[jetson-eth] skipping v{ver} (pass --s5-port 8771 with s5-server running on Jetson)")
-                    continue
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(10.0)
-                sock.connect((host, s5_port))
-                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                e2e_ms, enc_ms, rtt_ms, j_inf_ms, eth_ms = [], [], [], [], []
-                try:
-                    for i in range(warmup + s5_runs):
-                        t0 = time.perf_counter()
-                        ok, jpg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
-                        if not ok:
-                            raise RuntimeError("JPEG encode failed")
-                        data = jpg.tobytes()
-                        t1 = time.perf_counter()
-                        sock.sendall(struct.pack(">I", len(data)) + data)
-                        reply = recv_exact(sock, 12)
-                        t2 = time.perf_counter()
-                        if reply is None:
-                            raise RuntimeError("s5-server disconnected")
-                        infer_ms, _srv_tot_ms, _sw_frac = struct.unpack(">3f", reply)
-                        if i >= warmup:
-                            enc = (t1 - t0) * 1000.0
-                            rtt = (t2 - t1) * 1000.0
-                            e2e_ms.append((t2 - t0) * 1000.0)
-                            enc_ms.append(enc)
-                            rtt_ms.append(rtt)
-                            j_inf_ms.append(float(infer_ms))
-                            eth_ms.append(max(0.0, rtt - float(infer_ms)))
-                finally:
-                    sock.close()
-                row = {
-                    "model": ver,
-                    "runs": s5_runs,
-                    "jpeg_bytes": len(data),
-                    "total_e2e": summarize_ms(e2e_ms),
-                    "jpeg_encode": summarize_ms(enc_ms),
-                    "ethernet_plus_decode": summarize_ms(eth_ms),
-                    "jetson_infer": summarize_ms(j_inf_ms),
-                }
-                results.append(row)
-                print(
-                    f"[jetson-eth] v{ver:5s}  "
-                    f"e2e p50={row['total_e2e']['p50_ms']:6.2f} ms (p95={row['total_e2e']['p95_ms']:6.2f}, p99={row['total_e2e']['p99_ms']:6.2f}, FPS={row['total_e2e']['fps_p50']:5.1f}) | "
-                    f"jpeg={row['jpeg_encode']['p50_ms']:4.2f} ms  eth+dec={row['ethernet_plus_decode']['p50_ms']:5.2f} ms  "
-                    f"gpu={row['jetson_infer']['p50_ms']:6.2f} ms",
-                    flush=True,
-                )
-                continue
-
+            vbytes = ver.encode("utf-8")[:127]
+            n_runs = s5_runs if is_series5(ver) else runs
             e2e_ms, enc_ms, rtt_ms, j_inf_ms, eth_ms = [], [], [], [], []
-            for i in range(warmup + runs):
-                out = client.infer(frame_bgr, model_version=ver)
-                if out is None:
-                    raise RuntimeError(f"Inference failed on {host}:{port} for model v{ver}")
+            last_jpeg_len = 0
+            for i in range(warmup + n_runs):
+                t0 = time.perf_counter()
+                ok, jpg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
+                if not ok:
+                    raise RuntimeError("JPEG encode failed")
+                data = jpg.tobytes()
+                last_jpeg_len = len(data)
+                t1 = time.perf_counter()
+                sock.sendall(
+                    bytes([BENCH_MAGIC, len(vbytes)])
+                    + vbytes
+                    + struct.pack(">I", len(data))
+                    + data
+                )
+                reply = recv_exact(sock, 8)
+                t2 = time.perf_counter()
+                if reply is None:
+                    raise RuntimeError(f"Benchmark server disconnected during model v{ver}")
+                infer_ms, _srv_tot_ms = struct.unpack(">2f", reply)
                 if i >= warmup:
-                    e2e_ms.append(client.inference_request_ms)
-                    enc_ms.append(client.jpeg_encode_ms)
-                    rtt_ms.append(client.socket_round_trip_ms)
-                    j_inf_ms.append(client.infer_ms)
-                    eth_ms.append(max(0.0, client.socket_round_trip_ms - client.infer_ms))
+                    enc = (t1 - t0) * 1000.0
+                    rtt = (t2 - t1) * 1000.0
+                    e2e_ms.append((t2 - t0) * 1000.0)
+                    enc_ms.append(enc)
+                    rtt_ms.append(rtt)
+                    j_inf_ms.append(float(infer_ms))
+                    eth_ms.append(max(0.0, rtt - float(infer_ms)))
             row = {
                 "model": ver,
-                "runs": runs,
-                "jpeg_bytes": len(client.last_jpeg or b""),
+                "runs": n_runs,
+                "jpeg_bytes": last_jpeg_len,
                 "total_e2e": summarize_ms(e2e_ms),
                 "jpeg_encode": summarize_ms(enc_ms),
                 "ethernet_plus_decode": summarize_ms(eth_ms),
@@ -345,7 +399,7 @@ def bench_jetson_ethernet(models: list[str], frame_bgr: np.ndarray, host: str, p
                 flush=True,
             )
     finally:
-        client.close()
+        sock.close()
     return results
 
 
@@ -386,17 +440,15 @@ def compare_reports(pi_path: Path, jetson_path: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", required=True, choices=["local-cpu", "local-gpu", "jetson-ethernet", "s5-server", "compare"])
+    ap.add_argument("--mode", required=True, choices=["local-cpu", "local-gpu", "jetson-server", "jetson-ethernet", "compare"])
     ap.add_argument("--models", default=",".join(DEFAULT_MODELS), help="Comma-separated model versions (default: 1.9,2.4,3.4,4.0f,5.D)")
     ap.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
     ap.add_argument("--image", default=None, help="Optional 1280x720 test image path (defaults to deterministic textured frame)")
-    ap.add_argument("--host", default="10.42.0.2", help="Jetson Orin Nano IP (for jetson-ethernet) or bind address (for s5-server)")
-    ap.add_argument("--port", type=int, default=8770, help="Series 1-4 Jetson TCP port (default: 8770; use 8771 for s5-server)")
-    ap.add_argument("--s5-port", type=int, default=None, help="Optional Series 5 benchmark server port on Jetson (e.g. 8771)")
-    ap.add_argument("--s5-model", default="5.D", help="Series 5 model version for --mode s5-server (default: 5.D)")
+    ap.add_argument("--host", default="10.42.0.2", help="Jetson IP for jetson-ethernet (default: 10.42.0.2) or bind addr for jetson-server")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP port (default: 8770)")
     ap.add_argument("--jpeg-quality", type=int, default=80)
     ap.add_argument("--warmup", type=int, default=5)
-    ap.add_argument("--runs", type=int, default=30, help="Timed iterations for Series 1-4 (default: 30)")
+    ap.add_argument("--runs", type=int, default=30, help="Timed iterations for Series 1–4 (default: 30)")
     ap.add_argument("--s5-runs", type=int, default=10, help="Timed iterations for Series 5 (default: 10)")
     ap.add_argument("--out", default=None, help="Optional JSON output path")
     ap.add_argument("--pi-json", default=None, help="Pi 5 local-cpu JSON path (for --mode compare)")
@@ -410,10 +462,9 @@ def main() -> int:
         return 0
 
     models_dir = Path(args.models_dir).expanduser().resolve()
-    if args.mode == "s5-server":
+    if args.mode == "jetson-server":
         bind_host = "0.0.0.0" if args.host == "10.42.0.2" else args.host
-        bind_port = 8771 if args.port == 8770 else args.port
-        run_s5_echo_server(models_dir, args.s5_model, bind_host, bind_port, "CUDAExecutionProvider")
+        run_jetson_bench_server(models_dir, bind_host, args.port, "CUDAExecutionProvider")
         return 0
 
     frame = load_test_frame(args.image)
@@ -424,7 +475,7 @@ def main() -> int:
         rows = bench_local(models, models_dir, frame, provider, args.warmup, args.runs, args.s5_runs)
     else:
         rows = bench_jetson_ethernet(
-            models, frame, args.host, args.port, args.s5_port,
+            models, frame, args.host, args.port,
             args.jpeg_quality, args.warmup, args.runs, args.s5_runs,
         )
 
