@@ -241,6 +241,46 @@ class YawPidfTuneTest(unittest.TestCase):
         )
         self.assertEqual(recorded[0][2], D.TEXT_WHITE)
 
+    def test_manba_one_controller_mapping_and_fixed_100_brightness(self):
+        self.assertEqual(C.STEERING_AXIS, 0)
+        self.assertEqual(C.BRAKE_AXIS, 2)
+        self.assertEqual(C.DASHBOARD_PAGE_HORIZONTAL_AXIS, 3)
+        self.assertEqual(C.DASHBOARD_PAGE_AXIS, 4)
+        self.assertEqual(C.THROTTLE_AXIS, 5)
+        self.assertEqual(C.AUTONOMY_TOGGLE_BUTTON, 0)
+        self.assertEqual(C.PHOTO_BUTTON, 1)
+        self.assertEqual(C.NAV_SELECT_BUTTON, 2)
+        self.assertEqual(C.CRUISE_TOGGLE_BUTTONS, (3,))
+        self.assertEqual(C.SHIFT_DOWN_BUTTON, 4)
+        self.assertEqual(C.SHIFT_UP_BUTTON, 5)
+        self.assertEqual(C.HAZARD_BUTTON, 6)
+        self.assertEqual(C.AUTO_PHOTO_BUTTON, 7)
+        self.assertEqual(C.QUIT_BUTTON, 8)
+        self.assertEqual(C.AEB_TOGGLE_BUTTON, 10)
+        self.assertEqual(C.DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT, 100)
+        self.assertFalse(hasattr(C, "DASHBOARD_BRIGHTNESS_STEP_PERCENT"))
+        self.assertFalse(hasattr(runtime, "adjust_dashboard_brightness"))
+        self.assertEqual(D.LED_BRIGHTNESS_PERCENT, 100)
+        self.assertFalse(hasattr(D.DashboardRenderer, "set_brightness"))
+
+    def test_manba_paddle_combo_detector_m1_through_m4(self):
+        det = runtime.ManbaPaddleComboDetector()
+        # M1..M4 fast combos (<125ms) emit paddle only and suppress single A/B/X/Y
+        self.assertEqual(det.feed(0, 1.000), [])
+        self.assertEqual(det.feed(1, 1.076), [("paddle", "M1")])
+        self.assertEqual(det.feed(0, 2.000), [])
+        self.assertEqual(det.feed(3, 2.095), [("paddle", "M2")])
+        self.assertEqual(det.feed(0, 3.000), [])
+        self.assertEqual(det.feed(2, 3.085), [("paddle", "M3")])
+        self.assertEqual(det.feed(1, 4.000), [])
+        self.assertEqual(det.feed(3, 4.070), [("paddle", "M4")])
+        # Normal single A press flushes after window elapses
+        self.assertEqual(det.feed(0, 5.000), [])
+        self.assertEqual(det.flush(5.100), [])
+        self.assertEqual(det.flush(5.130), [("button", 0)])
+        # Non-starter button fires immediately with zero delay
+        self.assertEqual(det.feed(8, 6.000), [("button", 8)])
+
 
 if __name__ == "__main__":
     unittest.main()

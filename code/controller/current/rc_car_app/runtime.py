@@ -19,6 +19,8 @@ from .config import (
     AUTONOMOUS_CRUISE_PWM,
     AUTONOMY_MIN_SEGMENT_S,
     AUTO_PHOTO_BUTTON,
+    MANBA_COMBO_WINDOW_SEC,
+    MANBA_PADDLE_COMBOS,
     PHOTO_RUN_CAPTURE_FPS,
     JETSON_STEERING_HOST,
     JETSON_STEERING_PORT,
@@ -46,7 +48,6 @@ from .config import (
     DASHBOARD_SCROLL_REPEAT_START_SEC,
     DPAD_SCROLL_REPEAT_INTERVAL_SEC,
     DPAD_SCROLL_REPEAT_START_SEC,
-    DASHBOARD_BRIGHTNESS_STEP_PERCENT,
     HAZARD_BUTTON,
     FORWARD_OBSTACLE_STOP_DISTANCE_M,
     GEARS,
@@ -255,9 +256,13 @@ def print_controls():
     print(f"  Button {SHIFT_UP_BUTTON} (RB): shift up PRND")
     print(f"  Button {HAZARD_BUTTON} (View): hazard lights")
     print(f"  Button {AEB_TOGGLE_BUTTON} (RSB): toggle AEB")
-    print(f"  Button {QUIT_BUTTON} (Share): quit")
-    print("  D-pad left/right: left/right indicator; move nav cursor on NAVIGATE page; trim on v6h2")
-    print("  D-pad up/down: edit nav entry, cycle model, adjust cruise/brightness")
+    print(f"  Button {QUIT_BUTTON} (Home): quit")
+    print(
+        f"  Paddles M1-M4 (<= {int(round(MANBA_COMBO_WINDOW_SEC * 1000))} ms): "
+        "M1=A->B, M2=A->Y, M3=A->X, M4=B->Y"
+    )
+    print("  D-pad left/right: left/right indicator; move nav cursor on NAVIGATE page; tune on V1H3")
+    print("  D-pad up/down: edit nav entry, cycle model, adjust cruise speed, select tune row")
     print(
         f"  D-pad hold: repeat starts after {DPAD_SCROLL_REPEAT_START_SEC:.1f}s; "
         f"nav letters repeat after {NAV_LETTER_REPEAT_START_SEC:.2f}s"
@@ -640,10 +645,6 @@ def handle_dpad_y_action(
         state["cc_target_speed"] = round(max(0.0, state["cc_target_speed"] - 0.1), 1)
         state["event_cc_decrease"] = True
         queue_cc_adjust_notification(dashboard_sender, state["cc_target_speed"])
-    elif direction == 1:
-        adjust_dashboard_brightness(state, dashboard_sender, DASHBOARD_BRIGHTNESS_STEP_PERCENT)
-    elif direction == -1:
-        adjust_dashboard_brightness(state, dashboard_sender, -DASHBOARD_BRIGHTNESS_STEP_PERCENT)
     return active_model_choice
 
 
@@ -970,24 +971,47 @@ def queue_auto_photo_notification(dashboard_sender, enabled: bool):
         queue_dashboard_notification(dashboard_sender, ["A", "T", "C", "P", ":", "O", "F", "F"])
 
 
-def format_brightness_cells(brightness_percent: int) -> list[str]:
-    clamped = max(0, min(100, int(brightness_percent)))
-    if clamped >= 100:
-        return ["10", "0", "%"]
-    return [str(clamped // 10), str(clamped % 10), "%"]
+class ManbaPaddleComboDetector:
+    """Detect fast 2-button M1-M4 paddle macros (e.g. A->B within <=125 ms) without firing single buttons."""
 
+    def __init__(self, combos=None, window_sec: float = MANBA_COMBO_WINDOW_SEC):
+        self.combos = dict(MANBA_PADDLE_COMBOS if combos is None else combos)
+        self.window_sec = max(0.0, float(window_sec))
+        self._starters = {pair[0] for pair in self.combos}
+        self._pending_btn: int | None = None
+        self._pending_time: float = 0.0
 
-def queue_glow_notification(dashboard_sender, brightness_percent: int):
-    glow_cells = format_brightness_cells(brightness_percent)
-    queue_dashboard_notification(dashboard_sender, ["G", "L", "O", "W", ":", glow_cells[0], glow_cells[1], glow_cells[2]])
+    def feed(self, button_id: int, now: float) -> list[tuple[str, object]]:
+        out: list[tuple[str, object]] = []
+        btn = int(button_id)
+        if self._pending_btn is not None:
+            dt = now - self._pending_time
+            pair = (self._pending_btn, btn)
+            if dt <= self.window_sec and pair in self.combos:
+                paddle = self.combos[pair]
+                self._pending_btn = None
+                self._pending_time = 0.0
+                out.append(("paddle", paddle))
+                return out
+            out.append(("button", self._pending_btn))
+            self._pending_btn = None
+            self._pending_time = 0.0
 
+        if self.window_sec > 0.0 and btn in self._starters:
+            self._pending_btn = btn
+            self._pending_time = now
+            return out
 
-def adjust_dashboard_brightness(state, dashboard_sender, delta_percent: int):
-    current = int(state.get("dashboard_brightness_percent", DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT))
-    updated = max(0, min(100, current + int(delta_percent)))
-    state["dashboard_brightness_percent"] = updated
-    print(f"Dashboard brightness -> {updated}%")
-    queue_glow_notification(dashboard_sender, updated)
+        out.append(("button", btn))
+        return out
+
+    def flush(self, now: float) -> list[tuple[str, object]]:
+        if self._pending_btn is not None and (now - self._pending_time) > self.window_sec:
+            btn = self._pending_btn
+            self._pending_btn = None
+            self._pending_time = 0.0
+            return [("button", btn)]
+        return []
 
 
 def cancel_cruise_control(state, metrics, dashboard_sender=None, reason: str | None = None):
@@ -2047,6 +2071,7 @@ def run(model_choice=None, inference_host=None):
         f"camera target={CAMERA_FPS} FPS, dashboard={DASHBOARD_TELEMETRY_HZ} Hz."
     )
     clock = pygame.time.Clock()
+    paddle_combo_detector = ManbaPaddleComboDetector()
     last_update_time = time.monotonic()
     last_log_time = time.monotonic()
 
@@ -2089,6 +2114,7 @@ def run(model_choice=None, inference_host=None):
                     flush=True,
                 )
 
+            pending_button_actions: list[tuple[str, object]] = []
             for event in pygame.event.get():
                 if DEBUG_CONTROLLER_INPUTS and event.type in (
                     pygame.JOYAXISMOTION,
@@ -2214,82 +2240,9 @@ def run(model_choice=None, inference_host=None):
                     elif event.axis == DASHBOARD_PAGE_HORIZONTAL_AXIS:
                         state["dashboard_page_horizontal_axis_value"] = event.value
                 elif event.type == pygame.JOYBUTTONDOWN:
-                    if event.button in CRUISE_TOGGLE_BUTTONS:
-                        try_toggle_cruise_control(state, metrics, dashboard_sender)
-                    elif event.button == HAZARD_BUTTON:
-                        toggle_turn_signal(state, metrics, "hazard")
-                    elif event.button == SHIFT_DOWN_BUTTON:
-                        shift_gear(
-                            state,
-                            metrics,
-                            -1,
-                            navigation=navigation,
-                            dashboard_sender=dashboard_sender,
-                        )
-                    elif event.button == SHIFT_UP_BUTTON:
-                        shift_gear(
-                            state,
-                            metrics,
-                            1,
-                            navigation=navigation,
-                            dashboard_sender=dashboard_sender,
-                        )
-                    elif event.button == AUTONOMY_TOGGLE_BUTTON:
-                        if not state["autonomous_mode"] and webcam_vision is None:
-                            print("Autonomous Driving not enabled: steering autonomy model is unavailable.")
-                            continue
-                        if not state["autonomous_mode"]:
-                            if engage_autonomous_mode(
-                                state,
-                                metrics,
-                                dashboard_sender,
-                                jetson_client,
-                            ):
-                                print("Autonomous Driving ENABLED.")
-                        else:
-                            cancel_autonomous_mode(
-                                state,
-                                metrics,
-                                "Autonomous Driving DISABLED.",
-                                cause="a",
-                            )
-                    elif event.button == AEB_TOGGLE_BUTTON:
-                        metrics.aeb_enabled = not metrics.aeb_enabled
-                        print(f"Automatic Emergency Braking (AEB): {'ENABLED' if metrics.aeb_enabled else 'DISABLED'}")
-                        queue_aeb_toggle_notification(dashboard_sender, metrics.aeb_enabled)
-                    elif event.button == PHOTO_BUTTON:
-                        take_photo(webcam_vision, state, metrics)
-                    elif event.button == AUTO_PHOTO_BUTTON:
-                        toggle_auto_photo(state, metrics, dashboard_sender)
-                    elif event.button == NAV_SELECT_BUTTON:
-                        if int(state.get("dashboard_page", 1)) != 5:
-                            set_dashboard_page(state, 5)
-                            metrics.dashboard_page_transition = "back"
-                            continue
-                        if navigation.active:
-                            cancel_navigation_route(state, metrics, navigation, "Navigation cancelled by user.")
-                            print("Navigation cancelled.")
-                        else:
-                            operator = navigation.advance()
-                            if operator:
-                                navigation_operator_last = str(operator).upper()
-                            if operator == "AUTO" and webcam_vision is not None:
-                                if engage_autonomous_mode(
-                                    state,
-                                    metrics,
-                                    dashboard_sender,
-                                    jetson_client,
-                                ):
-                                    print("Navigation route started: model/autonomous segment.")
-                                else:
-                                    navigation.active = False
-                            elif operator == "AUTO":
-                                cancel_autonomous_mode(state, metrics, "Navigation route requested AI segment, but camera model is unavailable.")
-                            elif operator == "MNUL":
-                                cancel_autonomous_mode(state, metrics, "Navigation route started: human/manual segment.")
-                    elif event.button == QUIT_BUTTON:
-                        state["event_quit_pressed"] = True
-                        shutdown_flag.set()
+                    pending_button_actions.extend(
+                        paddle_combo_detector.feed(event.button, current_loop_time)
+                    )
                 elif event.type == pygame.JOYHATMOTION:
                     hat_x, hat_y = event.value
                     current_dashboard_page = int(state.get("dashboard_page", 1))
@@ -2321,6 +2274,89 @@ def run(model_choice=None, inference_host=None):
                             dashboard_sender,
                             repeated=False,
                         )
+
+            pending_button_actions.extend(paddle_combo_detector.flush(current_loop_time))
+            for action_kind, action_value in pending_button_actions:
+                if action_kind == "paddle":
+                    print(f"Manba One paddle {action_value} pressed.")
+                    continue
+                button_id = int(action_value)
+                if button_id in CRUISE_TOGGLE_BUTTONS:
+                    try_toggle_cruise_control(state, metrics, dashboard_sender)
+                elif button_id == HAZARD_BUTTON:
+                    toggle_turn_signal(state, metrics, "hazard")
+                elif button_id == SHIFT_DOWN_BUTTON:
+                    shift_gear(
+                        state,
+                        metrics,
+                        -1,
+                        navigation=navigation,
+                        dashboard_sender=dashboard_sender,
+                    )
+                elif button_id == SHIFT_UP_BUTTON:
+                    shift_gear(
+                        state,
+                        metrics,
+                        1,
+                        navigation=navigation,
+                        dashboard_sender=dashboard_sender,
+                    )
+                elif button_id == AUTONOMY_TOGGLE_BUTTON:
+                    if not state["autonomous_mode"] and webcam_vision is None:
+                        print("Autonomous Driving not enabled: steering autonomy model is unavailable.")
+                        continue
+                    if not state["autonomous_mode"]:
+                        if engage_autonomous_mode(
+                            state,
+                            metrics,
+                            dashboard_sender,
+                            jetson_client,
+                        ):
+                            print("Autonomous Driving ENABLED.")
+                    else:
+                        cancel_autonomous_mode(
+                            state,
+                            metrics,
+                            "Autonomous Driving DISABLED.",
+                            cause="a",
+                        )
+                elif button_id == AEB_TOGGLE_BUTTON:
+                    metrics.aeb_enabled = not metrics.aeb_enabled
+                    print(f"Automatic Emergency Braking (AEB): {'ENABLED' if metrics.aeb_enabled else 'DISABLED'}")
+                    queue_aeb_toggle_notification(dashboard_sender, metrics.aeb_enabled)
+                elif button_id == PHOTO_BUTTON:
+                    take_photo(webcam_vision, state, metrics)
+                elif button_id == AUTO_PHOTO_BUTTON:
+                    toggle_auto_photo(state, metrics, dashboard_sender)
+                elif button_id == NAV_SELECT_BUTTON:
+                    if int(state.get("dashboard_page", 1)) != 5:
+                        set_dashboard_page(state, 5)
+                        metrics.dashboard_page_transition = "back"
+                        continue
+                    if navigation.active:
+                        cancel_navigation_route(state, metrics, navigation, "Navigation cancelled by user.")
+                        print("Navigation cancelled.")
+                    else:
+                        operator = navigation.advance()
+                        if operator:
+                            navigation_operator_last = str(operator).upper()
+                        if operator == "AUTO" and webcam_vision is not None:
+                            if engage_autonomous_mode(
+                                state,
+                                metrics,
+                                dashboard_sender,
+                                jetson_client,
+                            ):
+                                print("Navigation route started: model/autonomous segment.")
+                            else:
+                                navigation.active = False
+                        elif operator == "AUTO":
+                            cancel_autonomous_mode(state, metrics, "Navigation route requested AI segment, but camera model is unavailable.")
+                        elif operator == "MNUL":
+                            cancel_autonomous_mode(state, metrics, "Navigation route started: human/manual segment.")
+                elif button_id == QUIT_BUTTON:
+                    state["event_quit_pressed"] = True
+                    shutdown_flag.set()
 
             if shutdown_flag.is_set():
                 apply_hard_stop_state(state, "operator_quit")
@@ -2504,7 +2540,7 @@ def run(model_choice=None, inference_host=None):
                     state["turn_signal_left_visible"],
                     state["turn_signal_right_visible"],
                     get_dashboard_alert(state),
-                    state["dashboard_brightness_percent"],
+                    DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT,
                     dashboard_page=state["dashboard_page"],
                     dashboard_page_transition=metrics.dashboard_page_transition,
                     servo_deg=state.get("steering_effective_servo_deg", state["steering_servo_deg"]),

@@ -12,7 +12,7 @@ Sign convention (matches runtime with STEERING_YAW_PID_YAW_SIGN = -1.0):
 Modes:
   1. Default (Xbox manual driving): drives steering + motors with the exact same Xbox
      controls as `car` (left stick steer, RT gas, LT brake, LB/RB shift P/R/N/D,
-     button 15 or Ctrl-C hard-stop quit) while printing live curvature at 20 Hz.
+     button 8 (Home) or Ctrl-C hard-stop quit) while printing live curvature at 20 Hz.
      Falls back to sensor-only if no Xbox controller is paired (or with --no-drive).
   2. --follow-car: leaves `car` running and tails the newest ~/logs/log_*.csv in a
      second terminal (no UART/GPIO conflict!).

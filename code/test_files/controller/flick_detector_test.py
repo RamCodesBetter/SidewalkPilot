@@ -39,7 +39,7 @@ STEERING_AXIS = 0
 DEADZONE = 0.1            # |axis| <= 0.1 counts as center (same as runtime)
 FULL_DEFLECT = 0.9       # |axis| >= 0.9 counts as "full left" to start a flick
 ACTUATION_RANGE_DEG = 180.0
-QUIT_BUTTON = 15
+QUIT_BUTTON = 8
 
 _GRN, _YEL, _CYN, _DIM, _RST = "\033[92m", "\033[93m", "\033[96m", "\033[2m", "\033[0m"
 
@@ -71,7 +71,7 @@ def main():
     joy.init()
 
     print(f"Controller: {joy.get_name()}")
-    print(f"Measuring {args.flicks} flicks on axis {args.axis}.  (Share button = quit early)\n")
+    print(f"Measuring {args.flicks} flicks on axis {args.axis}.  (Home button = quit early)\n")
     print("For each one: hold the stick FULL LEFT, wait for 'FLICK NOW', then")
     print("snap it back to center as you normally release.\n")
 

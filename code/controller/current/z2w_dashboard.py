@@ -83,7 +83,7 @@ LESS_THAN_GLYPH_INDEX = 8
 ALL_GLYPH_INDEX = 57
 PLUS_GLYPH_INDEX = 0
 MINUS_GLYPH_INDEX = 1
-MIN_VISIBLE_BRIGHTNESS_PERCENT = 5
+LED_BRIGHTNESS_PERCENT = 100
 
 
 def lidar_lane_for_coordinates(lateral_m: float, forward_m: float) -> str | None:
@@ -135,22 +135,11 @@ def load_turn_signal_glyphs() -> Tuple[Glyph, Glyph]:
     return glyphs[LEFT_TURN_SIGNAL_INDEX], glyphs[RIGHT_TURN_SIGNAL_INDEX]
 
 
-def effective_brightness_percent(requested_percent: int) -> int:
-    clamped = max(0, min(100, int(requested_percent)))
-    if clamped == 0:
-        return 0
-    # Low requested values were visually dropping out on the panel. Use a
-    # perceptual remap so 50/30/etc. stay visible while keeping 100 at 100.
-    remapped = int(round(math.sqrt(clamped / 100.0) * 100.0))
-    return max(MIN_VISIBLE_BRIGHTNESS_PERCENT, remapped)
-
-
 class DashboardRenderer:
     def __init__(
         self,
         slowdown_gpio: int,
         panel_type: str,
-        brightness: int,
         pwm_bits: int,
         row_addr_type: int,
         multiplexing: int,
@@ -166,7 +155,7 @@ class DashboardRenderer:
         options.parallel = 1
         options.gpio_slowdown = slowdown_gpio
         options.panel_type = panel_type
-        options.brightness = brightness
+        options.brightness = LED_BRIGHTNESS_PERCENT
         options.pwm_bits = pwm_bits
         options.row_address_type = row_addr_type
         options.multiplexing = multiplexing
@@ -176,7 +165,7 @@ class DashboardRenderer:
         options.drop_privileges = False
         self.matrix = RGBMatrix(options=options)
         self.canvas = self.matrix.CreateFrameCanvas()
-        self.current_brightness = effective_brightness_percent(brightness)
+        self.current_brightness = LED_BRIGHTNESS_PERCENT
         self.digit_map = build_digit_map()
         self.letter_map = build_letter_map()
         self.left_turn_signal, self.right_turn_signal = load_turn_signal_glyphs()
@@ -961,14 +950,6 @@ class DashboardRenderer:
         self.canvas.Clear()
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
-    def set_brightness(self, brightness_percent: int):
-        effective = effective_brightness_percent(brightness_percent)
-        if effective == self.current_brightness:
-            return
-        self.current_brightness = effective
-        self.matrix.brightness = effective
-        self.canvas.brightness = effective
-
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Zero 2 W dashboard receiver for HUB75 and MAX7219 displays")
@@ -981,7 +962,6 @@ def parse_args():
     parser.add_argument("--led-row-addr-type", type=int, default=0)
     parser.add_argument("--led-multiplexing", type=int, default=0)
     parser.add_argument("--led-panel-type", default="")
-    parser.add_argument("--led-brightness", type=int, default=70)
     parser.add_argument("--led-pwm-bits", type=int, default=7)
     parser.add_argument("--led-limit-refresh", type=int, default=120)
     parser.add_argument("--led-rgb-sequence", default="RGB")
@@ -995,7 +975,6 @@ def main():
     renderer = DashboardRenderer(
         slowdown_gpio=args.led_slowdown_gpio,
         panel_type=args.led_panel_type,
-        brightness=args.led_brightness,
         pwm_bits=args.led_pwm_bits,
         row_addr_type=args.led_row_addr_type,
         multiplexing=args.led_multiplexing,
@@ -1008,7 +987,6 @@ def main():
     left_signal_visible = False
     right_signal_visible = False
     dashboard_alert = ""
-    brightness_percent = args.led_brightness
     dashboard_page = 1
     dashboard_page_transition = ""
     run_number = 0
@@ -1144,7 +1122,6 @@ def main():
         nonlocal left_signal_visible
         nonlocal right_signal_visible
         nonlocal dashboard_alert
-        nonlocal brightness_percent
         nonlocal dashboard_page
         nonlocal dashboard_page_transition
         nonlocal run_number
@@ -1196,7 +1173,6 @@ def main():
         left_signal_visible = bool(payload.get("left_signal_visible", left_signal_visible))
         right_signal_visible = bool(payload.get("right_signal_visible", right_signal_visible))
         dashboard_alert = str(payload.get("dashboard_alert", dashboard_alert))[:4]
-        brightness_percent = max(0, min(100, int(payload.get("brightness_percent", brightness_percent))))
         dashboard_page = max(1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", dashboard_page))))
         dashboard_page_transition = str(payload.get("dashboard_page_transition", ""))[:8]
         run_number = max(0, int(payload.get("run_number", run_number)))
@@ -1242,7 +1218,6 @@ def main():
         yaw_ki = max(0.0, float(payload.get("yaw_ki", yaw_ki)))
         yaw_kd = max(0.0, float(payload.get("yaw_kd", yaw_kd)))
         yaw_kf = max(-99.9, min(99.9, float(payload.get("yaw_kf", yaw_kf))))
-        renderer.set_brightness(brightness_percent)
         notification = payload.get("dashboard_notification")
         if isinstance(notification, dict):
             raw_cells = notification.get("cells", [])

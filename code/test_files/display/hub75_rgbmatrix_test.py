@@ -67,7 +67,6 @@ class Hub75GlyphTester:
         row_addr_type: int,
         multiplexing: int,
         panel_type: str,
-        brightness: int,
         pwm_bits: int,
         limit_refresh_rate_hz: int,
         rgb_sequence: str,
@@ -83,7 +82,7 @@ class Hub75GlyphTester:
         options.row_address_type = row_addr_type
         options.multiplexing = multiplexing
         options.panel_type = panel_type
-        options.brightness = brightness
+        options.brightness = 100
         options.pwm_bits = pwm_bits
         options.limit_refresh_rate_hz = limit_refresh_rate_hz
         options.led_rgb_sequence = rgb_sequence
@@ -130,7 +129,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--led-row-addr-type", type=int, default=0)
     parser.add_argument("--led-multiplexing", type=int, default=0)
     parser.add_argument("--led-panel-type", type=str, default="")
-    parser.add_argument("--led-brightness", type=int, default=70)
     parser.add_argument("--led-pwm-bits", type=int, default=7)
     parser.add_argument("--led-limit-refresh", type=int, default=120)
     parser.add_argument("--led-rgb-sequence", type=str, default="RGB")
@@ -150,7 +148,7 @@ def main() -> int:
         "  options: "
         f"mapping=z2w-custom rows=32 cols=64 slowdown={args.led_slowdown_gpio} "
         f"row_addr={args.led_row_addr_type} multiplexing={args.led_multiplexing} "
-        f"panel_type={args.led_panel_type!r} brightness={args.led_brightness} "
+        f"panel_type={args.led_panel_type!r} brightness=100 "
         f"pwm_bits={args.led_pwm_bits} refresh={args.led_limit_refresh} "
         f"rgb={args.led_rgb_sequence} no_hw_pulse={args.led_no_hardware_pulse}"
     )
@@ -159,7 +157,6 @@ def main() -> int:
         row_addr_type=args.led_row_addr_type,
         multiplexing=args.led_multiplexing,
         panel_type=args.led_panel_type,
-        brightness=args.led_brightness,
         pwm_bits=args.led_pwm_bits,
         limit_refresh_rate_hz=args.led_limit_refresh,
         rgb_sequence=args.led_rgb_sequence,

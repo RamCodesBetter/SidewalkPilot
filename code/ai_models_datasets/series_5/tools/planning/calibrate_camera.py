@@ -533,7 +533,7 @@ class XboxCaptureTrigger:
         self,
         capture_button: int = 0,
         cancel_button: int = 1,
-        undo_button: int = 3,
+        undo_button: int = 2,
         use_keyboard: bool = False,
     ):
         self.capture_button = capture_button
@@ -862,9 +862,9 @@ def main() -> None:
     p.add_argument("--count", type=int, default=15, help="Number of checkerboard shots in capture mode")
     p.add_argument("--resume", action="store_true", help="(Now default) Keep existing cb_*.jpg shots")
     p.add_argument("--fresh", action="store_true", help="Delete existing cb_*.jpg shots and restart from #1")
-    p.add_argument("--capture-button", type=int, default=0, help="Xbox button index for capture (0 = A)")
-    p.add_argument("--undo-button", type=int, default=3, help="Xbox button index to undo last shot (3 = X)")
-    p.add_argument("--cancel-button", type=int, default=1, help="Xbox button index for cancel (1 = B)")
+    p.add_argument("--capture-button", type=int, default=0, help="Controller button index for capture (0 = A)")
+    p.add_argument("--undo-button", type=int, default=2, help="Controller button index to undo last shot (2 = X)")
+    p.add_argument("--cancel-button", type=int, default=1, help="Controller button index for cancel (1 = B)")
     p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of Xbox controller")
     p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
     p.add_argument("--rows", type=int, default=6, help="Inner corners vertically")

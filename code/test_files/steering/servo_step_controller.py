@@ -54,9 +54,9 @@ from rc_car_app.hub75_dashboard import Hub75DashboardSender
 
 A_BUTTON = 0
 B_BUTTON = 1
-X_BUTTON = 3
-Y_BUTTON = 4
-SHARE_BUTTON = 15
+X_BUTTON = 2
+Y_BUTTON = 3
+QUIT_BUTTON = 8
 
 
 def parse_args() -> argparse.Namespace:
@@ -172,7 +172,7 @@ def main() -> int:
     print("  B: previous 15-degree value")
     print("  X: reset to first value")
     print("  Y: center near 90 degrees")
-    print("  Share: quit")
+    print("  Home: quit")
     print("  Dashboard row 1: SERVO:###")
 
     previous_buttons = {
@@ -180,7 +180,7 @@ def main() -> int:
         B_BUTTON: False,
         X_BUTTON: False,
         Y_BUTTON: False,
-        SHARE_BUTTON: False,
+        QUIT_BUTTON: False,
     }
     clock = pygame.time.Clock()
 
@@ -188,7 +188,7 @@ def main() -> int:
         while True:
             pygame.event.pump()
 
-            if button_pressed(joystick, SHARE_BUTTON, previous_buttons):
+            if button_pressed(joystick, QUIT_BUTTON, previous_buttons):
                 return 0
             if button_pressed(joystick, A_BUTTON, previous_buttons):
                 if index < len(angles) - 1:

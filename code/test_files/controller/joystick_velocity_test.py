@@ -11,7 +11,7 @@ Run on the Pi over SSH (no display needed); reads the stick only, no servo:
     python3 code/test_files/controller/joystick_velocity_test.py            # axis 0
     python3 code/test_files/controller/joystick_velocity_test.py --axis 0
 
-Share button (15) or Ctrl-C to quit.
+Home button (8) or Ctrl-C to quit.
 """
 
 import argparse
@@ -28,7 +28,7 @@ except ImportError as exc:
     raise SystemExit(1)
 
 STEERING_AXIS = 0
-QUIT_BUTTON = 15
+QUIT_BUTTON = 8
 FLICK_REFERENCE = 5.0   # runtime's release threshold (axis/s), for reference
 
 

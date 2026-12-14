@@ -49,7 +49,7 @@ CANDIDATE_STEP = 5.0
 KICK_DURATION_SEC = 0.3
 OBSERVE_SEC = 3.0
 A_BUTTON = 0
-QUIT_BUTTON = 15
+QUIT_BUTTON = 8
 
 DEFAULT_COEFFS = [160.0, -0.64]  # c0=intercept, c1=slope -> your starting line
 
@@ -357,7 +357,7 @@ def calibrate():
                 points.append((float(r), CENTER))
                 print(f"r={r:.0f}  -> {CENTER:.0f} (straight, auto)")
                 continue
-            print(f"\n=== release r={r:.0f}  (A=lock current, Share=quit) ===")
+            print(f"\n=== release r={r:.0f}  (A=lock current, Home=quit) ===")
             saved = None
             cand = CANDIDATE_START
             while cand >= CANDIDATE_FLOOR - 1e-9:

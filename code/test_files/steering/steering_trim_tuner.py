@@ -43,7 +43,7 @@ from rc_car_app.config import (
 
 DEFAULT_START_ANGLE_DEG = 90.0
 DEFAULT_STEP_DEG = 1.0
-QUIT_BUTTON = 15
+QUIT_BUTTON = 8
 RESET_BUTTON = 1
 PRINT_BUTTON = 0
 
@@ -115,7 +115,7 @@ def main() -> int:
     print("  D-pad left/right: adjust trim by 1 degree")
     print("  B: reset to 90 degrees")
     print("  A: print suggested config offset")
-    print("  Share: quit")
+    print("  Home: quit")
     print_trim(angle)
 
     clock = pygame.time.Clock()

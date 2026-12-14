@@ -3,7 +3,7 @@ import sys
 import time
 
 # --- CONFIGURATION ---
-WINDOW_TITLE = "Xbox Controller Tester"
+WINDOW_TITLE = "Manba One Controller Tester"
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 600
 
@@ -38,7 +38,7 @@ if joystick_count > 0:
         print(f"Error initializing joystick: {e}")
         joystick = None
 else:
-    print("No joystick detected. Please connect your Xbox controller.")
+    print("No joystick detected. Please connect your Manba One controller.")
 
 # --- COLORS ---
 WHITE = (255, 255, 255)
@@ -59,7 +59,7 @@ def add_message(msg, color=WHITE):
 
 # --- MAIN LOOP ---
 running = True
-add_message("Press buttons or move sticks on your Xbox controller.", GREEN)
+add_message("Press buttons or move sticks on your Manba One controller.", GREEN)
 add_message("Look at the console for detailed output.", GREEN)
 add_message("Press ESC or close window to quit.", GREEN)
 
