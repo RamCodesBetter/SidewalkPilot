@@ -19,10 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import workspace
 workspace.activate()
 from step1_decode import (
+    DEFAULT_ONNX_FILENAME,
     CleanupConfig,
     Series5OnnxRunner,
     clean_sidewalk_mask,
     decode_logits,
+    resolve_onnx_model_meta,
 )
 
 # Curated 25 high-signal frames from model-viewer (1-indexed), plus 5 run-balanced controls = 30.
@@ -343,20 +345,21 @@ def package_viewer(
                 flush=True,
             )
 
+        model_name, model_precision = resolve_onnx_model_meta(onnx_path, model_info)
         manifest_obj = {
             "schema": "sidewalkpilot-step1-decoding-viewer-v1",
             "batch": batch,
             "source_viewer_package_id": source_manifest["package_id"],
             "count": len(frame_records),
             "model": {
-                "name": model_info["name"],
+                "name": model_name,
                 "epoch": model_info["epoch"],
                 "pth_checkpoint_sha256": model_info["checkpoint_sha256"],
                 "onnx_file": onnx_path.name,
                 "onnx_sha256": runner.sha256,
                 "inference_backend": runner.backend,
                 "input_size": list(input_size),
-                "precision": model_info["precision"],
+                "precision": model_precision,
                 "max_parity_diff_pixels": max_parity_diff,
             },
             "cleanup_config": cleaned["config"],
@@ -389,7 +392,7 @@ def main() -> None:
     parser.add_argument(
         "--onnx",
         type=Path,
-        default=repo_root / "code" / "ai_models" / "SidewalkPilot-v5.D.onnx",
+        default=repo_root / "code" / "ai_models" / DEFAULT_ONNX_FILENAME,
     )
     parser.add_argument(
         "--output",

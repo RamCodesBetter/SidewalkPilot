@@ -794,6 +794,9 @@
   window.addEventListener('resize', redrawCurrent);
 
   if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  if (manifest.model && manifest.model.name) {
+    el('scope').textContent = `Fixed SidewalkPilot-v${manifest.model.name} (${manifest.model.onnx_file}) · Step 3 waypoints → rear-axle Pure Pursuit (Decision 14) → Pi 5 L/C/R ${servoL.toFixed(0)}°/${servoC.toFixed(0)}°/${servoR.toFixed(0)}° + IMU PIDF+kS (${baseCfg.sysid_commit || '6ae3954'})`;
+  }
   renderPidfContractCard();
   renderSimTable();
   buildFilterBar();

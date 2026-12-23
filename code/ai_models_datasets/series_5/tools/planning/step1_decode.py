@@ -18,8 +18,17 @@ from PIL import Image
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
-DEFAULT_INPUT_SIZE = (960, 540)  # (width, height) for ConvNeXt-Tiny 5.D
+DEFAULT_INPUT_SIZE = (960, 540)  # (width, height) for ConvNeXt-Tiny 5.D / 5.Dq
 DEFAULT_NATIVE_SIZE = (1280, 720)  # (width, height) Camera Module 3 Wide
+DEFAULT_ONNX_FILENAME = "SidewalkPilot-v5.Dq.onnx"
+
+
+def resolve_onnx_model_meta(onnx_path: Path, base_model_info: dict[str, Any]) -> tuple[str, str]:
+    """Return (display_name, precision_tag) for the selected Series 5 ONNX file."""
+    stem = Path(onnx_path).stem
+    if "5.Dq" in stem:
+        return "5.Dq (INT8 Q/DQ)", "int8_qdq"
+    return str(base_model_info.get("name", stem)), str(base_model_info.get("precision", "fp32"))
 
 
 @dataclass(frozen=True)

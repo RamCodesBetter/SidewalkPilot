@@ -18,7 +18,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import workspace
 workspace.activate()
 from package_step1_viewer import save_blue_overlay, select_focused_frames
-from step1_decode import CleanupConfig, Series5OnnxRunner, clean_sidewalk_mask, decode_logits
+from step1_decode import (
+    DEFAULT_ONNX_FILENAME,
+    CleanupConfig,
+    Series5OnnxRunner,
+    clean_sidewalk_mask,
+    decode_logits,
+    resolve_onnx_model_meta,
+)
 from step2_bev import BevGridSpec, BevProjector
 
 
@@ -153,7 +160,8 @@ def package_step2_viewer(
             "calibration": calibration,
             "camera_rulers": build_camera_rulers(projector),
             "model": {
-                "name": model_info["name"],
+                "name": resolve_onnx_model_meta(onnx_path, model_info)[0],
+                "precision": resolve_onnx_model_meta(onnx_path, model_info)[1],
                 "epoch": model_info["epoch"],
                 "onnx_file": onnx_path.name,
                 "onnx_sha256": runner.sha256,
@@ -181,7 +189,7 @@ def main() -> None:
     repo_root = series5_dir.parents[2]
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-viewer", type=Path, default=series5_dir / "reviews" / "model-viewer")
-    p.add_argument("--onnx", type=Path, default=repo_root / "code" / "ai_models" / "SidewalkPilot-v5.D.onnx")
+    p.add_argument("--onnx", type=Path, default=repo_root / "code" / "ai_models" / DEFAULT_ONNX_FILENAME)
     p.add_argument(
         "--calibration",
         type=Path,
