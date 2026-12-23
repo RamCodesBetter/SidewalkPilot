@@ -791,6 +791,10 @@ def _disengagement_cause(reason: str) -> str:
         return "throttle"
     if "brake" in r:
         return "brake"
+    if "gear" in r:
+        return "gear"
+    if "model" in r:
+        return "model"
     if "arrived" in r or "destination" in r:
         return "arrived"
     if "nav" in r or "operator" in r or "segment" in r:
@@ -800,7 +804,8 @@ def _disengagement_cause(reason: str) -> str:
 
 _CAUSE_CODES = {
     "steer": "STR", "throttle": "TLE", "brake": "BRK", "a": "BTN",
-    "nav": "NAV", "arrived": "ARR", "lidar": "EMR", "emergency": "EMR", "holding": "HLD",
+    "gear": "SGR", "model": "SML",
+    "nav": "NAV", "arrived": "ARR", "lidar": "EMR", "emergency": "EMR",
 }
 
 

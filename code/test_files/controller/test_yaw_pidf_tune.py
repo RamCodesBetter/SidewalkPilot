@@ -281,6 +281,24 @@ class YawPidfTuneTest(unittest.TestCase):
         # Non-starter button fires immediately with zero delay
         self.assertEqual(det.feed(8, 6.000), [("button", 8)])
 
+    def test_v2h2_icse_cause_codes_sgr_sml_no_hld(self):
+        self.assertNotIn("holding", runtime._CAUSE_CODES)
+        self.assertEqual(runtime._cause_code("holding"), "OTH")
+        self.assertEqual(runtime._cause_code("gear"), "SGR")
+        self.assertEqual(runtime._cause_code("model"), "SML")
+        self.assertEqual(
+            runtime._cause_code(runtime._disengagement_cause("Autonomous driving cancelled by gear shift.")),
+            "SGR",
+        )
+        self.assertEqual(
+            runtime._cause_code(runtime._disengagement_cause("Navigation cancelled by gear shift.")),
+            "SGR",
+        )
+        self.assertEqual(
+            runtime._cause_code(runtime._disengagement_cause("Autonomous driving cancelled by model change.")),
+            "SML",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
