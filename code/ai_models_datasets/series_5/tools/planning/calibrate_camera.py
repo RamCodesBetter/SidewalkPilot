@@ -29,8 +29,9 @@ Supports three modes:
        Runs capture-checkerboard (15x A) followed immediately by capture-ground
        (1x A) in one session.
   8. --mode quick-ground:
-       Zero-ruler 10-second Raspberry Pi 5 ground-pose calibration. Auto-captures once
-       the checkerboard sits flat & steady on the floor (no tape measure needed):
+       Zero-ruler 10-second Raspberry Pi 5 ground-pose calibration (no tape measure
+       needed). Prints live solved pose and waits for button A (or Enter with
+       --keyboard) to capture:
          - Default (Tile-Line mode): align car wheels and board edge parallel to any
            floor tile seam / plank -> solves exact height, pitch, roll, AND yaw, with
            camera origin locked directly at (0, -height, 0).
@@ -946,11 +947,10 @@ def capture_and_calibrate_quick_ground(
     square_mm: float,
     output_path: Path,
     camera: MountedPiCamera,
+    trigger: XboxCaptureTrigger,
     zero_yaw: bool = False,
-    steady_frames_needed: int = 2,
-    trigger: XboxCaptureTrigger | None = None,
 ) -> dict[str, Any]:
-    """Zero-ruler ground-pose capture: auto-snaps as soon as the flat board is steady."""
+    """Zero-ruler ground-pose capture: prints live solved pose and waits for A (or Enter)."""
     capture_dir.mkdir(parents=True, exist_ok=True)
     cal = json.loads(calibration_path.read_text())
     k_mat = np.array(cal["intrinsics"]["K"], dtype=np.float64)
@@ -961,122 +961,61 @@ def capture_and_calibrate_quick_ground(
     print(f"\n=== Quick Ground-Plane Pose Capture [{mode_label}] ({cols}x{rows} inner corners) ===")
     if zero_yaw:
         print("1. Drop the checkerboard FLAT anywhere on the floor where the camera sees all squares (any angle, any distance).")
-        print("2. Step back — it auto-captures as soon as the board holds steady for ~1 second! (Ctrl+C to quit)\n")
+        print("2. Press A when it says GOOD! (B to quit)\n")
     else:
         print("1. Park the car's wheels straight along ANY floor tile seam / wood plank / wall line.")
         print("2. Drop the checkerboard FLAT in front of the car with its edge parallel to that same line (NO ruler needed!).")
-        print("3. Step back — it auto-captures as soon as the board holds steady for ~1 second! (Ctrl+C to quit)\n")
+        print("3. Press A when it says GOOD! (B to quit)\n")
 
-    if trigger is not None:
-        while True:
-            def _tick() -> None:
-                preview_bgr = camera.capture_bgr()
-                preview_gray = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2GRAY)
-                ok, preview_corners = detect_checkerboard_corners(preview_gray, cols, rows, fast=True)
-                if not ok or preview_corners is None:
-                    print(f"  [Quick Ground] waiting for {cols}x{rows} flat board...", flush=True)
-                    return
-                try:
-                    live = solve_ground_extrinsics_from_corners(
-                        preview_corners, k_mat, dist, cols, rows, square_mm, ruler_free=True, zero_yaw=zero_yaw
-                    )
-                    print(
-                        f"  [Quick Ground] GOOD! h={live['height_m']:.3f}m pitch={live['pitch_deg']:.1f}deg "
-                        f"roll={live['roll_deg']:.1f}deg yaw={live['yaw_deg']:.1f}deg  >>> PRESS A / ENTER <<<",
-                        flush=True,
-                    )
-                except Exception as exc:
-                    print(f"  [Quick Ground] board seen, adjusting ({exc})", flush=True)
-
-            action = trigger.wait_for_action(
-                "\n--- Quick Ground (manual trigger): Press A / Enter when GOOD (B to quit) ---",
-                on_tick=_tick,
-                tick_sec=0.7,
-            )
-            if action == "cancel":
-                raise KeyboardInterrupt("Cancelled by user (button B)")
-            bgr = camera.capture_bgr()
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-            found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
-            if not found:
-                print("  ✗ Full-res corners not detected — hold steady and try again.", flush=True)
-                continue
-            cv2.imwrite(str(ground_path), bgr)
-            print(f"  ✓ SAVED {ground_path.name}", flush=True)
-            break
-    else:
-        steady = 0
-        prev_pts: np.ndarray | None = None
-        while True:
-            bgr = camera.capture_bgr()
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-            ok, preview_corners = detect_checkerboard_corners(gray, cols, rows, fast=True)
+    while True:
+        def _tick() -> None:
+            preview_bgr = camera.capture_bgr()
+            preview_gray = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2GRAY)
+            ok, preview_corners = detect_checkerboard_corners(preview_gray, cols, rows, fast=True)
             if not ok or preview_corners is None:
-                steady = 0
-                prev_pts = None
                 print(f"  [Quick Ground] waiting for {cols}x{rows} flat board...", flush=True)
-                time.sleep(0.5)
-                continue
-
+                return
             pts = preview_corners.reshape(-1, 2)
             x_min, y_min = float(pts[:, 0].min()), float(pts[:, 1].min())
             x_max, y_max = float(pts[:, 0].max()), float(pts[:, 1].max())
-            margin_px = min(x_min, y_min, gray.shape[1] - 1 - x_max, gray.shape[0] - 1 - y_max)
+            margin_px = min(x_min, y_min, preview_gray.shape[1] - 1 - x_max, preview_gray.shape[0] - 1 - y_max)
             bw, bh = x_max - x_min, y_max - y_min
+            hints: list[str] = []
             if margin_px < 10:
-                steady = 0
-                prev_pts = None
-                print("  [Quick Ground] board too close to frame border — nudge slightly inward", flush=True)
-                time.sleep(0.5)
-                continue
+                hints.append("nudge slightly inward from frame edge")
             if not zero_yaw and bw < bh * 1.1:
-                steady = 0
-                prev_pts = None
-                print("  [Quick Ground] rotate board LANDSCAPE (10 squares wide) parallel to tile line", flush=True)
-                time.sleep(0.5)
-                continue
-
-            moved_px = (
-                float(np.linalg.norm(pts - prev_pts, axis=1).mean())
-                if (prev_pts is not None and prev_pts.shape == pts.shape)
-                else 0.0
-            )
-            if prev_pts is not None and moved_px < 4.0:
-                steady += 1
-            else:
-                steady = 1
-            prev_pts = pts.copy()
-
+                hints.append("rotate LANDSCAPE (10 squares wide) parallel to tile line")
             try:
                 live = solve_ground_extrinsics_from_corners(
                     preview_corners, k_mat, dist, cols, rows, square_mm, ruler_free=True, zero_yaw=zero_yaw
                 )
-                print(
-                    f"  [Quick Ground] ALL {cols}x{rows} OK | h={live['height_m']:.3f}m "
-                    f"pitch={live['pitch_deg']:.1f}deg roll={live['roll_deg']:.1f}deg yaw={live['yaw_deg']:.1f}deg "
-                    f"| steady {steady}/{steady_frames_needed}",
-                    flush=True,
+                pose_str = (
+                    f"h={live['height_m']:.3f}m pitch={live['pitch_deg']:.1f}deg "
+                    f"roll={live['roll_deg']:.1f}deg yaw={live['yaw_deg']:.1f}deg"
                 )
+                if hints:
+                    print(f"  [Quick Ground] {pose_str}  -> {', '.join(hints)}", flush=True)
+                else:
+                    print(f"  [Quick Ground] GOOD! {pose_str}  >>> PRESS A NOW <<<", flush=True)
             except Exception as exc:
-                steady = 0
-                print(f"  [Quick Ground] pose check retrying ({exc})", flush=True)
-                time.sleep(0.5)
-                continue
+                print(f"  [Quick Ground] board seen, adjusting ({exc})", flush=True)
 
-            if steady >= steady_frames_needed:
-                full_bgr = camera.capture_bgr()
-                full_gray = cv2.cvtColor(full_bgr, cv2.COLOR_BGR2GRAY)
-                found_full, _ = detect_checkerboard_corners(full_gray, cols, rows, fast=False)
-                if found_full:
-                    cv2.imwrite(str(ground_path), full_bgr)
-                    print(
-                        f"  ✓ AUTO-CAPTURED {ground_path.name} (all {cols}x{rows} corners verified at full res!)",
-                        flush=True,
-                    )
-                    break
-                steady = 0
-                print("  ✗ Full-res verify missed — keep board flat and steady...", flush=True)
-            time.sleep(0.5)
+        action = trigger.wait_for_action(
+            "\n--- Quick Ground Pose: Lay board flat, press A when GOOD (B to quit) ---",
+            on_tick=_tick,
+            tick_sec=0.8,
+        )
+        if action == "cancel":
+            raise KeyboardInterrupt("Cancelled by user (button B)")
+        bgr = camera.capture_bgr()
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
+        if not found:
+            print("  ✗ Full-res corners not detected — hold steady and press A again.", flush=True)
+            continue
+        cv2.imwrite(str(ground_path), bgr)
+        print(f"  ✓ SAVED {ground_path.name} (all {cols}x{rows} corners verified at full res!)", flush=True)
+        break
 
     print("\nSolving zero-ruler camera-to-ground pose...", flush=True)
     return calibrate_ground_pose(
@@ -1143,11 +1082,6 @@ def main() -> None:
         action="store_true",
         help="Toss-anywhere mode: solve exact height/pitch/roll from floor plane and lock yaw=0 deg",
     )
-    p.add_argument(
-        "--manual",
-        action="store_true",
-        help="In --mode quick-ground, wait for A/Enter instead of auto-capturing when steady",
-    )
     p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
     p.add_argument("--rows", type=int, default=6, help="Inner corners vertically")
     p.add_argument("--square-mm", type=float, default=25.0, help="Square edge length in mm")
@@ -1206,37 +1140,23 @@ def main() -> None:
         )
         base_cal = out_path if out_path.exists() else args.base_calibration
         try:
-            with MountedPiCamera() as cam:
-                if args.manual:
-                    with XboxCaptureTrigger(
-                        capture_button=args.capture_button,
-                        cancel_button=args.cancel_button,
-                        undo_button=args.undo_button,
-                        use_keyboard=args.keyboard,
-                    ) as trig:
-                        capture_and_calibrate_quick_ground(
-                            args.capture_dir,
-                            base_cal,
-                            args.cols,
-                            args.rows,
-                            args.square_mm,
-                            out_path,
-                            cam,
-                            zero_yaw=args.zero_yaw,
-                            trigger=trig,
-                        )
-                else:
-                    capture_and_calibrate_quick_ground(
-                        args.capture_dir,
-                        base_cal,
-                        args.cols,
-                        args.rows,
-                        args.square_mm,
-                        out_path,
-                        cam,
-                        zero_yaw=args.zero_yaw,
-                        trigger=None,
-                    )
+            with MountedPiCamera() as cam, XboxCaptureTrigger(
+                capture_button=args.capture_button,
+                cancel_button=args.cancel_button,
+                undo_button=args.undo_button,
+                use_keyboard=args.keyboard,
+            ) as trig:
+                capture_and_calibrate_quick_ground(
+                    args.capture_dir,
+                    base_cal,
+                    args.cols,
+                    args.rows,
+                    args.square_mm,
+                    out_path,
+                    cam,
+                    trig,
+                    zero_yaw=args.zero_yaw,
+                )
         except KeyboardInterrupt as exc:
             print(f"\nStopped: {exc}")
     elif args.mode in ("capture-checkerboard", "capture-ground", "capture-all"):
