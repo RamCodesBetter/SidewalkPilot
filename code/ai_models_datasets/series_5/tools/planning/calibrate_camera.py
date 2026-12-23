@@ -28,6 +28,14 @@ Supports three modes:
   7. --mode capture-all:
        Runs capture-checkerboard (15x A) followed immediately by capture-ground
        (1x A) in one session.
+  8. --mode quick-ground:
+       Zero-ruler 10-second Raspberry Pi 5 ground-pose calibration. Auto-captures once
+       the checkerboard sits flat & steady on the floor (no tape measure needed):
+         - Default (Tile-Line mode): align car wheels and board edge parallel to any
+           floor tile seam / plank -> solves exact height, pitch, roll, AND yaw, with
+           camera origin locked directly at (0, -height, 0).
+         - With --zero-yaw (Toss-Anywhere mode): drop the board flat at ANY angle and
+           ANY distance -> solves exact height, pitch, and roll with yaw = 0 deg.
 """
 from __future__ import annotations
 
@@ -226,6 +234,121 @@ def calibrate_intrinsics_from_checkerboard(
     return cal
 
 
+def _estimate_blind_zone_m(
+    k_mat: np.ndarray,
+    dist: np.ndarray,
+    r_mat: np.ndarray,
+    tvec: np.ndarray,
+    img_w: int,
+    img_h: int,
+) -> float | None:
+    """Intersect bottom-center camera ray with ground plane Y=0 to report blind zone (m)."""
+    pt = np.array([[[img_w / 2.0, img_h - 1.0]]], dtype=np.float64)
+    undist = cv2.undistortPoints(pt, k_mat, dist).reshape(2)
+    ray_cam = np.array([undist[0], undist[1], 1.0], dtype=np.float64)
+    ray_g = r_mat.T @ ray_cam
+    cam_pos = (-r_mat.T @ tvec).reshape(3)
+    if ray_g[1] <= 1e-6:
+        return None
+    s = -cam_pos[1] / ray_g[1]
+    hit = cam_pos + s * ray_g
+    return float(hit[2]) if hit[2] > 0.0 else None
+
+
+def solve_ground_extrinsics_from_corners(
+    corners: np.ndarray,
+    k_mat: np.ndarray,
+    dist: np.ndarray,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    board_origin_lateral_m: float = 0.0,
+    board_origin_forward_m: float = 0.0,
+    ruler_free: bool = False,
+    zero_yaw: bool = False,
+) -> dict[str, Any]:
+    """Solve camera-to-ground extrinsics from detected checkerboard corners.
+
+    When ruler_free=False (classic mode): uses board_origin_(lateral, forward)_m directly.
+    When ruler_free=True: ignores board (X, Z) distance completely and places the ground
+    origin directly underneath the camera lens at (0, -height, 0).
+      - zero_yaw=False (Tile-Line mode): preserves camera yaw relative to the board edges.
+      - zero_yaw=True (Toss-Anywhere mode): extracts exact height, pitch, and roll from the
+        floor plane normal alone and sets camera yaw = 0 deg (works at any board angle).
+    """
+    pts2d = corners.reshape(rows, cols, 2)
+    if pts2d[0, :, 1].mean() < pts2d[-1, :, 1].mean():
+        pts2d = pts2d[::-1, :, :]
+    if pts2d[0, 0, 0] > pts2d[0, -1, 0]:
+        pts2d = pts2d[:, ::-1, :]
+    pts2d = pts2d.reshape(-1, 1, 2).astype(np.float64)
+
+    sq_m = square_mm / 1000.0
+    ox = 0.0 if ruler_free else board_origin_lateral_m
+    oz = 0.0 if ruler_free else board_origin_forward_m
+    obj_ground = np.zeros((rows * cols, 3), dtype=np.float64)
+    idx = 0
+    for r in range(rows):
+        for c in range(cols):
+            obj_ground[idx] = [ox + c * sq_m, 0.0, oz + r * sq_m]
+            idx += 1
+
+    ok, rvec_raw, tvec_raw = cv2.solvePnP(obj_ground, pts2d, k_mat, dist, flags=cv2.SOLVEPNP_ITERATIVE)
+    if not ok:
+        raise RuntimeError("solvePnP failed on ground checkerboard")
+
+    r_raw, _ = cv2.Rodrigues(rvec_raw)
+    proj, _ = cv2.projectPoints(obj_ground, rvec_raw, tvec_raw, k_mat, dist)
+    px_err = float(np.linalg.norm(proj.reshape(-1, 2) - pts2d.reshape(-1, 2), axis=1).mean())
+
+    cam_pos_raw = (-r_raw.T @ tvec_raw).reshape(3)
+    height_m = float(-cam_pos_raw[1])
+    if height_m <= 0.02:
+        raise RuntimeError(f"Solved invalid camera height ({height_m:.3f} m) — check board lies flat on floor")
+
+    if ruler_free:
+        if zero_yaw:
+            # Ground +Y (downward floor normal in camera frame) is invariant to board X/Z/yaw.
+            y_c = r_raw[:, 1] / np.linalg.norm(r_raw[:, 1])
+            z_proj = np.array([0.0, 0.0, 1.0], dtype=np.float64) - float(y_c[2]) * y_c
+            z_norm = float(np.linalg.norm(z_proj))
+            if z_norm <= 1e-6:
+                raise RuntimeError("Camera appears pointed straight down; cannot define forward axis")
+            z_c = z_proj / z_norm
+            x_c = np.cross(y_c, z_c)
+            x_c = x_c / np.linalg.norm(x_c)
+            r_mat = np.column_stack([x_c, y_c, z_c])
+        else:
+            r_mat = r_raw
+        # Lock ground origin (0, 0, 0) directly beneath the camera lens: C = (0, -height_m, 0).
+        tvec = r_mat @ np.array([[0.0], [height_m], [0.0]], dtype=np.float64)
+        rvec, _ = cv2.Rodrigues(r_mat)
+        cam_pos_ground = np.array([0.0, -height_m, 0.0], dtype=np.float64)
+    else:
+        r_mat = r_raw
+        rvec = rvec_raw
+        tvec = tvec_raw
+        cam_pos_ground = cam_pos_raw
+
+    fwd_axis = r_mat.T[:, 2]
+    pitch_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(fwd_axis[1])))))
+    yaw_deg = math.degrees(math.atan2(float(fwd_axis[0]), float(fwd_axis[2])))
+    right_axis = r_mat.T[:, 0]
+    roll_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(right_axis[1])))))
+
+    return {
+        "r_mat": r_mat,
+        "rvec": rvec,
+        "tvec": tvec,
+        "height_m": height_m,
+        "cam_pos_ground": cam_pos_ground,
+        "pitch_deg": pitch_deg,
+        "roll_deg": roll_deg,
+        "yaw_deg": yaw_deg,
+        "px_err": px_err,
+    }
+
+
 def calibrate_ground_pose(
     ground_image: Path,
     calibration_path: Path,
@@ -235,12 +358,16 @@ def calibrate_ground_pose(
     board_origin_lateral_m: float,
     board_origin_forward_m: float,
     output_path: Path,
+    ruler_free: bool = False,
+    zero_yaw: bool = False,
 ) -> dict[str, Any]:
     """Solve camera-to-ground extrinsics from a checkerboard flat on the ground ahead of the car.
 
     Corner (0, 0) is the nearest-left inner corner of the board at
     (X_g = board_origin_lateral_m, Y_g = 0, Z_g = board_origin_forward_m),
     with columns extending to +X (right) and rows extending to +Z (forward).
+    When ruler_free=True, board (X, Z) distance is ignored and the origin is placed
+    directly underneath the camera lens.
     """
     cal = json.loads(calibration_path.read_text())
     k_mat = np.array(cal["intrinsics"]["K"], dtype=np.float64)
@@ -254,58 +381,40 @@ def calibrate_ground_pose(
     if not found:
         raise RuntimeError(f"Could not detect {cols}x{rows} checkerboard in {ground_image}")
 
-    # Order corners consistently: bottom-most row (largest v = nearest to car) first, left-to-right.
-    pts2d = corners.reshape(rows, cols, 2)
-    if pts2d[0, :, 1].mean() < pts2d[-1, :, 1].mean():
-        pts2d = pts2d[::-1, :, :]
-    if pts2d[0, 0, 0] > pts2d[0, -1, 0]:
-        pts2d = pts2d[:, ::-1, :]
-    pts2d = pts2d.reshape(-1, 1, 2).astype(np.float64)
-
-    sq_m = square_mm / 1000.0
-    obj_ground = np.zeros((rows * cols, 3), dtype=np.float64)
-    idx = 0
-    for r in range(rows):
-        for c in range(cols):
-            obj_ground[idx] = [
-                board_origin_lateral_m + c * sq_m,
-                0.0,
-                board_origin_forward_m + r * sq_m,
-            ]
-            idx += 1
-
-    ok, rvec, tvec = cv2.solvePnP(obj_ground, pts2d, k_mat, dist, flags=cv2.SOLVEPNP_ITERATIVE)
-    if not ok:
-        raise RuntimeError("solvePnP failed on ground checkerboard")
-
-    r_mat, _ = cv2.Rodrigues(rvec)
-    cam_pos_ground = (-r_mat.T @ tvec).reshape(3)  # (X_cam_g, Y_cam_g, Z_cam_g); height = -Y_cam_g
-    height_m = float(-cam_pos_ground[1])
-    # Extract approximate pitch/roll/yaw from camera optical axis (+Z_cam in ground frame = R^T[:, 2])
-    fwd_axis = r_mat.T[:, 2]
-    pitch_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(fwd_axis[1])))))
-    yaw_deg = math.degrees(math.atan2(float(fwd_axis[0]), float(fwd_axis[2])))
-    right_axis = r_mat.T[:, 0]
-    roll_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(right_axis[1])))))
-
-    # Reprojection error on the ground plane
-    proj, _ = cv2.projectPoints(obj_ground, rvec, tvec, k_mat, dist)
-    px_err = float(np.linalg.norm(proj.reshape(-1, 2) - pts2d.reshape(-1, 2), axis=1).mean())
+    solved = solve_ground_extrinsics_from_corners(
+        corners,
+        k_mat,
+        dist,
+        cols,
+        rows,
+        square_mm,
+        board_origin_lateral_m=board_origin_lateral_m,
+        board_origin_forward_m=board_origin_forward_m,
+        ruler_free=ruler_free,
+        zero_yaw=zero_yaw,
+    )
+    img_h, img_w = gray.shape[:2]
+    blind_m = _estimate_blind_zone_m(k_mat, dist, solved["r_mat"], solved["tvec"], img_w, img_h)
+    source_tag = (
+        "ground_calibrated_zero_yaw"
+        if (ruler_free and zero_yaw)
+        else ("ground_calibrated_tile_line" if ruler_free else "ground_calibrated")
+    )
 
     cal["extrinsics"] = {
-        "source": "ground_calibrated",
+        "source": source_tag,
         "origin": "camera_ground_point",
         "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
         "ground_image": ground_image.name,
         "ground_image_sha256": sha256_file(ground_image),
-        "camera_height_m": round(height_m, 4),
-        "camera_pos_ground_m": [round(float(v), 4) for v in cam_pos_ground],
-        "pitch_deg": round(pitch_deg, 2),
-        "roll_deg": round(roll_deg, 2),
-        "yaw_deg": round(yaw_deg, 2),
-        "rvec": rvec.reshape(3).tolist(),
-        "tvec": tvec.reshape(3).tolist(),
-        "mean_reprojection_error_px": round(px_err, 3),
+        "camera_height_m": round(solved["height_m"], 4),
+        "camera_pos_ground_m": [round(float(v), 4) for v in solved["cam_pos_ground"]],
+        "pitch_deg": round(solved["pitch_deg"], 2),
+        "roll_deg": round(solved["roll_deg"], 2),
+        "yaw_deg": round(solved["yaw_deg"], 2),
+        "rvec": solved["rvec"].reshape(3).tolist(),
+        "tvec": solved["tvec"].reshape(3).tolist(),
+        "mean_reprojection_error_px": round(solved["px_err"], 3),
     }
     if cal["intrinsics"].get("source") == "checkerboard_calibrated":
         cal["calibration_status"] = "CALIBRATED"
@@ -313,9 +422,11 @@ def calibrate_ground_pose(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(cal, indent=2) + "\n")
+    blind_str = f", blind_zone={blind_m:.2f}m" if blind_m is not None else ""
     print(
-        f"Ground pose solved: height={height_m:.3f}m, pitch={pitch_deg:.2f}deg, "
-        f"roll={roll_deg:.2f}deg, yaw={yaw_deg:.2f}deg, reproj={px_err:.3f}px -> {output_path}"
+        f"Ground pose solved ({source_tag}): height={solved['height_m']:.4f}m, "
+        f"pitch={solved['pitch_deg']:.2f}deg, roll={solved['roll_deg']:.2f}deg, "
+        f"yaw={solved['yaw_deg']:.2f}deg, reproj={solved['px_err']:.3f}px{blind_str} -> {output_path}"
     )
     return cal
 
@@ -827,6 +938,161 @@ def capture_and_calibrate_ground(
     )
 
 
+def capture_and_calibrate_quick_ground(
+    capture_dir: Path,
+    calibration_path: Path,
+    cols: int,
+    rows: int,
+    square_mm: float,
+    output_path: Path,
+    camera: MountedPiCamera,
+    zero_yaw: bool = False,
+    steady_frames_needed: int = 2,
+    trigger: XboxCaptureTrigger | None = None,
+) -> dict[str, Any]:
+    """Zero-ruler ground-pose capture: auto-snaps as soon as the flat board is steady."""
+    capture_dir.mkdir(parents=True, exist_ok=True)
+    cal = json.loads(calibration_path.read_text())
+    k_mat = np.array(cal["intrinsics"]["K"], dtype=np.float64)
+    dist = np.array(cal["intrinsics"]["dist"], dtype=np.float64)
+    ground_path = capture_dir / "ground_pose.jpg"
+
+    mode_label = "TOSS-ANYWHERE (--zero-yaw)" if zero_yaw else "TILE-LINE (no ruler)"
+    print(f"\n=== Quick Ground-Plane Pose Capture [{mode_label}] ({cols}x{rows} inner corners) ===")
+    if zero_yaw:
+        print("1. Drop the checkerboard FLAT anywhere on the floor where the camera sees all squares (any angle, any distance).")
+        print("2. Step back — it auto-captures as soon as the board holds steady for ~1 second! (Ctrl+C to quit)\n")
+    else:
+        print("1. Park the car's wheels straight along ANY floor tile seam / wood plank / wall line.")
+        print("2. Drop the checkerboard FLAT in front of the car with its edge parallel to that same line (NO ruler needed!).")
+        print("3. Step back — it auto-captures as soon as the board holds steady for ~1 second! (Ctrl+C to quit)\n")
+
+    if trigger is not None:
+        while True:
+            def _tick() -> None:
+                preview_bgr = camera.capture_bgr()
+                preview_gray = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2GRAY)
+                ok, preview_corners = detect_checkerboard_corners(preview_gray, cols, rows, fast=True)
+                if not ok or preview_corners is None:
+                    print(f"  [Quick Ground] waiting for {cols}x{rows} flat board...", flush=True)
+                    return
+                try:
+                    live = solve_ground_extrinsics_from_corners(
+                        preview_corners, k_mat, dist, cols, rows, square_mm, ruler_free=True, zero_yaw=zero_yaw
+                    )
+                    print(
+                        f"  [Quick Ground] GOOD! h={live['height_m']:.3f}m pitch={live['pitch_deg']:.1f}deg "
+                        f"roll={live['roll_deg']:.1f}deg yaw={live['yaw_deg']:.1f}deg  >>> PRESS A / ENTER <<<",
+                        flush=True,
+                    )
+                except Exception as exc:
+                    print(f"  [Quick Ground] board seen, adjusting ({exc})", flush=True)
+
+            action = trigger.wait_for_action(
+                "\n--- Quick Ground (manual trigger): Press A / Enter when GOOD (B to quit) ---",
+                on_tick=_tick,
+                tick_sec=0.7,
+            )
+            if action == "cancel":
+                raise KeyboardInterrupt("Cancelled by user (button B)")
+            bgr = camera.capture_bgr()
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            found, _ = detect_checkerboard_corners(gray, cols, rows, fast=False)
+            if not found:
+                print("  ✗ Full-res corners not detected — hold steady and try again.", flush=True)
+                continue
+            cv2.imwrite(str(ground_path), bgr)
+            print(f"  ✓ SAVED {ground_path.name}", flush=True)
+            break
+    else:
+        steady = 0
+        prev_pts: np.ndarray | None = None
+        while True:
+            bgr = camera.capture_bgr()
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            ok, preview_corners = detect_checkerboard_corners(gray, cols, rows, fast=True)
+            if not ok or preview_corners is None:
+                steady = 0
+                prev_pts = None
+                print(f"  [Quick Ground] waiting for {cols}x{rows} flat board...", flush=True)
+                time.sleep(0.5)
+                continue
+
+            pts = preview_corners.reshape(-1, 2)
+            x_min, y_min = float(pts[:, 0].min()), float(pts[:, 1].min())
+            x_max, y_max = float(pts[:, 0].max()), float(pts[:, 1].max())
+            margin_px = min(x_min, y_min, gray.shape[1] - 1 - x_max, gray.shape[0] - 1 - y_max)
+            bw, bh = x_max - x_min, y_max - y_min
+            if margin_px < 10:
+                steady = 0
+                prev_pts = None
+                print("  [Quick Ground] board too close to frame border — nudge slightly inward", flush=True)
+                time.sleep(0.5)
+                continue
+            if not zero_yaw and bw < bh * 1.1:
+                steady = 0
+                prev_pts = None
+                print("  [Quick Ground] rotate board LANDSCAPE (10 squares wide) parallel to tile line", flush=True)
+                time.sleep(0.5)
+                continue
+
+            moved_px = (
+                float(np.linalg.norm(pts - prev_pts, axis=1).mean())
+                if (prev_pts is not None and prev_pts.shape == pts.shape)
+                else 0.0
+            )
+            if prev_pts is not None and moved_px < 4.0:
+                steady += 1
+            else:
+                steady = 1
+            prev_pts = pts.copy()
+
+            try:
+                live = solve_ground_extrinsics_from_corners(
+                    preview_corners, k_mat, dist, cols, rows, square_mm, ruler_free=True, zero_yaw=zero_yaw
+                )
+                print(
+                    f"  [Quick Ground] ALL {cols}x{rows} OK | h={live['height_m']:.3f}m "
+                    f"pitch={live['pitch_deg']:.1f}deg roll={live['roll_deg']:.1f}deg yaw={live['yaw_deg']:.1f}deg "
+                    f"| steady {steady}/{steady_frames_needed}",
+                    flush=True,
+                )
+            except Exception as exc:
+                steady = 0
+                print(f"  [Quick Ground] pose check retrying ({exc})", flush=True)
+                time.sleep(0.5)
+                continue
+
+            if steady >= steady_frames_needed:
+                full_bgr = camera.capture_bgr()
+                full_gray = cv2.cvtColor(full_bgr, cv2.COLOR_BGR2GRAY)
+                found_full, _ = detect_checkerboard_corners(full_gray, cols, rows, fast=False)
+                if found_full:
+                    cv2.imwrite(str(ground_path), full_bgr)
+                    print(
+                        f"  ✓ AUTO-CAPTURED {ground_path.name} (all {cols}x{rows} corners verified at full res!)",
+                        flush=True,
+                    )
+                    break
+                steady = 0
+                print("  ✗ Full-res verify missed — keep board flat and steady...", flush=True)
+            time.sleep(0.5)
+
+    print("\nSolving zero-ruler camera-to-ground pose...", flush=True)
+    return calibrate_ground_pose(
+        ground_path,
+        calibration_path,
+        cols,
+        rows,
+        square_mm,
+        0.0,
+        0.0,
+        output_path,
+        ruler_free=True,
+        zero_yaw=zero_yaw,
+    )
+
+
 def main() -> None:
     configs_dir = Path(__file__).resolve().parents[1] / "configs"
     series5_dir = Path(__file__).resolve().parents[2]
@@ -841,6 +1107,7 @@ def main() -> None:
             "capture-checkerboard",
             "capture-ground",
             "capture-all",
+            "quick-ground",
         ),
         required=True,
     )
@@ -865,7 +1132,22 @@ def main() -> None:
     p.add_argument("--capture-button", type=int, default=0, help="Controller button index for capture (0 = A)")
     p.add_argument("--undo-button", type=int, default=2, help="Controller button index to undo last shot (2 = X)")
     p.add_argument("--cancel-button", type=int, default=1, help="Controller button index for cancel (1 = B)")
-    p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of Xbox controller")
+    p.add_argument("--keyboard", action="store_true", help="Use Enter key instead of controller")
+    p.add_argument(
+        "--ruler-free",
+        action="store_true",
+        help="Ignore board X/Z distances and lock ground origin directly under camera lens (--mode ground)",
+    )
+    p.add_argument(
+        "--zero-yaw",
+        action="store_true",
+        help="Toss-anywhere mode: solve exact height/pitch/roll from floor plane and lock yaw=0 deg",
+    )
+    p.add_argument(
+        "--manual",
+        action="store_true",
+        help="In --mode quick-ground, wait for A/Enter instead of auto-capturing when steady",
+    )
     p.add_argument("--cols", type=int, default=9, help="Inner corners horizontally")
     p.add_argument("--rows", type=int, default=6, help="Inner corners vertically")
     p.add_argument("--square-mm", type=float, default=25.0, help="Square edge length in mm")
@@ -911,9 +1193,52 @@ def main() -> None:
             args.board_lateral_m,
             args.board_forward_m,
             args.output,
+            ruler_free=args.ruler_free or args.zero_yaw,
+            zero_yaw=args.zero_yaw,
         )
     elif args.mode == "print-board":
         generate_printable_checkerboard(args.cols, args.rows, args.square_mm, args.output)
+    elif args.mode == "quick-ground":
+        out_path = (
+            configs_dir / "step2_calibration_measured.json"
+            if args.output == configs_dir / "step2_calibration_provisional.json"
+            else args.output
+        )
+        base_cal = out_path if out_path.exists() else args.base_calibration
+        try:
+            with MountedPiCamera() as cam:
+                if args.manual:
+                    with XboxCaptureTrigger(
+                        capture_button=args.capture_button,
+                        cancel_button=args.cancel_button,
+                        undo_button=args.undo_button,
+                        use_keyboard=args.keyboard,
+                    ) as trig:
+                        capture_and_calibrate_quick_ground(
+                            args.capture_dir,
+                            base_cal,
+                            args.cols,
+                            args.rows,
+                            args.square_mm,
+                            out_path,
+                            cam,
+                            zero_yaw=args.zero_yaw,
+                            trigger=trig,
+                        )
+                else:
+                    capture_and_calibrate_quick_ground(
+                        args.capture_dir,
+                        base_cal,
+                        args.cols,
+                        args.rows,
+                        args.square_mm,
+                        out_path,
+                        cam,
+                        zero_yaw=args.zero_yaw,
+                        trigger=None,
+                    )
+        except KeyboardInterrupt as exc:
+            print(f"\nStopped: {exc}")
     elif args.mode in ("capture-checkerboard", "capture-ground", "capture-all"):
         out_path = (
             configs_dir / "step2_calibration_measured.json"
