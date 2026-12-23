@@ -74,8 +74,6 @@ LIDAR_RUNG_DISTANCES = [
     (1.65, LIDAR_POINT_GREEN),    # governor full-throttle above
 ]
 LIDAR_CAR: Color = (255, 255, 255)
-RIGHT_TURN_SIGNAL_INDEX = 28
-LEFT_TURN_SIGNAL_INDEX = 29
 COLON_GLYPH_INDEX = 17
 AT_GLYPH_INDEX = 22
 PERCENT_GLYPH_INDEX = 4
@@ -130,11 +128,6 @@ def build_letter_map() -> Dict[str, Glyph]:
     return letter_map
 
 
-def load_turn_signal_glyphs() -> Tuple[Glyph, Glyph]:
-    glyphs = load_glyphs_from_header(SIGNS_PATH)
-    return glyphs[LEFT_TURN_SIGNAL_INDEX], glyphs[RIGHT_TURN_SIGNAL_INDEX]
-
-
 class DashboardRenderer:
     def __init__(
         self,
@@ -168,7 +161,6 @@ class DashboardRenderer:
         self.current_brightness = LED_BRIGHTNESS_PERCENT
         self.digit_map = build_digit_map()
         self.letter_map = build_letter_map()
-        self.left_turn_signal, self.right_turn_signal = load_turn_signal_glyphs()
         self.current_page = 1
         self.previous_page = 1
         self.transition_direction = 0
@@ -369,9 +361,8 @@ class DashboardRenderer:
         self,
         speed_mph: float,
         gear: str,
-        left_signal_visible: bool,
-        right_signal_visible: bool,
         dashboard_alert: str,
+        autonomous_throttle_mode: str,
         run_number: int,
         clock_hms: str,
         odometer_total_m: float = 0.0,
@@ -388,19 +379,23 @@ class DashboardRenderer:
             color = GEAR_GREEN_ACTIVE if gear == gear_char else GEAR_RED_DIM
             self._draw_glyph(self.letter_map.get(gear_char, self.letter_map[" "]), offset, color, y_offset_px)
 
-        if left_signal_visible:
-            self._draw_glyph_at(self.left_turn_signal, 3, 0, ARROW_YELLOW, y_offset_px)
-        if right_signal_visible:
-            self._draw_glyph_at(self.right_turn_signal, 3, 7, ARROW_YELLOW, y_offset_px)
+        # Row 4 (idx 3): Cols 0-3 = WARN/STOP (or 4-digit odometer), Col 4 = blank, Cols 5-7 = LOW/ADP/MAX.
         alert_txt = str(dashboard_alert).strip()
         if alert_txt:
-            for offset, char in enumerate(alert_txt[:4], start=2):
+            for offset, char in enumerate(alert_txt[:4], start=0):
                 self._draw_glyph_at(self.letter_map.get(char, self.letter_map[" "]), 3, offset, ALERT_RED_DIM, y_offset_px)
         else:
-            # no WARN/STOP active -> show total odometer (m) in the same 4 cells as WARN/STOP
             odo = max(0, min(9999, int(float(odometer_total_m))))
-            for offset, char in enumerate(f"{odo:04d}", start=2):
+            for offset, char in enumerate(f"{odo:04d}", start=0):
                 self._draw_glyph_at(self.digit_map.get(char, self.letter_map[" "]), 3, offset, TEXT_WHITE, y_offset_px)
+
+        mode_txt = str(autonomous_throttle_mode or "LOW").strip().upper()[:3]
+        if mode_txt not in ("LOW", "ADP", "MAX"):
+            mode_txt = "LOW"
+        mode_color = TEXT_GREEN if mode_txt == "LOW" else (TEXT_CYAN if mode_txt == "ADP" else TEXT_ORANGE)
+        for offset, char in enumerate(mode_txt, start=5):
+            self._draw_glyph_at(self.letter_map.get(char, self.letter_map[" "]), 3, offset, mode_color, y_offset_px)
+
         # Row 2 (idx 1): run number today "R###"  ·  Row 3 (idx 2): clock HH:MM:SS (24h).
         # (Replaces the old transient notification rows.)
         rn = f"R{max(0, int(run_number)) % 1000:03d}"
@@ -559,13 +554,16 @@ class DashboardRenderer:
                 self._set_pixel(car_x + dx, car_y - 3, LIDAR_POINT_YELLOW)
 
     def _format_model_cells(self, model_choice: str) -> List[str]:
-        model_choice = str(model_choice)
-        match = re.search(r"(\d+)\.(\d+)", model_choice)
-        if not match:
-            return ["0.", "0", ""]
-        suffix_match = re.search(r"[a-z]$", model_choice.strip().lower())
-        suffix = suffix_match.group(0) if suffix_match else ""
-        return [f"{match.group(1)[-1]}.", match.group(2)[0], suffix]
+        raw = str(model_choice).strip()
+        match_num = re.search(r"(\d+)\.(\d+)", raw)
+        if match_num:
+            suffix_match = re.search(r"[a-z]$", raw.lower())
+            suffix = suffix_match.group(0) if suffix_match else ""
+            return [f"{match_num.group(1)[-1]}.", match_num.group(2)[0], suffix]
+        match_alpha = re.search(r"(\d+)\.([A-Za-z])([A-Za-z]?)", raw)
+        if match_alpha:
+            return [f"{match_alpha.group(1)[-1]}.", match_alpha.group(2), match_alpha.group(3)]
+        return ["0.", "0", ""]
 
     def _draw_page_four(self, payload: Dict[str, object], y_offset_px: int = 0):
         model_cells = self._format_model_cells(str(payload.get("model_choice", "0.0")))
@@ -870,9 +868,8 @@ class DashboardRenderer:
         self._draw_page_one(
             float(payload.get("speed_mph", 0.0)),
             str(payload.get("gear", "P"))[:1],
-            bool(payload.get("left_signal_visible", False)),
-            bool(payload.get("right_signal_visible", False)),
             str(payload.get("dashboard_alert", ""))[:4],
+            str(payload.get("autonomous_throttle_mode", "LOW"))[:3],
             int(payload.get("run_number", 0)),
             str(payload.get("clock_hms", "")),
             float(self._nav_payload(payload).get("odometer_m", 0.0)),  # same source as the V5 ODO
@@ -984,9 +981,8 @@ def main():
     )
     latest_speed = 0.0
     latest_gear = "P"
-    left_signal_visible = False
-    right_signal_visible = False
     dashboard_alert = ""
+    autonomous_throttle_mode = "LOW"
     dashboard_page = 1
     dashboard_page_transition = ""
     run_number = 0
@@ -1057,9 +1053,8 @@ def main():
             {
                 "speed_mph": latest_speed,
                 "gear": latest_gear,
-                "left_signal_visible": left_signal_visible,
-                "right_signal_visible": right_signal_visible,
                 "dashboard_alert": dashboard_alert,
+                "autonomous_throttle_mode": autonomous_throttle_mode,
                 "dashboard_page": dashboard_page,
                 "dashboard_page_transition": dashboard_page_transition,
                 "run_number": run_number,
@@ -1119,9 +1114,8 @@ def main():
         nonlocal last_packet_time
         nonlocal latest_speed
         nonlocal latest_gear
-        nonlocal left_signal_visible
-        nonlocal right_signal_visible
         nonlocal dashboard_alert
+        nonlocal autonomous_throttle_mode
         nonlocal dashboard_page
         nonlocal dashboard_page_transition
         nonlocal run_number
@@ -1170,9 +1164,10 @@ def main():
         last_packet_time = time.monotonic()
         latest_speed = float(payload.get("speed_mph", latest_speed))
         latest_gear = str(payload.get("gear", latest_gear))[:1]
-        left_signal_visible = bool(payload.get("left_signal_visible", left_signal_visible))
-        right_signal_visible = bool(payload.get("right_signal_visible", right_signal_visible))
         dashboard_alert = str(payload.get("dashboard_alert", dashboard_alert))[:4]
+        autonomous_throttle_mode = str(
+            payload.get("autonomous_throttle_mode", autonomous_throttle_mode)
+        ).upper()[:3] or "LOW"
         dashboard_page = max(1, min(DASHBOARD_PAGE_COUNT, int(payload.get("dashboard_page", dashboard_page))))
         dashboard_page_transition = str(payload.get("dashboard_page_transition", ""))[:8]
         run_number = max(0, int(payload.get("run_number", run_number)))

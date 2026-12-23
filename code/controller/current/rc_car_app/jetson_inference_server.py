@@ -62,27 +62,36 @@ _DEFAULT_MODEL_DIRS = [_CODE_DIR / "ai_models", _CODE_DIR / "ai_models_datasets"
 _MAX_JPEG_BYTES = 16 * 1024 * 1024
 
 
+def _is_series5_version(version) -> bool:
+    return str(version or "").strip().lower().startswith("5.")
+
+
 def _version_key(version):
-    """Sort numeric versions first, then a release suffix (3.4 < 3.4b < 4.0a...)."""
-    v = str(version).strip().lower()
-    match = re.fullmatch(r"(\d+)\.(\d+)([a-z]*)", v)
-    if match is None:
-        return (-1, -1, "")
-    return (int(match.group(1)), int(match.group(2)), match.group(3))
+    """Sort numeric (3.4, 4.1a) and lettered Series 5 (5.D, 5.Dt, 5.Dq) versions."""
+    v = str(version).strip()
+    match_num = re.fullmatch(r"(\d+)\.(\d+)([a-zA-Z]*)", v)
+    if match_num is not None:
+        return (int(match_num.group(1)), 0, int(match_num.group(2)), match_num.group(3).lower())
+    match_alpha = re.fullmatch(r"(\d+)\.([a-zA-Z]+)", v)
+    if match_alpha is not None:
+        return (int(match_alpha.group(1)), 1, 0, match_alpha.group(2).lower())
+    return (-1, -1, -1, "")
 
 
 def resolve_model_path(spec, extra_dir=None):
-    """Accept a path (.onnx/.pt/.pth), a version like '3.0b'/'2.4', or the keyword
-    'highest'/'latest' (greatest available version). Resolves to
-    SidewalkPilot-v<version>.{onnx,pt,pth} (onnx preferred) in the model dirs."""
+    """Accept a path (.engine/.onnx/.pt/.pth), a version like '5.Dq'/'3.4'/'2.4', or
+    'highest'/'latest'. Resolves SidewalkPilot-v<version> in the model dirs.
+    For Series 5 versions, TensorRT `.engine` is preferred over `.onnx`."""
     dirs = ([Path(extra_dir).expanduser()] if extra_dir else []) + _DEFAULT_MODEL_DIRS
 
     if str(spec).strip().lower() in ("highest", "latest", "newest", "max"):
-        found = {}  # version -> first matching path (onnx preferred via ext order)
+        found = {}
         for d in dirs:
-            for ext in (".onnx", ".pt", ".pth"):
+            for ext in (".engine", ".onnx", ".pt", ".pth"):
                 for cand in sorted(d.glob(f"SidewalkPilot-v*{ext}")):
                     ver = cand.stem[len("SidewalkPilot-v"):]
+                    if ext == ".engine" and not _is_series5_version(ver):
+                        continue
                     found.setdefault(ver, str(cand))
         if not found:
             raise SystemExit(f"[jon] no SidewalkPilot-v* models in {[str(d) for d in dirs]}")
@@ -91,17 +100,20 @@ def resolve_model_path(spec, extra_dir=None):
         return found[best]
 
     p = Path(spec).expanduser()
-    if p.suffix.lower() in (".onnx", ".pt", ".pth"):
+    if p.suffix.lower() in (".engine", ".onnx", ".pt", ".pth"):
         if not p.exists():
             raise SystemExit(f"[jon] model file not found: {p}")
         return str(p)
+    exts = (".engine", ".onnx") if _is_series5_version(spec) else (".onnx", ".pt", ".pth")
     for d in dirs:
-        for ext in (".onnx", ".pt", ".pth"):
+        for ext in exts:
             cand = d / f"SidewalkPilot-v{spec}{ext}"
             if cand.exists():
                 return str(cand)
-    raise SystemExit(f"[jon] model '{spec}' not found: no such file, and no "
-                     f"SidewalkPilot-v{spec}.(onnx|pt|pth) in {[str(d) for d in dirs]}")
+    raise SystemExit(
+        f"[jon] model '{spec}' not found: no such file, and no "
+        f"SidewalkPilot-v{spec}.({'|'.join(e.lstrip('.') for e in exts)}) in {[str(d) for d in dirs]}"
+    )
 
 
 # Per-model preprocessing policy -- MIRRORS the Pi's vision.py (steering_uses_clahe /
@@ -329,7 +341,8 @@ class SteeringModel:
         self.force_size = force_size
         self.current_version = None
         self.pinned = False          # True = ignore the Pi's per-frame model choice
-        self.backend = None          # "onnx" or "torch"
+        self.backend = None          # "onnx", "torch", or "series5"
+        self.series5 = None
         self.width = self.height = None
         self.history_input_name = None
         self.history_steps = 0
@@ -337,8 +350,10 @@ class SteeringModel:
         self.load(spec)
 
     def reset_temporal_state(self):
-        """Start a causal Series 4 sequence from centered target commands."""
+        """Start a causal Series 4 sequence or reset Series 5 rate-limiter state."""
         self.target_history = [90.0] * int(self.history_steps)
+        if self.series5 is not None:
+            self.series5.reset()
 
     def set_target_history(self, values):
         """Seed a causal model from steering targets supplied by the controller."""
@@ -381,8 +396,27 @@ class SteeringModel:
         else:
             steer_scale = self.steer_scale
         low = model_path.lower()
+        old_series5 = self.series5
 
-        if low.endswith(".onnx"):
+        if low.endswith(".engine") or _is_series5_version(version) or _is_series5_version(spec):
+            try:
+                from .series5_pipeline import Series5LivePipeline
+            except ImportError:
+                from series5_pipeline import Series5LivePipeline
+            new_series5 = Series5LivePipeline(model_path)
+            self.series5 = new_series5
+            self.width, self.height = self.series5.width, self.series5.height
+            self.backend = "series5"
+            self.history_input_name = None
+            self.history_steps = 0
+            providers_used = self.series5.backend
+            if old_series5 is not None:
+                try:
+                    old_series5.close()
+                except Exception:
+                    pass
+        elif low.endswith(".onnx"):
+            self.series5 = None
             if ort is None:
                 raise RuntimeError("onnxruntime is required for .onnx models.")
             # Prefer GPU: TensorRT > CUDA > CPU. These only appear if a GPU-capable
@@ -465,6 +499,14 @@ class SteeringModel:
               f"on={providers_used}", flush=True)
 
     def infer(self, frame_bgr):
+        if self.backend == "series5":
+            assert self.series5 is not None
+            steer, throttle, telemetry = self.series5.infer(frame_bgr)
+            if not np.isfinite(steer) or not np.isfinite(throttle):
+                raise RuntimeError("series5 pipeline produced a non-finite steering/throttle value")
+            if not 0.0 <= float(steer) <= 180.0:
+                raise RuntimeError(f"series5 pipeline produced steering outside 0..180 degrees: {steer}")
+            return steer, throttle, telemetry
         x = preprocess(frame_bgr, self.width, self.height, self.use_clahe)
         if self.backend == "onnx":
             feeds = {self.input_name: x}

@@ -253,7 +253,8 @@ class YawPidfTuneTest(unittest.TestCase):
         self.assertEqual(C.CRUISE_TOGGLE_BUTTONS, (3,))
         self.assertEqual(C.SHIFT_DOWN_BUTTON, 4)
         self.assertEqual(C.SHIFT_UP_BUTTON, 5)
-        self.assertEqual(C.HAZARD_BUTTON, 6)
+        self.assertFalse(hasattr(C, "HAZARD_BUTTON"))
+        self.assertFalse(hasattr(runtime, "toggle_turn_signal"))
         self.assertEqual(C.AUTO_PHOTO_BUTTON, 7)
         self.assertEqual(C.QUIT_BUTTON, 8)
         self.assertEqual(C.AEB_TOGGLE_BUTTON, 10)
@@ -298,6 +299,38 @@ class YawPidfTuneTest(unittest.TestCase):
             runtime._cause_code(runtime._disengagement_cause("Autonomous driving cancelled by model change.")),
             "SML",
         )
+
+    def test_autonomous_throttle_mode_clamps_without_looping_and_applies_to_all_series(self):
+        state = C.create_state()
+        self.assertEqual(state["autonomous_throttle_mode"], "LOW")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, -1), "LOW")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, +1), "ADP")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, +1), "MAX")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, +1), "MAX")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, -1), "ADP")
+        self.assertEqual(runtime.step_autonomous_throttle_mode(state, -1), "LOW")
+
+        low_pwm = C.reference_throttle_to_absolute(0.35)
+        adp_pwm = C.reference_throttle_to_absolute(0.80)
+        # Series 5: LOW=0.35, ADP=adaptive norm, MAX=1.00 (all capped by LiDAR)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("LOW", True, 0.80, 1.0), low_pwm, places=4)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("ADP", True, 0.80, 1.0), adp_pwm, places=4)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("MAX", True, 0.80, 1.0), 1.0, places=4)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("MAX", True, 0.80, 0.65), 0.65, places=4)
+        # Series 1-4: ADP defaults to LOW (0.35)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("LOW", False, 0.90, 1.0), low_pwm, places=4)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("ADP", False, 0.90, 1.0), low_pwm, places=4)
+        self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("MAX", False, 0.90, 1.0), 1.0, places=4)
+
+    def test_series5_model_detection_and_imu_option_a_straight_band(self):
+        self.assertTrue(runtime.model_is_series_5("5.Dq"))
+        self.assertTrue(runtime.model_is_series_5("5.Dt"))
+        self.assertTrue(runtime.model_is_series_5("5.D"))
+        self.assertFalse(runtime.model_is_series_5("3.4"))
+        self.assertEqual(C.STEERING_YAW_PID_STRAIGHT_BAND_DEG, 5.0)
+        self.assertEqual(C.STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG, 1.5)
+        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_AGE_SEC, 0.25)
+        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_FRAME_LAG, 8)
 
 
 if __name__ == "__main__":

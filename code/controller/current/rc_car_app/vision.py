@@ -74,6 +74,11 @@ STEERING_MODEL_VERSIONS = (
     "4.1g",
     "4.1a",
     "4.1c",
+    # Series 5 semantic segmentation + BEV + clearance planner + Pure Pursuit
+    # (runs full Steps 1-4 on Jetson Orin Nano; TensorRT .engine preferred).
+    "5.D",
+    "5.Dt",
+    "5.Dq",
 )
 STEERING_MODEL_CHOICES = {version: version for version in STEERING_MODEL_VERSIONS}
 # v3.4 won the 2026-07-13 shadow/turn field comparison. Keep newer and b checkpoints

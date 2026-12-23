@@ -143,6 +143,7 @@ STEERING_YAW_PID_REF_SPEED_MPS = 1.0
 # and, with integral clamping, kills windup so behaviour is repeatable run to run.
 STEERING_YAW_PID_MAX_CORRECTION_DEG = 20.0
 STEERING_YAW_PID_STRAIGHT_BAND_DEG = 5.0    # |cmd-90| within this -> hold yaw=0; beyond -> passthrough
+STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG = 1.5  # narrower band during Series 5 autonomy so gentle Pure Pursuit nudges pass through
 STEERING_YAW_PID_MIN_SPEED_MPS = 0.05       # below this the PID disengages (handoff with gyro auto-zero)
 
 # Reduce the stronger side below 1.0 if the car pulls while steering is centered.
@@ -168,9 +169,11 @@ HUB75_DASHBOARD_SHUTDOWN_ON_EXIT = os.environ.get("RC_CAR_DASHBOARD_SHUTDOWN_ON_
 )
 DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT = 100
 
-# --- TURN SIGNAL / DASHBOARD DISPLAY ---
-TURN_SIGNAL_BLINK_INTERVAL_SEC = 0.45
-HAZARD_BUTTON = 6
+# --- AUTONOMOUS THROTTLE MODES (V1H1 Row 4, D-pad Left/Right on main page) ---
+AUTONOMOUS_THROTTLE_MODES = ("LOW", "ADP", "MAX")
+AUTONOMOUS_THROTTLE_MODE_DEFAULT = "LOW"
+AUTONOMOUS_THROTTLE_LOW_REFERENCE = 0.35
+AUTONOMOUS_THROTTLE_MAX_REFERENCE = 1.00
 
 # --- MOTOR SETTINGS ---
 ACCEL_RATE = 0.5
@@ -246,6 +249,11 @@ CSV_HEADERS = [
     "Steering Servo Deg",
     "Intervention (Event)",
     "Intervention Cause",
+    "Autonomous Throttle Mode",
+    "Series 5 Valid",
+    "Series 5 Curvature (rad/m)",
+    "Series 5 Edge Buffer (m)",
+    "Series 5 Path Length (m)",
     "Dashboard JSON Payload",
 ]
 
@@ -304,6 +312,8 @@ JETSON_STEERING_HOST = "10.42.0.2"
 JETSON_STEERING_PORT = 8770
 JETSON_RESULT_MAX_AGE_SEC = 0.08
 JETSON_RESULT_MAX_FRAME_LAG = 2
+SERIES5_JETSON_RESULT_MAX_AGE_SEC = 0.25
+SERIES5_JETSON_RESULT_MAX_FRAME_LAG = 8
 CONTROL_LOOP_STALL_WARN_SEC = 0.10
 
 # Interruption clip recorder (dad+son suggestion #1). While autonomous, keep a rolling
@@ -371,15 +381,24 @@ def create_state():
         "lidar_scan_fresh": False,
         "num_lidar_points": 0,
         "autonomous_mode": False,
+        "autonomous_throttle_mode": AUTONOMOUS_THROTTLE_MODE_DEFAULT,
+        "active_model_choice": "",
+        "s5_valid": False,
+        "s5_curvature_rad_m": 0.0,
+        "s5_min_edge_buffer_m": 0.0,
+        "s5_path_length_m": 0.0,
+        "s5_mean_prob": 0.0,
+        "s5_model_ms": 0.0,
+        "s5_bev_ms": 0.0,
+        "s5_plan_ms": 0.0,
+        "s5_planner_mode": "",
+        "s5_throttle_norm": 0.0,
         "camera_steering_bias": 0.0,
         "camera_confidence": 0.0,
         "camera_left_edge_found": False,
         "camera_right_edge_found": False,
         "camera_corridor_width_px": 0.0,
         "driveway_cut_suspected": False,
-        "turn_signal_mode": "off",
-        "turn_signal_left_visible": False,
-        "turn_signal_right_visible": False,
         "dashboard_brightness_percent": DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT,
         "dashboard_page": 1,
         "dashboard_page_vertical": 1,
@@ -424,8 +443,6 @@ class Metrics:
     last_confident_heading_deg: float = 0.0
     driveway_cut_candidate_since: float = 0.0
     cruise_ignore_throttle_until_release: bool = False
-    turn_signal_last_toggle_time: float = field(default_factory=time.time)
-    turn_signal_blink_on: bool = False
     dashboard_page_axis_direction: int = 0
     dashboard_page_axis_hold_since: float = 0.0
     dashboard_page_axis_latched: bool = False

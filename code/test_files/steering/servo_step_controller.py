@@ -125,10 +125,9 @@ def send_dashboard(sender: Hub75DashboardSender, angle: int, dashboard_page: int
     sender.send(
         speed_mph=0.0,
         gear="P",
-        left_signal_visible=False,
-        right_signal_visible=False,
         dashboard_alert="",
         brightness_percent=DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT,
+        autonomous_throttle_mode="LOW",
         dashboard_page=dashboard_page,
         dashboard_page_transition="",
         servo_deg=float(angle),

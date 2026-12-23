@@ -651,7 +651,7 @@
       { k: 'Target (x_t, y_rear)', v: t ? `${sign(t.lateral_m)}${t.lateral_m.toFixed(3)} m, ${t.forward_from_rear_axle_m.toFixed(2)} m (L_eff ${t.effLd.toFixed(2)} m)` : '—' },
       { k: 'Curvature κ', v: `${sign(kRad)}${kRad.toFixed(3)} rad/m (${sign(kDeg)}${kDeg.toFixed(1)}°/m)` },
       { k: 'Wheel Angle δ', v: `${sign(live.steering.wheelClamped)}${live.steering.wheelClamped.toFixed(2)}° (${sign(wheelRad)}${wheelRad.toFixed(3)} rad)` },
-      { k: 'Throttle Mode', v: live.throttle.mode === 'fixed_low' ? 'Fixed low (0.35)' : 'Adaptive deterministic' },
+      { k: 'Throttle Mode', v: live.throttle.mode === 'fixed_low' ? 'Low (0.35)' : 'Adaptive' },
     ];
     el('ctrl-stats').innerHTML = boxes.map(b =>
       `<div class="stat-box ${b.cls || ''}"><div class="k">${b.k}</div><div class="v">${b.v}</div></div>`

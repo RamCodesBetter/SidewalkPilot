@@ -14,7 +14,7 @@ locked 2026-12-10 SysId + PIDF steering contract in `code/controller/current/rc_
     and Pi 5 YawController (PIDF + kS, +/-5 deg straight-hold band) interaction region.
   - Enforces curvature/wheel-angle clamp and steering-rate limits (deg/s at 50 Hz).
   - Computes deterministic normalized forward throttle in [0.0, 1.0] (with fixed_low and
-    adaptive_deterministic modes) and commands 0.0 (controlled stop) on invalid paths.
+    adaptive modes) and commands 0.0 (controlled stop) on invalid paths.
 """
 from __future__ import annotations
 
@@ -77,13 +77,13 @@ class ControllerConfig:
     max_lookahead_m: float = 1.80
 
     # Deterministic normalized forward throttle (Decision 15)
-    throttle_mode: str = "adaptive_deterministic"  # "fixed_low" | "adaptive_deterministic"
+    throttle_mode: str = "adaptive"  # "fixed_low" | "adaptive" | "max"
     fixed_low_throttle: float = 0.35
     max_cruise_throttle: float = 1.00
     min_moving_throttle: float = 0.25
     motor_min_move_pwm: float = 0.55  # matches rc_car_app.config.LIDAR_MIN_MOVE_PWM
 
-    # Transparent linear slowdown ramps for adaptive_deterministic throttle
+    # Transparent linear slowdown ramps for adaptive throttle
     curv_full_speed_inv_m: float = 0.25
     curv_slow_inv_m: float = 1.80
     curv_min_factor: float = 0.35
@@ -375,6 +375,8 @@ def compute_throttle_policy(
 
     if config.throttle_mode == "fixed_low":
         norm_t = _clamp(config.fixed_low_throttle, 0.0, 1.0)
+    elif config.throttle_mode == "max":
+        norm_t = _clamp(config.max_cruise_throttle, 0.0, 1.0)
     else:
         raw_t = config.max_cruise_throttle * combined
         norm_t = _clamp(raw_t, config.min_moving_throttle, config.max_cruise_throttle)

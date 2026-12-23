@@ -73,6 +73,11 @@ def log_data_to_csv(csv_file, csv_writer, state, metrics, cpu_percent, memory_pe
         f"{state['steering_servo_deg']:.2f}",
         int(state.get("event_intervention", False)),
         state.get("intervention_cause", ""),
+        state.get("autonomous_throttle_mode", "LOW"),
+        int(state.get("s5_valid", False)),
+        f"{float(state.get('s5_curvature_rad_m', 0.0)):.4f}",
+        f"{float(state.get('s5_min_edge_buffer_m', 0.0)):.3f}",
+        f"{float(state.get('s5_path_length_m', 0.0)):.3f}",
         state.get("dashboard_payload_json", ""),
     ]
     try:

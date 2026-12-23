@@ -43,7 +43,7 @@ GUIDED_CONTROLS: list[tuple[str, str, str, str, str | None]] = [
     ("Y", "button", "Cruise Control (Toggle)", "Yes", "CRUISE_TOGGLE_BUTTONS"),
     ("LB", "button", "Shift Down PRND", "Yes", "SHIFT_DOWN_BUTTON"),
     ("RB", "button", "Shift Up PRND", "Yes", "SHIFT_UP_BUTTON"),
-    ("View (-)", "button", "Hazard Lights", "Yes", "HAZARD_BUTTON"),
+    ("View (-)", "button", "Unassigned", "N/A", ""),
     ("Menu (+)", "button", "Auto Capture Run Photos (10 FPS)", "Yes", "AUTO_PHOTO_BUTTON"),
     ("Home (Screen)", "button", "Quit / Screen Menu (Hold 3s)", "Yes", "QUIT_BUTTON"),
     ("LSB (Left Stick Click)", "button", "", "N/A", None),

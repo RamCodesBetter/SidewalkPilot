@@ -17,6 +17,10 @@ from .config import (
     ACCEL_RATE,
     AEB_BRAKE_RATE,
     AUTONOMOUS_CRUISE_PWM,
+    AUTONOMOUS_THROTTLE_LOW_REFERENCE,
+    AUTONOMOUS_THROTTLE_MAX_REFERENCE,
+    AUTONOMOUS_THROTTLE_MODES,
+    AUTONOMOUS_THROTTLE_MODE_DEFAULT,
     AUTONOMY_MIN_SEGMENT_S,
     AUTO_PHOTO_BUTTON,
     MANBA_COMBO_WINDOW_SEC,
@@ -26,6 +30,8 @@ from .config import (
     JETSON_STEERING_PORT,
     JETSON_RESULT_MAX_AGE_SEC,
     JETSON_RESULT_MAX_FRAME_LAG,
+    SERIES5_JETSON_RESULT_MAX_AGE_SEC,
+    SERIES5_JETSON_RESULT_MAX_FRAME_LAG,
     CONTROL_LOOP_HZ,
     CONTROL_LOOP_STALL_WARN_SEC,
     INTERRUPTION_CLIP_ENABLED,
@@ -48,7 +54,6 @@ from .config import (
     DASHBOARD_SCROLL_REPEAT_START_SEC,
     DPAD_SCROLL_REPEAT_INTERVAL_SEC,
     DPAD_SCROLL_REPEAT_START_SEC,
-    HAZARD_BUTTON,
     FORWARD_OBSTACLE_STOP_DISTANCE_M,
     GEARS,
     KD,
@@ -81,9 +86,9 @@ from .config import (
     STEERING_YAW_PID_REF_SPEED_MPS,
     STEERING_YAW_PID_MAX_CORRECTION_DEG,
     STEERING_YAW_PID_STRAIGHT_BAND_DEG,
+    STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG,
     STEERING_YAW_PID_MIN_SPEED_MPS,
     THROTTLE_AXIS,
-    TURN_SIGNAL_BLINK_INTERVAL_SEC,
     ENABLE_HUB75_DASHBOARD_TELEMETRY,
     HUB75_DASHBOARD_BAUD_RATE,
     HUB75_DASHBOARD_HOST,
@@ -254,14 +259,13 @@ def print_controls():
     print(f"  Buttons {CRUISE_TOGGLE_BUTTONS} (Y): cruise control toggle")
     print(f"  Button {SHIFT_DOWN_BUTTON} (LB): shift down PRND")
     print(f"  Button {SHIFT_UP_BUTTON} (RB): shift up PRND")
-    print(f"  Button {HAZARD_BUTTON} (View): hazard lights")
     print(f"  Button {AEB_TOGGLE_BUTTON} (RSB): toggle AEB")
     print(f"  Button {QUIT_BUTTON} (Home): quit")
     print(
         f"  Paddles M1-M4 (<= {int(round(MANBA_COMBO_WINDOW_SEC * 1000))} ms): "
         "M1=A->B, M2=A->Y, M3=A->X, M4=B->Y"
     )
-    print("  D-pad left/right: left/right indicator; move nav cursor on NAVIGATE page; tune on V1H3")
+    print("  D-pad left/right: throttle mode LOW/ADP/MAX on V1H1; move nav cursor on NAVIGATE; tune on V1H3")
     print("  D-pad up/down: edit nav entry, cycle model, adjust cruise speed, select tune row")
     print(
         f"  D-pad hold: repeat starts after {DPAD_SCROLL_REPEAT_START_SEC:.1f}s; "
@@ -363,6 +367,49 @@ def reset_model_steering_state(state) -> None:
 def model_is_series_3(model_choice) -> bool:
     """A Series 3 model choice looks like '3.x'."""
     return str(model_choice).strip().startswith("3")
+
+
+def model_is_series_5(model_choice) -> bool:
+    """A Series 5 model choice looks like '5.D', '5.Dt', or '5.Dq'."""
+    return str(model_choice).strip().lower().startswith("5.")
+
+
+def step_autonomous_throttle_mode(state, direction: int) -> str:
+    """Step autonomous throttle mode along LOW <-> ADP <-> MAX without looping."""
+    current = str(state.get("autonomous_throttle_mode", AUTONOMOUS_THROTTLE_MODE_DEFAULT)).upper()
+    try:
+        idx = AUTONOMOUS_THROTTLE_MODES.index(current)
+    except ValueError:
+        idx = 0
+    step = -1 if int(direction) < 0 else (1 if int(direction) > 0 else 0)
+    new_idx = max(0, min(len(AUTONOMOUS_THROTTLE_MODES) - 1, idx + step))
+    new_mode = AUTONOMOUS_THROTTLE_MODES[new_idx]
+    state["autonomous_throttle_mode"] = new_mode
+    if new_mode != current:
+        print(f"Autonomous throttle mode -> {new_mode}")
+    return new_mode
+
+
+def resolve_autonomous_throttle_pwm(
+    mode: str,
+    is_series5: bool,
+    s5_adaptive_norm: float,
+    lidar_governed_pwm: float,
+) -> float:
+    """Resolve physical forward PWM for LOW / ADP / MAX capped by LiDAR governor.
+
+    On Series 1-4 models, ADP safely defaults to LOW (0.35 reference throttle).
+    """
+    m = str(mode or AUTONOMOUS_THROTTLE_MODE_DEFAULT).upper()
+    if m == "MAX":
+        ref = float(AUTONOMOUS_THROTTLE_MAX_REFERENCE)
+    elif m == "ADP" and is_series5:
+        ref = max(0.0, min(1.0, float(s5_adaptive_norm)))
+    else:
+        # LOW on all models, and ADP defaults to LOW on Series 1-4
+        ref = float(AUTONOMOUS_THROTTLE_LOW_REFERENCE)
+    mode_pwm = reference_throttle_to_absolute(ref)
+    return max(0.0, min(float(lidar_governed_pwm), mode_pwm))
 
 
 def get_dashboard_drive_mode(state) -> str:
@@ -1043,53 +1090,6 @@ def handle_manual_throttle_override(state, metrics, dashboard_sender=None):
         cancel_cruise_control(state, metrics, dashboard_sender, "Cruise Control cancelled by throttle input.")
 
 
-def set_turn_signal_mode(state, metrics, mode: str):
-    previous_mode = state["turn_signal_mode"]
-    state["turn_signal_mode"] = mode
-    metrics.turn_signal_blink_on = mode != "off"
-    metrics.turn_signal_last_toggle_time = time.time()
-    if previous_mode != mode:
-        print(f"Turn signal mode -> {mode}")
-    update_turn_signal_outputs(state, metrics)
-
-
-def toggle_turn_signal(state, metrics, mode: str):
-    if state["turn_signal_mode"] == mode:
-        set_turn_signal_mode(state, metrics, "off")
-    else:
-        set_turn_signal_mode(state, metrics, mode)
-
-
-def update_turn_signal_outputs(state, metrics):
-    mode = state["turn_signal_mode"]
-    blink_on = metrics.turn_signal_blink_on and mode != "off"
-    previous_left = state["turn_signal_left_visible"]
-    previous_right = state["turn_signal_right_visible"]
-    state["turn_signal_left_visible"] = blink_on and mode in ("left", "hazard")
-    state["turn_signal_right_visible"] = blink_on and mode in ("right", "hazard")
-    if (
-        previous_left != state["turn_signal_left_visible"]
-        or previous_right != state["turn_signal_right_visible"]
-    ):
-        print(
-            "Turn signal visible -> "
-            f"L={state['turn_signal_left_visible']} "
-            f"R={state['turn_signal_right_visible']}"
-        )
-
-
-def update_turn_signal_blink(state, metrics):
-    if state["turn_signal_mode"] == "off":
-        state["turn_signal_left_visible"] = False
-        state["turn_signal_right_visible"] = False
-        return
-    current_time = time.time()
-    if current_time - metrics.turn_signal_last_toggle_time >= TURN_SIGNAL_BLINK_INTERVAL_SEC:
-        metrics.turn_signal_blink_on = not metrics.turn_signal_blink_on
-        metrics.turn_signal_last_toggle_time = current_time
-    update_turn_signal_outputs(state, metrics)
-
-
 def get_dashboard_alert(state) -> str:
     if state["direction_arrow"] == "STOP_WARNING":
         return "STOP"
@@ -1098,7 +1098,7 @@ def get_dashboard_alert(state) -> str:
     if state["direction_arrow"] == "WARN_WARNING":
         return "WARN"
     stop_reason = state["stop_reason"]
-    if stop_reason in ("blocked_path", "driveway_cut", "lidar_unavailable"):
+    if stop_reason in ("blocked_path", "driveway_cut", "lidar_unavailable", "series5_invalid_path"):
         return "STOP"
     if stop_reason == "recovering_warn":
         return "WARN"
@@ -1480,6 +1480,10 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
     # The Raspberry Pi 5 sends the live frame and active model choice through a
     # latest-frame worker. Network, JPEG, and inference waits stay off the control
     # loop. If the Jetson result is missing, mismatched, or stale, autonomy stops.
+    is_series5 = model_is_series_5(active_model_choice)
+    state["active_model_choice"] = str(active_model_choice)
+    jon_throttle = 0.0
+    s5_valid = False
     if jetson_client is not None:
         frame_sample = None
         if webcam_vision is not None and hasattr(webcam_vision, "grab_latest_frame_sample"):
@@ -1503,32 +1507,59 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
                 captured_at=frame_captured_at,
             )
             state["_jon_submitted_frame_sequence"] = int(frame_sequence)
+        max_age_sec = SERIES5_JETSON_RESULT_MAX_AGE_SEC if is_series5 else JETSON_RESULT_MAX_AGE_SEC
+        max_frame_lag = SERIES5_JETSON_RESULT_MAX_FRAME_LAG if is_series5 else JETSON_RESULT_MAX_FRAME_LAG
         jon_sample = jetson_client.get_latest_sample(
             model_version=active_model_choice,
-            max_age_sec=JETSON_RESULT_MAX_AGE_SEC,
+            max_age_sec=max_age_sec,
         )
         if jon_sample is not None:
             source_frame_sequence = int(jon_sample.get("source_frame_sequence", 0))
             latest_frame_sequence = int(state.get("_jon_submitted_frame_sequence", 0))
             frame_lag = max(0, latest_frame_sequence - source_frame_sequence)
-            if source_frame_sequence and frame_lag > JETSON_RESULT_MAX_FRAME_LAG:
+            if source_frame_sequence and frame_lag > max_frame_lag:
                 jon_sample = None
         if jon_sample is not None:
             jon_result = jon_sample["result"]
-            jon_steer_deg, _jon_throttle = jon_result
-            # Temporal smoothing (EMA): the v3.1 hybrid head can flip steering buckets
-            # frame-to-frame (blocky output). Blend with the previous command to damp it.
-            # Apply the EMA once per completed inference, not once per control tick.
+            jon_steer_deg, jon_throttle = float(jon_result[0]), float(jon_result[1])
             jon_sequence = int(jon_sample["sequence"])
-            if jon_sequence != int(state.get("_jon_result_sequence", 0)):
-                _prev_steer = state.get("steer_smoothed_deg")
-                if _prev_steer is not None and 0.0 < STEERING_SMOOTH_ALPHA < 1.0:
-                    jon_steer_deg = (STEERING_SMOOTH_ALPHA * jon_steer_deg
-                                     + (1.0 - STEERING_SMOOTH_ALPHA) * _prev_steer)
+            if is_series5:
+                # Series 5 Step 4 Pure Pursuit is already continuous and rate-limited on Jon;
+                # skip Series 3/4 bucket EMA to avoid adding extra steering lag.
                 state["steer_smoothed_deg"] = jon_steer_deg
                 state["_jon_result_sequence"] = jon_sequence
+                extra = jon_sample.get("extra", ())
+                if len(extra) >= 9:
+                    s5_valid = float(extra[0]) >= 0.5
+                    state["s5_valid"] = s5_valid
+                    state["s5_curvature_rad_m"] = float(extra[1])
+                    state["s5_min_edge_buffer_m"] = float(extra[2])
+                    state["s5_path_length_m"] = float(extra[3])
+                    state["s5_mean_prob"] = float(extra[4])
+                    state["s5_model_ms"] = float(extra[5])
+                    state["s5_bev_ms"] = float(extra[6])
+                    state["s5_plan_ms"] = float(extra[7])
+                    mode_id = int(round(float(extra[8])))
+                    state["s5_planner_mode"] = (
+                        "forward_slice" if mode_id == 1 else ("corner_dp_2d" if mode_id == 2 else "invalid")
+                    )
+                else:
+                    s5_valid = jon_throttle > 0.0
+                    state["s5_valid"] = s5_valid
+                state["s5_throttle_norm"] = jon_throttle if s5_valid else 0.0
             else:
-                jon_steer_deg = float(state.get("steer_smoothed_deg", jon_steer_deg))
+                # Temporal smoothing (EMA): the v3.1 hybrid head can flip steering buckets
+                # frame-to-frame (blocky output). Blend with the previous command to damp it.
+                # Apply the EMA once per completed inference, not once per control tick.
+                if jon_sequence != int(state.get("_jon_result_sequence", 0)):
+                    _prev_steer = state.get("steer_smoothed_deg")
+                    if _prev_steer is not None and 0.0 < STEERING_SMOOTH_ALPHA < 1.0:
+                        jon_steer_deg = (STEERING_SMOOTH_ALPHA * jon_steer_deg
+                                         + (1.0 - STEERING_SMOOTH_ALPHA) * _prev_steer)
+                    state["steer_smoothed_deg"] = jon_steer_deg
+                    state["_jon_result_sequence"] = jon_sequence
+                else:
+                    jon_steer_deg = float(state.get("steer_smoothed_deg", jon_steer_deg))
             # Jon reports its CPU/GPU temps + inference rate back with each frame
             state["jon_cpu_temp_c"] = float(getattr(jetson_client, "jon_cpu_temp_c", 0.0))
             state["jon_gpu_temp_c"] = float(getattr(jetson_client, "jon_gpu_temp_c", 0.0))
@@ -1575,9 +1606,10 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
                         f"{CONTROL_LOOP_HZ}Hz-p95={_deadline_status}",
                         flush=True,
                     )
+            s5_conf = max(0.0, min(1.0, float(state.get("s5_mean_prob", 1.0))))
             camera_analysis = {
                 "heading_bias": max(-1.0, min(1.0, (jon_steer_deg - 90.0) / 90.0)),
-                "confidence": 1.0,
+                "confidence": (s5_conf if s5_conf > 0.0 else 1.0) if (not is_series5 or s5_valid) else 0.0,
                 "left_edge_found": False,
                 "right_edge_found": False,
                 "corridor_width_px": 0.0,
@@ -1620,6 +1652,12 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
     lidar_governed_throttle = av["throttle"]
 
     camera_confidence = camera_analysis["confidence"]
+    if is_series5 and not model_frame_is_stale and not s5_valid:
+        state["driveway_cut_suspected"] = False
+        center_steering(state)
+        apply_hard_stop_state(state, "series5_invalid_path")
+        return 0.0, True
+
     if webcam_vision is None or model_frame_is_stale or camera_confidence < LOW_CAMERA_CONFIDENCE:
         state["driveway_cut_suspected"] = False
         apply_hard_stop_state(
@@ -1638,8 +1676,14 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
     state["target_heading_deg"] = target_heading_deg
     state["steer"] = normalized_steer
 
-    # Throttle is set by the LiDAR governor (forward clearance), not a fixed cruise/turn PWM.
-    return lidar_governed_throttle, False
+    # Resolve V1H1 throttle mode (LOW / ADP / MAX) capped by the independent LiDAR governor.
+    throttle_mode = str(state.get("autonomous_throttle_mode", AUTONOMOUS_THROTTLE_MODE_DEFAULT))
+    return resolve_autonomous_throttle_pwm(
+        throttle_mode,
+        is_series5=is_series5,
+        s5_adaptive_norm=jon_throttle,
+        lidar_governed_pwm=lidar_governed_throttle,
+    ), False
 
 
 def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboard_sender=None,
@@ -1753,6 +1797,13 @@ def update_gpio(state, metrics, hardware, webcam_vision, lidar_scan, dt, dashboa
         yaw_controller.ki = float(state.get("yaw_ki", 0.0))
         yaw_controller.kd = float(state.get("yaw_kd", 0.0))
         yaw_controller.kf = float(state.get("yaw_kf", 0.0))
+        # Option A: narrow straight-hold band during Series 5 autonomy (+/-1.5 deg) so gentle
+        # Pure Pursuit centering nudges pass through L/C/R while manual stays +/-5.0 deg.
+        yaw_controller.straight_band = float(
+            STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG
+            if (state.get("autonomous_mode") and model_is_series_5(state.get("active_model_choice", "")))
+            else STEERING_YAW_PID_STRAIGHT_BAND_DEG
+        )
         if state.get("yaw_pid_reset"):
             yaw_controller.reset()
             state["yaw_pid_reset"] = False
@@ -2260,10 +2311,8 @@ def run(model_choice=None, inference_host=None):
                             adjust_tuning_value(state, hardware, int(hat_x))
                         elif current_dashboard_page == 5 and not navigation.active:
                             navigation.move_cursor(int(hat_x))
-                        elif hat_x == -1:
-                            toggle_turn_signal(state, metrics, "left")
-                        elif hat_x == 1:
-                            toggle_turn_signal(state, metrics, "right")
+                        elif current_dashboard_page == 1:
+                            step_autonomous_throttle_mode(state, int(hat_x))
                     if on_tuning_page and hat_y:
                         # Up/down selects the tuning row; no model cycling here.
                         cycle_tuning_row(state, int(hat_y))
@@ -2288,8 +2337,6 @@ def run(model_choice=None, inference_host=None):
                 button_id = int(action_value)
                 if button_id in CRUISE_TOGGLE_BUTTONS:
                     try_toggle_cruise_control(state, metrics, dashboard_sender)
-                elif button_id == HAZARD_BUTTON:
-                    toggle_turn_signal(state, metrics, "hazard")
                 elif button_id == SHIFT_DOWN_BUTTON:
                     shift_gear(
                         state,
@@ -2452,6 +2499,7 @@ def run(model_choice=None, inference_host=None):
                 state["lidar_warn_threshold_m"] = OBSTACLE_WARN_THRESHOLD_M
                 state["num_lidar_points"] = 0
 
+            state["active_model_choice"] = active_model_choice
             update_gpio(state, metrics, hardware, webcam_vision, latest_scan, dt, dashboard_sender,
                         yaw_controller=yaw_controller, imu_reader=imu_reader,
                         jetson_client=jetson_client, active_model_choice=active_model_choice)
@@ -2462,7 +2510,6 @@ def run(model_choice=None, inference_host=None):
             if influx.enabled:
                 _tel_fields, _tel_tags = _drive_telemetry(state, metrics, jetson_client)
                 influx.log(_tel_fields, tags=_tel_tags)
-            update_turn_signal_blink(state, metrics)
             update_dashboard_page_selection(state, metrics)
             if current_loop_time - metrics.dashboard_cpu_temp_last_sample_time >= 1.0:
                 metrics.dashboard_cpu_temp_c = get_cpu_temp()
@@ -2542,10 +2589,11 @@ def run(model_choice=None, inference_host=None):
                 dashboard_sent = dashboard_sender.send(
                     metrics.smoothed_speed_mph,
                     state["gear_mode"],
-                    state["turn_signal_left_visible"],
-                    state["turn_signal_right_visible"],
                     get_dashboard_alert(state),
                     DASHBOARD_BRIGHTNESS_PERCENT_DEFAULT,
+                    autonomous_throttle_mode=state.get(
+                        "autonomous_throttle_mode", AUTONOMOUS_THROTTLE_MODE_DEFAULT
+                    ),
                     dashboard_page=state["dashboard_page"],
                     dashboard_page_transition=metrics.dashboard_page_transition,
                     servo_deg=state.get("steering_effective_servo_deg", state["steering_servo_deg"]),

@@ -386,6 +386,7 @@ class AsyncJetsonSteeringClient:
             self._latest_result_time = 0.0
             self._latest_result_source_frame_sequence = 0
             self._latest_result_generation = -1
+            self._latest_result_extra = (0.0,) * 9
 
     def get_latest_sample(self, model_version=None, max_age_sec=0.25):
         """Return a fresh cached result dict, or ``None`` without doing network I/O."""
@@ -405,6 +406,7 @@ class AsyncJetsonSteeringClient:
                 "source_frame_sequence": self._latest_result_source_frame_sequence,
                 "model_version": self._latest_result_model,
                 "result": tuple(self._latest_result),
+                "extra": tuple(getattr(self, "_latest_result_extra", (0.0,) * 9)),
                 "age_sec": max(0.0, now - self._latest_result_time),
                 "submit_to_result_ms": self.submit_to_result_ms,
                 "capture_to_result_ms": self.capture_to_result_ms,
@@ -506,6 +508,7 @@ class AsyncJetsonSteeringClient:
                     self._processed_sequence = max(self._processed_sequence, sequence)
                     if generation == self._sequence_generation:
                         self._latest_result = result
+                        self._latest_result_extra = tuple(self.bucket_probs)
                         self._latest_result_sequence = sequence
                         self._latest_result_source_frame_sequence = source_frame_sequence
                         self._latest_result_model = model_version

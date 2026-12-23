@@ -65,8 +65,37 @@ class LidarDashboardLayoutTest(unittest.TestCase):
         sender._write_payload = lambda _payload, _now: False
         sender.queue_notification(["A"])
 
-        self.assertFalse(sender.send(0.0, "P", False, False, "", 80))
+        self.assertFalse(sender.send(0.0, "P", "", 100, autonomous_throttle_mode="LOW"))
         self.assertEqual(len(sender.pending_notifications), 1)
+
+    def test_v1h1_row4_draws_warn_stop_and_low_adp_max_without_indicators(self):
+        self.assertFalse(hasattr(D, "load_turn_signal_glyphs"))
+        value = renderer()
+        value.digit_map = D.build_digit_map()
+        value._draw_page_one(1.23, "D", "WARN", "ADP", 7, "12:34:56", 42.0, 0)
+        # Col 0 = 'W' in ALERT_RED_DIM, Col 4 = blank, Col 5 = 'A' in TEXT_CYAN
+        w_pixels = [
+            (bit, 24 + row)
+            for row, bits in enumerate(value.letter_map["W"])
+            for bit in range(8)
+            if bits & (1 << (7 - bit))
+        ]
+        self.assertTrue(all(value.canvas.pixels.get(pt) == D.ALERT_RED_DIM for pt in w_pixels))
+        # Col 4 (x in 32..39, y in 24..31) must remain blank
+        for x in range(32, 40):
+            for y in range(24, 32):
+                self.assertNotIn((x, y), value.canvas.pixels)
+        a_pixels = [
+            (40 + bit, 24 + row)
+            for row, bits in enumerate(value.letter_map["A"])
+            for bit in range(8)
+            if bits & (1 << (7 - bit))
+        ]
+        self.assertTrue(all(value.canvas.pixels.get(pt) == D.TEXT_CYAN for pt in a_pixels))
+        # Model cells support Series 5 lettered versions
+        self.assertEqual(value._format_model_cells("5.D"), ["5.", "D", ""])
+        self.assertEqual(value._format_model_cells("5.Dt"), ["5.", "D", "t"])
+        self.assertEqual(value._format_model_cells("5.Dq"), ["5.", "D", "q"])
 
     def test_removed_photo_countdown_pages_are_outside_page_range(self):
         self.assertEqual(D.DASHBOARD_PAGE_COUNT, 17)

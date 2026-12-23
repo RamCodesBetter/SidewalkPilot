@@ -1035,6 +1035,8 @@ def capture_and_calibrate_quick_ground(
 def main() -> None:
     configs_dir = Path(__file__).resolve().parents[1] / "configs"
     series5_dir = Path(__file__).resolve().parents[2]
+    repo_root = series5_dir.parents[2]
+    measured_cal_default = repo_root / "code" / "controller" / "current" / "rc_car_app" / "camera_ground_calibration.json"
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--mode",
@@ -1134,7 +1136,7 @@ def main() -> None:
         generate_printable_checkerboard(args.cols, args.rows, args.square_mm, args.output)
     elif args.mode == "quick-ground":
         out_path = (
-            configs_dir / "step2_calibration_measured.json"
+            measured_cal_default
             if args.output == configs_dir / "step2_calibration_provisional.json"
             else args.output
         )
@@ -1161,7 +1163,7 @@ def main() -> None:
             print(f"\nStopped: {exc}")
     elif args.mode in ("capture-checkerboard", "capture-ground", "capture-all"):
         out_path = (
-            configs_dir / "step2_calibration_measured.json"
+            measured_cal_default
             if args.output == configs_dir / "step2_calibration_provisional.json"
             else args.output
         )
