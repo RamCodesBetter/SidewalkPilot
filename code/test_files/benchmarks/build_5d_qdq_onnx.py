@@ -194,11 +194,13 @@ def quantize_with_ort(
     # TensorRT 10.3 requirements for clean INT8 Tensor Core Conv fusion:
     # - Symmetric INT8 (zero_point = 0) on both activations and weights
     # - Explicit Q/DQ pairs on weights and dedicated Q/DQ per branch (critical for U-Net skips)
+    # - Keep biases in FP32 (TensorRT 10.3 rejects INT32 DequantizeLinear on bias tensors)
     extra_options = {
         "ActivationSymmetric": True,
         "WeightSymmetric": True,
         "AddQDQPairToWeight": True,
         "DedicatedQDQPair": True,
+        "QuantizeBias": False,
         "QDQOpTypePerChannelSupportToAxis": {"Conv": 0},
     }
 
@@ -258,10 +260,88 @@ def quantize_with_modelopt(
     mo_quantize(**kwargs)
 
 
+def fix_trt_qdq_compatibility(onnx_path: Path) -> dict[str, int]:
+    """Patch an Explicit Q/DQ ONNX graph in-place for TensorRT 10.3 compatibility:
+    1) Fold any INT32-input DequantizeLinear nodes (quantized Conv biases) back into FP32 initializers,
+       since TensorRT 10.3 rejects IDequantizeLayer on INT32 tensors.
+    2) Cast any all-zero UINT8 zero_point initializers on Q/DQ nodes to INT8.
+    """
+    import onnx
+    from onnx import TensorProto, numpy_helper
+
+    model = onnx.load(str(onnx_path))
+    graph = model.graph
+    init_map = {init.name: init for init in graph.initializer}
+
+    folded_biases = 0
+    cast_uint8_zps = 0
+    nodes_to_remove = []
+    used_replaced_inits: set[str] = set()
+
+    for node in graph.node:
+        if node.op_type == "DequantizeLinear" and len(node.input) >= 2:
+            x_name = node.input[0]
+            s_name = node.input[1]
+            zp_name = node.input[2] if len(node.input) >= 3 else ""
+            if x_name in init_map and s_name in init_map:
+                x_init = init_map[x_name]
+                if x_init.data_type == TensorProto.INT32:
+                    x_arr = numpy_helper.to_array(x_init).astype(np.float64)
+                    s_arr = numpy_helper.to_array(init_map[s_name]).astype(np.float64)
+                    if zp_name and zp_name in init_map:
+                        zp_arr = numpy_helper.to_array(init_map[zp_name]).astype(np.float64)
+                    else:
+                        zp_arr = 0.0
+                    fp32_arr = ((x_arr - zp_arr) * s_arr).astype(np.float32)
+                    out_name = node.output[0]
+                    new_init = numpy_helper.from_array(fp32_arr, name=out_name)
+                    graph.initializer.append(new_init)
+                    init_map[out_name] = new_init
+                    nodes_to_remove.append(node)
+                    used_replaced_inits.add(x_name)
+                    used_replaced_inits.add(s_name)
+                    if zp_name:
+                        used_replaced_inits.add(zp_name)
+                    folded_biases += 1
+
+    for node in nodes_to_remove:
+        graph.node.remove(node)
+
+    # Remove orphaned bias quantization initializers no longer referenced by any remaining node
+    if used_replaced_inits:
+        still_used = {inp for n in graph.node for inp in n.input}
+        for init in list(graph.initializer):
+            if init.name in used_replaced_inits and init.name not in still_used:
+                graph.initializer.remove(init)
+                init_map.pop(init.name, None)
+
+    # Ensure Q/DQ zero_point initializers are INT8 (not UINT8) when value is all zeros
+    zp_names = {
+        node.input[2]
+        for node in graph.node
+        if node.op_type in ("QuantizeLinear", "DequantizeLinear") and len(node.input) >= 3 and node.input[2]
+    }
+    for zp_name in zp_names:
+        init = init_map.get(zp_name)
+        if init is not None and init.data_type == TensorProto.UINT8:
+            arr = numpy_helper.to_array(init)
+            if not np.any(arr != 0):
+                replacement = numpy_helper.from_array(arr.astype(np.int8), name=zp_name)
+                graph.initializer.remove(init)
+                graph.initializer.append(replacement)
+                init_map[zp_name] = replacement
+                cast_uint8_zps += 1
+
+    if folded_biases or cast_uint8_zps:
+        onnx.save(model, str(onnx_path))
+
+    return {"folded_int32_biases": folded_biases, "cast_uint8_zero_points": cast_uint8_zps}
+
+
 def verify_qdq_onnx(output_path: Path) -> dict[str, Any]:
     """Verify the exported Explicit Q/DQ ONNX graph has symmetric INT8 Q/DQ nodes."""
     import onnx
-    from onnx import numpy_helper
+    from onnx import TensorProto, numpy_helper
 
     model = onnx.load(str(output_path), load_external_data=False)
     graph = model.graph
@@ -274,11 +354,16 @@ def verify_qdq_onnx(output_path: Path) -> dict[str, Any]:
 
     init_map = {init.name: init for init in graph.initializer}
     nonzero_zp = 0
+    int32_dq = 0
     for node in q_nodes:
         if len(node.input) >= 3 and node.input[2] in init_map:
             arr = numpy_helper.to_array(init_map[node.input[2]])
             if np.any(arr != 0):
                 nonzero_zp += 1
+    for node in dq_nodes:
+        if node.input and node.input[0] in init_map:
+            if init_map[node.input[0]].data_type == TensorProto.INT32:
+                int32_dq += 1
 
     size_mib = output_path.stat().st_size / (1024.0 * 1024.0)
     return {
@@ -286,6 +371,7 @@ def verify_qdq_onnx(output_path: Path) -> dict[str, Any]:
         "quantize_linear_nodes": len(q_nodes),
         "dequantize_linear_nodes": len(dq_nodes),
         "nonzero_zero_points": nonzero_zp,
+        "int32_dq_nodes": int32_dq,
     }
 
 
@@ -353,11 +439,32 @@ def main() -> int:
         action="store_true",
         help="Only inspect the v5.D.onnx graph and calibration image count, then exit",
     )
+    ap.add_argument(
+        "--fix-existing",
+        action="store_true",
+        help="Patch an already-exported SidewalkPilot-v5.Dq.onnx in-place for TRT 10.3 (folds INT32 bias DQ nodes to FP32)",
+    )
     args = ap.parse_args()
 
     models_dir = Path(args.models_dir).expanduser().resolve()
     onnx_path = Path(args.onnx).expanduser().resolve() if args.onnx else (models_dir / "SidewalkPilot-v5.D.onnx")
     output_path = Path(args.output).expanduser().resolve() if args.output else (models_dir / "SidewalkPilot-v5.Dq.onnx")
+
+    if args.fix_existing:
+        if not output_path.is_file():
+            raise FileNotFoundError(f"Existing Q/DQ ONNX not found: {output_path}")
+        fixes = fix_trt_qdq_compatibility(output_path)
+        v = verify_qdq_onnx(output_path)
+        print(
+            f"[ok] Patched {output_path.name} ({v['file_size_mib']} MiB) | "
+            f"folded_int32_biases={fixes['folded_int32_biases']}  "
+            f"cast_uint8_zp={fixes['cast_uint8_zero_points']} | "
+            f"Q={v['quantize_linear_nodes']}  DQ={v['dequantize_linear_nodes']}  "
+            f"int32_dq={v['int32_dq_nodes']}  nonzero_zp={v['nonzero_zero_points']}",
+            flush=True,
+        )
+        return 0
+
     if not onnx_path.is_file():
         raise FileNotFoundError(f"Input ONNX not found: {onnx_path}")
 
@@ -412,11 +519,13 @@ def main() -> int:
         )
     elapsed = time.perf_counter() - t0
 
+    fixes = fix_trt_qdq_compatibility(output_path)
     v = verify_qdq_onnx(output_path)
     print(
         f"\n[ok] Built {output_path.name} ({v['file_size_mib']} MiB) in {elapsed:.1f}s | "
+        f"folded_int32_biases={fixes['folded_int32_biases']}  "
         f"Q={v['quantize_linear_nodes']}  DQ={v['dequantize_linear_nodes']}  "
-        f"nonzero_zp={v['nonzero_zero_points']}",
+        f"int32_dq={v['int32_dq_nodes']}  nonzero_zp={v['nonzero_zero_points']}",
         flush=True,
     )
     if v["nonzero_zero_points"] > 0:
