@@ -104,31 +104,31 @@
     ]
   },
   "extrinsics": {
-    "source": "ground_calibrated",
+    "source": "ground_calibrated_tile_line",
     "origin": "camera_ground_point",
     "axes": "+X_right_m, +Y_down_m, +Z_forward_m (ground plane at Y=0)",
     "ground_image": "ground_pose.jpg",
-    "ground_image_sha256": "a29c3a60e0a4d864f4d57b866170b3fcfc82277ee4149917411aedc2a434f3f0",
-    "camera_height_m": 0.1951,
+    "ground_image_sha256": "6660eb95e341f1798f0185b9b4964ea170cdd99e9d6f02af941a1dc848f46ba2",
+    "camera_height_m": 0.1966,
     "camera_pos_ground_m": [
-      0.0019,
-      -0.1951,
-      0.0133
+      0.0,
+      -0.1966,
+      0.0
     ],
-    "pitch_deg": 21.56,
-    "roll_deg": 0.84,
-    "yaw_deg": 2.32,
+    "pitch_deg": 21.68,
+    "roll_deg": 0.48,
+    "yaw_deg": 0.46,
     "rvec": [
-      0.3758712483330645,
-      -0.04297664950011726,
-      -0.02313166210015475
+      0.3783622030525337,
+      -0.009711731054180122,
+      -0.010457289986644181
     ],
     "tvec": [
-      0.0016094646623648402,
-      0.1863625266192597,
-      0.05930603398964098
+      0.0016501174246444149,
+      0.18267319712581603,
+      0.07262681806360796
     ],
-    "mean_reprojection_error_px": 0.275
+    "mean_reprojection_error_px": 0.421
   },
   "vehicle": {
     "chassis": "Yahboom Ackermann 520M",
