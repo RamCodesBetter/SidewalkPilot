@@ -315,8 +315,8 @@ JETSON_STEERING_PORT = 8770
 # the 50 Hz control/IMU/LiDAR loop intact and size freshness gates for real wire lag.
 JETSON_RESULT_MAX_AGE_SEC = 0.16
 JETSON_RESULT_MAX_FRAME_LAG = 5
-SERIES5_JETSON_RESULT_MAX_AGE_SEC = 0.25
-SERIES5_JETSON_RESULT_MAX_FRAME_LAG = 8
+SERIES5_JETSON_RESULT_MAX_AGE_SEC = 0.28
+SERIES5_JETSON_RESULT_MAX_FRAME_LAG = 13
 CONTROL_LOOP_STALL_WARN_SEC = 0.10
 
 # Interruption clip recorder (dad+son suggestion #1). While autonomous, keep a rolling

@@ -1580,10 +1580,18 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
                 state["_perf_next"] = _perf_now + 2.0
                 _cam_fps = webcam_vision.camera_fps if webcam_vision is not None else 0.0
                 _latency = jetson_client.get_latency_summary()
+                _s5_detail = ""
+                if is_series5:
+                    _m = float(state.get("s5_model_ms", 0.0))
+                    _b = float(state.get("s5_bev_ms", 0.0))
+                    _p = float(state.get("s5_plan_ms", 0.0))
+                    _d = max(0.0, float(state["infer_ms"]) - _m - _b - _p)
+                    _mode = str(state.get("s5_planner_mode", "-"))
+                    _s5_detail = f" (model={_m:.1f} dec={_d:.1f} bev={_b:.1f} plan={_p:.1f} mode={_mode})"
                 print(
                     f"[perf] control={state.get('control_loop_hz', 0.0):.1f}Hz  "
                     f"camera={_cam_fps:.1f}FPS  IPS={state['infer_fps']:.1f}  "
-                    f"infer={state['infer_ms']:.1f}ms  "
+                    f"infer={state['infer_ms']:.1f}ms{_s5_detail}  "
                     f"capture-result={state['capture_to_result_ms']:.1f}ms  "
                     f"lag={state['model_frame_lag']}f",
                     flush=True,

@@ -168,6 +168,22 @@ class BevProjector:
         else:
             self.blind_zone_forward_m = float(grid.forward_max_m)
 
+        # Static geometry depends only on fixed calibration; precompute once at startup.
+        res = grid.resolution_m
+        if (~self.in_fov_mask).any():
+            fov_dist_px = cv2.distanceTransform(self.in_fov_mask.astype(np.uint8), cv2.DIST_L2, 5)
+            self._fov_clearance_m = (fov_dist_px * res).astype(np.float32)
+        else:
+            self._fov_clearance_m = np.full(self.in_fov_mask.shape, 10.0, dtype=np.float32)
+        fwd_lo = self.blind_zone_forward_m
+        fwd_hi = self.blind_zone_forward_m + grid.anchor_box_forward_span_m
+        self._anchor_box = (
+            (self.fwd_grid >= fwd_lo)
+            & (self.fwd_grid <= fwd_hi)
+            & (np.abs(self.lat_grid) <= grid.anchor_box_lateral_half_m)
+        )
+        self._dist_to_start = np.hypot(self.lat_grid, self.fwd_grid - fwd_lo).astype(np.float32)
+
     @classmethod
     def from_json(cls, calibration_path: Path, grid: BevGridSpec = BevGridSpec()) -> "BevProjector":
         return cls(json.loads(Path(calibration_path).read_text()), grid=grid)
@@ -201,8 +217,10 @@ class BevProjector:
         self,
         cleaned_mask: np.ndarray,
         p_sidewalk: np.ndarray,
+        *,
+        p_is_logit_diff: bool = False,
     ) -> dict[str, Any]:
-        """Project Step 1 cleaned mask & probabilities into metric BEV with safety inflation."""
+        """Project Step 1 cleaned mask & probabilities (or logit diff) into metric BEV."""
         t0 = time.perf_counter()
         if cleaned_mask.shape != (self.image_h, self.image_w):
             raise ValueError(f"Expected mask {(self.image_h, self.image_w)}, got {cleaned_mask.shape}")
@@ -211,22 +229,29 @@ class BevProjector:
 
         # 1. Single-pass remap into metric BEV grid
         warped_mask = cv2.remap(
-            cleaned_mask.astype(np.uint8),
+            cleaned_mask.astype(np.uint8, copy=False),
             self.map_x,
             self.map_y,
             interpolation=cv2.INTER_NEAREST,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=0,
         )
-        bev_p_sw = cv2.remap(
-            p_sidewalk.astype(np.float32),
+        warped_p = cv2.remap(
+            p_sidewalk.astype(np.float32, copy=False),
             self.map_x,
             self.map_y,
             interpolation=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=0.0,
         )
-        bev_p_sw = np.where(self.in_fov_mask, np.clip(bev_p_sw, 0.0, 1.0), np.float32(0.0))
+        if p_is_logit_diff:
+            neg = np.clip(-warped_p, -80.0, 80.0)
+            np.exp(neg, out=neg)
+            neg += 1.0
+            np.reciprocal(neg, out=neg)
+            bev_p_sw = np.where(self.in_fov_mask, neg, np.float32(0.0))
+        else:
+            bev_p_sw = np.where(self.in_fov_mask, np.clip(warped_p, 0.0, 1.0), np.float32(0.0))
 
         raw_free = self.in_fov_mask & (warped_mask == 1)
         occupied = self.in_fov_mask & (warped_mask == 0)
@@ -240,11 +265,7 @@ class BevProjector:
         else:
             obstacle_clearance_m = np.full(raw_free.shape, 10.0, dtype=np.float32)
 
-        if (~self.in_fov_mask).any():
-            fov_dist_px = cv2.distanceTransform(self.in_fov_mask.astype(np.uint8), cv2.DIST_L2, 5)
-            fov_clearance_m = (fov_dist_px * res).astype(np.float32)
-        else:
-            fov_clearance_m = np.full(raw_free.shape, 10.0, dtype=np.float32)
+        fov_clearance_m = self._fov_clearance_m
 
         # 3. Inflate occupied space by half vehicle width + safety margin
         safe_candidate = raw_free & (obstacle_clearance_m >= self.inflation_radius_m)
@@ -256,17 +277,11 @@ class BevProjector:
         invalid_reason = None
 
         if num_cc > 1:
-            fwd_lo = self.blind_zone_forward_m
-            fwd_hi = self.blind_zone_forward_m + self.grid.anchor_box_forward_span_m
-            anchor_box = (
-                (self.fwd_grid >= fwd_lo)
-                & (self.fwd_grid <= fwd_hi)
-                & (np.abs(self.lat_grid) <= self.grid.anchor_box_lateral_half_m)
-            )
+            anchor_counts = np.bincount(cc[self._anchor_box], minlength=num_cc)
             best_overlap = 0
             best_area = 0
             for cid in range(1, num_cc):
-                overlap = int((anchor_box & (cc == cid)).sum())
+                overlap = int(anchor_counts[cid])
                 area = int(stats[cid, cv2.CC_STAT_AREA])
                 if overlap > best_overlap or (overlap == best_overlap and overlap > 0 and area > best_area):
                     best_overlap = overlap
@@ -275,10 +290,9 @@ class BevProjector:
 
             # Fallback: nearest safe component to vehicle centerline right past blind zone
             if selected_cc == 0:
-                dist_to_start = np.hypot(self.lat_grid, self.fwd_grid - fwd_lo)
                 best_dist = float("inf")
                 for cid in range(1, num_cc):
-                    dmin = float(dist_to_start[cc == cid].min())
+                    dmin = float(self._dist_to_start[cc == cid].min())
                     if dmin <= self.grid.max_anchor_fallback_dist_m and dmin < best_dist:
                         best_dist = dmin
                         selected_cc = cid

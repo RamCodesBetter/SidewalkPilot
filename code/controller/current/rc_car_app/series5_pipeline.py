@@ -33,7 +33,7 @@ try:
         CleanupConfig,
         Series5OnnxRunner,
         clean_sidewalk_mask_fast,
-        decode_logits_fast,
+        decode_raw_mask_and_diff,
     )
     from .bev_projection import BevGridSpec, BevProjector
     from .bev_path_planner import PlannerConfig, plan_bev_path
@@ -44,7 +44,7 @@ except ImportError:
         CleanupConfig,
         Series5OnnxRunner,
         clean_sidewalk_mask_fast,
-        decode_logits_fast,
+        decode_raw_mask_and_diff,
     )
     from bev_projection import BevGridSpec, BevProjector
     from bev_path_planner import PlannerConfig, plan_bev_path
@@ -362,9 +362,11 @@ class Series5LivePipeline:
         logits = self._infer_logits(frame_bgr)
         model_ms = (time.perf_counter() - t_model0) * 1000.0
 
-        raw_mask, p_sidewalk = decode_logits_fast(logits, target_size=(native_w, native_h))
+        raw_mask, logit_diff = decode_raw_mask_and_diff(
+            logits, target_size=(self.projector.image_w, self.projector.image_h)
+        )
         cleaned_mask = clean_sidewalk_mask_fast(raw_mask, config=self.cleanup_config)
-        bev = self.projector.project_step1_to_bev(cleaned_mask, p_sidewalk)
+        bev = self.projector.project_step1_to_bev(cleaned_mask, logit_diff, p_is_logit_diff=True)
         plan = plan_bev_path(bev, self.calibration, config=self.planner_config)
         control = self.controller.compute(plan, dt_s=dt_s, apply_rate_limit=True)
 

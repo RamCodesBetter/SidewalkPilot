@@ -67,6 +67,25 @@ class Series5OnnxRunner:
             self.backend = f"opencv-dnn:{cv2.__version__}"
 
 
+def decode_raw_mask_and_diff(
+    model_logits: np.ndarray,
+    target_size: tuple[int, int] = DEFAULT_NATIVE_SIZE,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Decode [2, H_in, W_in] logits into native-size `(raw_mask, logit_diff)`.
+
+    Deferring the sigmoid `exp()` until after the 250x250 BEV remap cuts `exp()`
+    evaluations by ~15x (62,500 BEV cells vs 921,600 720p pixels).
+    """
+    tw, th = int(target_size[0]), int(target_size[1])
+    diff_small = np.subtract(model_logits[1], model_logits[0], dtype=np.float32)
+    if diff_small.shape[0] != th or diff_small.shape[1] != tw:
+        diff = cv2.resize(diff_small, (tw, th), interpolation=cv2.INTER_LINEAR)
+    else:
+        diff = diff_small
+    raw_mask = (diff > 0.0).astype(np.uint8)
+    return raw_mask, diff
+
+
 def decode_logits_fast(
     model_logits: np.ndarray,
     target_size: tuple[int, int] = DEFAULT_NATIVE_SIZE,
@@ -78,13 +97,7 @@ def decode_logits_fast(
       softmax_1(l0, l1) == 1 / (1 + exp(-(l1 - l0)))
     so only one float32 channel is bilinearly upsampled and one `exp` is evaluated.
     """
-    tw, th = int(target_size[0]), int(target_size[1])
-    diff_small = np.subtract(model_logits[1], model_logits[0], dtype=np.float32)
-    if diff_small.shape[0] != th or diff_small.shape[1] != tw:
-        diff = cv2.resize(diff_small, (tw, th), interpolation=cv2.INTER_LINEAR)
-    else:
-        diff = diff_small
-    raw_mask = (diff > 0.0).astype(np.uint8)
+    raw_mask, diff = decode_raw_mask_and_diff(model_logits, target_size=target_size)
     # Clamped single-exp sigmoid matches 2-class float32 softmax without overflow.
     neg_diff = np.clip(-diff, -80.0, 80.0)
     np.exp(neg_diff, out=neg_diff)

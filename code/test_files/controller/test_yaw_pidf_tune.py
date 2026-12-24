@@ -332,8 +332,8 @@ class YawPidfTuneTest(unittest.TestCase):
         self.assertEqual(C.STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG, 1.5)
         self.assertEqual(C.JETSON_RESULT_MAX_AGE_SEC, 0.16)
         self.assertEqual(C.JETSON_RESULT_MAX_FRAME_LAG, 5)
-        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_AGE_SEC, 0.25)
-        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_FRAME_LAG, 8)
+        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_AGE_SEC, 0.28)
+        self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_FRAME_LAG, 13)
 
     def test_jetson_stale_frame_lag_vs_unreachable_diagnostic(self):
         import contextlib
