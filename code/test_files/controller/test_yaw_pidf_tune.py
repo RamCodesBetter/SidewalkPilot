@@ -323,9 +323,10 @@ class YawPidfTuneTest(unittest.TestCase):
         self.assertAlmostEqual(runtime.resolve_autonomous_throttle_pwm("MAX", False, 0.90, 1.0), 1.0, places=4)
 
     def test_series5_model_detection_and_imu_option_a_straight_band(self):
-        self.assertTrue(runtime.model_is_series_5("5.Dq"))
-        self.assertTrue(runtime.model_is_series_5("5.Dt"))
-        self.assertTrue(runtime.model_is_series_5("5.D"))
+        from rc_car_app import vision as V
+        for ver in ("5.D", "5.Db", "5.Ds", "5.Dt", "5.Dq"):
+            self.assertIn(ver, V.STEERING_MODEL_VERSIONS)
+            self.assertTrue(runtime.model_is_series_5(ver))
         self.assertFalse(runtime.model_is_series_5("3.4"))
         self.assertEqual(C.STEERING_YAW_PID_STRAIGHT_BAND_DEG, 5.0)
         self.assertEqual(C.STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG, 1.5)

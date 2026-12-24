@@ -76,7 +76,11 @@ STEERING_MODEL_VERSIONS = (
     "4.1c",
     # Series 5 semantic segmentation + BEV + clearance planner + Pure Pursuit
     # (runs full Steps 1-4 on Jetson Orin Nano; TensorRT .engine preferred).
+    # 5.D = final checkpoint; 5.Db = val sidewalk-IoU; 5.Ds = safety-aware;
+    # 5.Dt = FP16 TensorRT; 5.Dq = INT8 Q/DQ TensorRT.
     "5.D",
+    "5.Db",
+    "5.Ds",
     "5.Dt",
     "5.Dq",
 )
