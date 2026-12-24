@@ -48,6 +48,7 @@ ARROW_YELLOW: Color = (204, 204, 0)
 ALERT_RED_DIM: Color = (204, 0, 0)
 NOTIFICATION_WHITE: Color = (255, 255, 0)
 TEXT_CYAN: Color = (0, 180, 255)
+TEXT_PURE_CYAN: Color = (0, 255, 255)
 TEXT_GREEN: Color = (0, 255, 0)
 TEXT_ORANGE: Color = (255, 120, 0)
 TEXT_WHITE: Color = (220, 220, 220)
@@ -392,7 +393,7 @@ class DashboardRenderer:
         mode_txt = str(autonomous_throttle_mode or "LOW").strip().upper()[:3]
         if mode_txt not in ("LOW", "ADP", "MAX"):
             mode_txt = "LOW"
-        mode_color = TEXT_GREEN if mode_txt == "LOW" else (TEXT_CYAN if mode_txt == "ADP" else TEXT_ORANGE)
+        mode_color = TEXT_GREEN if mode_txt == "LOW" else (TEXT_PURE_CYAN if mode_txt == "ADP" else TEXT_ORANGE)
         for offset, char in enumerate(mode_txt, start=5):
             self._draw_glyph_at(self.letter_map.get(char, self.letter_map[" "]), 3, offset, mode_color, y_offset_px)
 

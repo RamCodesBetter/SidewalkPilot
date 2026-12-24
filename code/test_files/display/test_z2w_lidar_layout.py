@@ -91,7 +91,7 @@ class LidarDashboardLayoutTest(unittest.TestCase):
             for bit in range(8)
             if bits & (1 << (7 - bit))
         ]
-        self.assertTrue(all(value.canvas.pixels.get(pt) == D.TEXT_CYAN for pt in a_pixels))
+        self.assertTrue(all(value.canvas.pixels.get(pt) == D.TEXT_PURE_CYAN for pt in a_pixels))
         # Model cells support Series 5 lettered versions
         self.assertEqual(value._format_model_cells("5.D"), ["5.", "D", ""])
         self.assertEqual(value._format_model_cells("5.Dt"), ["5.", "D", "t"])
