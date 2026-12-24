@@ -95,9 +95,13 @@ def resolve_model_path(spec, extra_dir=None):
                     found.setdefault(ver, str(cand))
         if not found:
             raise SystemExit(f"[jon] no SidewalkPilot-v* models in {[str(d) for d in dirs]}")
-        best = max(found, key=_version_key)
+        # Prefer compiled Series 5 TensorRT .engine files (e.g. 5.Dq/5.Dt) over slower
+        # FP32 .onnx checkpoints (e.g. 5.Fs) when booting with --model highest.
+        engines = {v: p for v, p in found.items() if p.lower().endswith(".engine")}
+        pool = engines or found
+        best = max(pool, key=_version_key)
         print(f"[jon] --model highest -> v{best}", flush=True)
-        return found[best]
+        return pool[best]
 
     p = Path(spec).expanduser()
     if p.suffix.lower() in (".engine", ".onnx", ".pt", ".pth"):

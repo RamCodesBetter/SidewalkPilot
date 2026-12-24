@@ -183,6 +183,29 @@ class BevProjector:
             & (np.abs(self.lat_grid) <= grid.anchor_box_lateral_half_m)
         )
         self._dist_to_start = np.hypot(self.lat_grid, self.fwd_grid - fwd_lo).astype(np.float32)
+        self._scaled_maps: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {
+            (self.image_h, self.image_w): (self.map_x, self.map_y),
+        }
+
+    def _maps_for_shape(self, shape_hw: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+        """Return (map_x, map_y) LUT scaled to `shape_hw`, preserving exact pixel centers."""
+        if shape_hw in self._scaled_maps:
+            return self._scaled_maps[shape_hw]
+        in_h, in_w = int(shape_hw[0]), int(shape_hw[1])
+        sx = float(in_w) / float(self.image_w)
+        sy = float(in_h) / float(self.image_h)
+        mx = np.where(
+            self.in_fov_mask,
+            np.clip((self.map_x + 0.5) * sx - 0.5, 0.0, float(in_w - 1)),
+            -1.0,
+        ).astype(np.float32)
+        my = np.where(
+            self.in_fov_mask,
+            np.clip((self.map_y + 0.5) * sy - 0.5, 0.0, float(in_h - 1)),
+            -1.0,
+        ).astype(np.float32)
+        self._scaled_maps[shape_hw] = (mx, my)
+        return mx, my
 
     @classmethod
     def from_json(cls, calibration_path: Path, grid: BevGridSpec = BevGridSpec()) -> "BevProjector":
@@ -222,24 +245,25 @@ class BevProjector:
     ) -> dict[str, Any]:
         """Project Step 1 cleaned mask & probabilities (or logit diff) into metric BEV."""
         t0 = time.perf_counter()
-        if cleaned_mask.shape != (self.image_h, self.image_w):
-            raise ValueError(f"Expected mask {(self.image_h, self.image_w)}, got {cleaned_mask.shape}")
-        if p_sidewalk.shape != (self.image_h, self.image_w):
-            raise ValueError(f"Expected p_sidewalk {(self.image_h, self.image_w)}, got {p_sidewalk.shape}")
+        if cleaned_mask.ndim != 2 or p_sidewalk.shape != cleaned_mask.shape:
+            raise ValueError(
+                f"Expected matching 2D cleaned_mask and p_sidewalk, got {cleaned_mask.shape} vs {p_sidewalk.shape}"
+            )
+        map_x, map_y = self._maps_for_shape((int(cleaned_mask.shape[0]), int(cleaned_mask.shape[1])))
 
         # 1. Single-pass remap into metric BEV grid
         warped_mask = cv2.remap(
             cleaned_mask.astype(np.uint8, copy=False),
-            self.map_x,
-            self.map_y,
+            map_x,
+            map_y,
             interpolation=cv2.INTER_NEAREST,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=0,
         )
         warped_p = cv2.remap(
             p_sidewalk.astype(np.float32, copy=False),
-            self.map_x,
-            self.map_y,
+            map_x,
+            map_y,
             interpolation=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=0.0,

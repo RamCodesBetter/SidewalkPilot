@@ -65,12 +65,17 @@ def _latency_stats(values):
 
 
 class JetsonSteeringClient:
+    SERIES5_SEND_SIZE = (960, 540)
+    SERIES5_JPEG_QUALITY = 85
+    MODEL_SWITCH_TIMEOUT_SEC = 5.0
+
     def __init__(self, host, port=8770, jpeg_quality=80, timeout=0.4):
         self.host = host
         self.port = int(port)
         self.jpeg_quality = int(jpeg_quality)
         self.timeout = float(timeout)
         self.sock = None
+        self._active_model_version = None
         # latest telemetry Jon reports back with each inference (for the dashboard)
         self.jon_cpu_temp_c = 0.0
         self.jon_gpu_temp_c = 0.0
@@ -110,6 +115,7 @@ class JetsonSteeringClient:
             except OSError:
                 pass
             self.sock = None
+        self._active_model_version = None
 
     def _recv_exact(self, n):
         buf = b""
@@ -128,18 +134,32 @@ class JetsonSteeringClient:
             return None
         request_started = time.perf_counter()
         encode_started = time.perf_counter()
-        ok, jpg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality])
+        version_str = "" if model_version is None else str(model_version).strip()
+        is_series5 = version_str.lower().startswith("5.")
+        encode_frame = frame_bgr
+        encode_quality = self.jpeg_quality
+        if is_series5:
+            target_w, target_h = self.SERIES5_SEND_SIZE
+            if encode_frame.shape[1] != target_w or encode_frame.shape[0] != target_h:
+                encode_frame = cv2.resize(
+                    encode_frame, (target_w, target_h), interpolation=cv2.INTER_LINEAR
+                )
+            encode_quality = self.SERIES5_JPEG_QUALITY
+        ok, jpg = cv2.imencode(".jpg", encode_frame, [int(cv2.IMWRITE_JPEG_QUALITY), encode_quality])
         self.jpeg_encode_ms = (time.perf_counter() - encode_started) * 1000.0
         if not ok:
             return None
         data = jpg.tobytes()
-        vbytes = ("" if model_version is None else str(model_version)).encode("utf-8")[:127]
+        vbytes = version_str.encode("utf-8")[:127]
+        switching_model = bool(version_str) and (version_str != self._active_model_version)
         try:
             history_values = () if target_history is None else target_history
             history = [float(value) for value in history_values][:255]
             if not all(math.isfinite(value) and 0.0 <= value <= 180.0 for value in history):
                 raise ValueError("invalid steering history")
             history_payload = struct.pack(f">{len(history)}f", *history) if history else b""
+            if switching_model:
+                self.sock.settimeout(max(self.timeout, self.MODEL_SWITCH_TIMEOUT_SEC))
             socket_started = time.perf_counter()
             self.sock.sendall(
                 bytes([0x80 | len(vbytes)])
@@ -152,6 +172,8 @@ class JetsonSteeringClient:
             self.last_jpeg = data           # exact bytes sent to Jon -> interruption recorder buffers these
             # reply: steering, throttle, jcpu, jgpu, infer_fps, infer_ms + 9 bucket probs (15x f32)
             reply = self._recv_exact(60)
+            if switching_model and self.sock is not None:
+                self.sock.settimeout(self.timeout)
             if reply is None:
                 raise OSError("short reply")
             v = struct.unpack(">15f", reply)
@@ -160,6 +182,8 @@ class JetsonSteeringClient:
             steering, throttle, jcpu, jgpu, ifps, ims = v[0:6]
             if not 0.0 <= float(steering) <= 180.0:
                 raise OSError(f"steering reply outside 0..180 degrees: {steering}")
+            if version_str:
+                self._active_model_version = version_str
             self.jon_cpu_temp_c = float(jcpu)
             self.jon_gpu_temp_c = float(jgpu)
             self.infer_fps = float(ifps)
@@ -270,6 +294,7 @@ class AsyncJetsonSteeringClient:
                 "capture_to_result_ms",
             )
         }
+        self._latency_model_version = ""
         self.last_jpeg = None
         self.bucket_probs = [0.0] * 9
         self._target_history = [90.0, 90.0, 90.0]
@@ -426,7 +451,12 @@ class AsyncJetsonSteeringClient:
             **{name: _latency_stats(values) for name, values in samples.items()},
         }
 
-    def _record_latency_locked(self):
+    def _record_latency_locked(self, model_version=""):
+        mv = str(model_version or "")
+        if mv and mv != self._latency_model_version:
+            for buf in self._latency_samples.values():
+                buf.clear()
+            self._latency_model_version = mv
         values = {
             "jpeg_encode_ms": self.jpeg_encode_ms,
             "socket_round_trip_ms": self.socket_round_trip_ms,
@@ -504,7 +534,7 @@ class AsyncJetsonSteeringClient:
                         0.0, (completed_at - captured_at) * 1000.0
                     )
                     if result is not None:
-                        self._record_latency_locked()
+                        self._record_latency_locked(model_version)
                     self._processed_sequence = max(self._processed_sequence, sequence)
                     if generation == self._sequence_generation:
                         self._latest_result = result

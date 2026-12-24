@@ -319,6 +319,12 @@ class Series5LivePipeline:
             self.backend = self._onnx_runner.backend
 
         self.width, self.height = self.input_size
+        self._live_cleanup_config = self.cleanup_config.scaled(
+            float(self.width) / float(self.projector.image_w),
+            float(self.height) / float(self.projector.image_h),
+        )
+        # Pre-warm scaled BEV LUT at startup (avoids first-frame allocation)
+        self.projector._maps_for_shape((self.height, self.width))
 
     def reset(self) -> None:
         """Reset rate-limiting steering state between autonomous runs or client reconnects."""
@@ -362,12 +368,21 @@ class Series5LivePipeline:
         logits = self._infer_logits(frame_bgr)
         model_ms = (time.perf_counter() - t_model0) * 1000.0
 
-        raw_mask, logit_diff = decode_raw_mask_and_diff(
-            logits, target_size=(self.projector.image_w, self.projector.image_h)
+        # Decode & clean directly on native model logit grid (960x540 -> 44% fewer pixels,
+        # zero 960x540->1280x720 upsample); BevProjector scales LUTs to match calibration.
+        logit_h, logit_w = int(logits.shape[1]), int(logits.shape[2])
+        raw_mask, logit_diff = decode_raw_mask_and_diff(logits, target_size=(logit_w, logit_h))
+        cleanup_cfg = (
+            self._live_cleanup_config
+            if (logit_w == self.width and logit_h == self.height)
+            else self.cleanup_config.scaled(
+                float(logit_w) / float(self.projector.image_w),
+                float(logit_h) / float(self.projector.image_h),
+            )
         )
-        cleaned_mask = clean_sidewalk_mask_fast(raw_mask, config=self.cleanup_config)
+        cleaned_mask = clean_sidewalk_mask_fast(raw_mask, config=cleanup_cfg)
         bev = self.projector.project_step1_to_bev(cleaned_mask, logit_diff, p_is_logit_diff=True)
-        plan = plan_bev_path(bev, self.calibration, config=self.planner_config)
+        plan = plan_bev_path(bev, self.calibration, config=self.planner_config, live_minimal=True)
         control = self.controller.compute(plan, dt_s=dt_s, apply_rate_limit=True)
 
         steer = float(control["steering"]["logical_deg"])

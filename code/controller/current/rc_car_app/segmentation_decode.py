@@ -39,6 +39,30 @@ class CleanupConfig:
     vehicle_anchor_x_min_frac: float = 0.25
     vehicle_anchor_x_max_frac: float = 0.75
 
+    def scaled(self, scale_x: float, scale_y: float) -> "CleanupConfig":
+        """Return an equivalent geometric CleanupConfig for a resized image grid."""
+        sx = float(scale_x)
+        sy = float(scale_y)
+        if abs(sx - 1.0) < 1e-6 and abs(sy - 1.0) < 1e-6:
+            return self
+        area_s = sx * sy
+        return CleanupConfig(
+            bottom_strip_max_height_px=max(1, int(round(self.bottom_strip_max_height_px * sy))),
+            max_interior_hole_area=max(1, int(round(self.max_interior_hole_area * area_s))),
+            max_interior_hole_height_px=max(1, int(round(self.max_interior_hole_height_px * sy))),
+            min_joint_width_px=max(1, int(round(self.min_joint_width_px * sx))),
+            max_joint_mean_thickness_px=float(self.max_joint_mean_thickness_px * sy),
+            side_joint_max_height_px=max(1, int(round(self.side_joint_max_height_px * sy))),
+            side_joint_max_area_px=max(1, int(round(self.side_joint_max_area_px * area_s))),
+            side_joint_min_neighbor_sidewalk_frac=self.side_joint_min_neighbor_sidewalk_frac,
+            bottom_fg_max_height_px=max(1, int(round(self.bottom_fg_max_height_px * sy))),
+            bottom_fg_max_area_px=max(1, int(round(self.bottom_fg_max_area_px * area_s))),
+            bottom_fg_min_above_sidewalk_frac=self.bottom_fg_min_above_sidewalk_frac,
+            vehicle_anchor_height_px=max(1, int(round(self.vehicle_anchor_height_px * sy))),
+            vehicle_anchor_x_min_frac=self.vehicle_anchor_x_min_frac,
+            vehicle_anchor_x_max_frac=self.vehicle_anchor_x_max_frac,
+        )
+
 
 class Series5OnnxRunner:
     """ONNX Runtime / OpenCV DNN fallback runner for Series 5 segmentation models."""

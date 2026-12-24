@@ -421,6 +421,8 @@ def plan_bev_path(
     bev_result: dict[str, Any],
     calibration: dict[str, Any],
     config: PlannerConfig = PlannerConfig(),
+    *,
+    live_minimal: bool = False,
 ) -> dict[str, Any]:
     """Plan a continuity-aware metric path inside Step 2's reachable BEV_SAFE_FREE corridor."""
     t0 = time.perf_counter()
@@ -539,12 +541,18 @@ def plan_bev_path(
         return _invalid_response("no_reachable_start")
 
     # Step forward slice by slice inside BEV_SAFE_FREE with continuity & clearance scoring
+    inv_res = 1.0 / grid.resolution_m
+    max_col_step = int(math.ceil(config.max_lateral_step_m * inv_res)) + 1
     for idx in range(start_idx + 1, slice_fwds.size):
         fwd_m = float(slice_fwds[idx])
         row = int(np.clip(round(grid.metric_to_cell(0.0, fwd_m)[0]), 0, gh - 1))
-        cols = np.flatnonzero(safe_mask[row])
-        if cols.size == 0:
+        prev_col = int(round((prev_lat + grid.lateral_half_m) * inv_res - 0.5))
+        c_lo = max(0, prev_col - max_col_step)
+        c_hi = min(gw, prev_col + max_col_step + 1)
+        local_cols = np.flatnonzero(safe_mask[row, c_lo:c_hi])
+        if local_cols.size == 0:
             break
+        cols = local_cols + c_lo
         c_lats = lat_axis[cols]
         step_dx = c_lats - prev_lat
         reach_mask = np.abs(step_dx) <= config.max_lateral_step_m
@@ -574,23 +582,24 @@ def plan_bev_path(
             - config.w_fov_edge * fov_pen
         )
 
-        # Pick highest-scoring candidate whose connecting segment stays strictly inside BEV_SAFE_FREE
-        order = np.argsort(score)[::-1]
+        # Fast-path: check top-scoring candidate first before sorting the whole slice
         chosen_lat: float | None = None
         prev_fwd = selected_fwds[-1]
-        for rank in order[:24]:
-            cand_lat = float(c_lats[rank])
-            if _segment_is_safe(
-                safe_mask,
-                grid,
-                prev_lat,
-                prev_fwd,
-                cand_lat,
-                fwd_m,
-                config.segment_check_samples,
-            ):
-                chosen_lat = cand_lat
-                break
+        best_rank = int(np.argmax(score))
+        cand_best = float(c_lats[best_rank])
+        if _segment_is_safe(
+            safe_mask, grid, prev_lat, prev_fwd, cand_best, fwd_m, config.segment_check_samples
+        ):
+            chosen_lat = cand_best
+        else:
+            order = np.argsort(score)[::-1]
+            for rank in order[1:24]:
+                cand_lat = float(c_lats[rank])
+                if _segment_is_safe(
+                    safe_mask, grid, prev_lat, prev_fwd, cand_lat, fwd_m, config.segment_check_samples
+                ):
+                    chosen_lat = cand_lat
+                    break
         if chosen_lat is None:
             break
 
@@ -602,26 +611,34 @@ def plan_bev_path(
     start_lat = selected_lats[0]
     start_fwd = selected_fwds[0]
 
-    # Check how far BEV_SAFE_FREE actually reaches radially from the start anchor
-    s_rows, s_cols = np.nonzero(safe_mask)
-    s_fwds = grid.forward_max_m - (s_rows + 0.5) * grid.resolution_m
-    s_lats = -grid.lateral_half_m + (s_cols + 0.5) * grid.resolution_m
-    safe_radial_m = np.hypot(s_lats - start_lat, s_fwds - start_fwd)
-    max_safe_reach_m = float(min(config.max_plan_forward_m, float(safe_radial_m.max()))) if safe_radial_m.size else 0.0
-
     slice_len_m = 0.0
     if len(selected_lats) >= 2:
         slice_len_m = float(np.sum(np.hypot(np.diff(selected_lats), np.diff(selected_fwds))))
 
-    # Decision 13 corner DP fallback: trigger only when forward-slice terminates far short of reachable safe space
+    # Decision 13 corner DP fallback: skip scanning all safe_mask cells when forward-slice
+    # already meets both min length and coverage against the maximum possible planning horizon.
     planner_mode = "forward_slice"
-    use_dp = (
-        max_safe_reach_m >= config.min_path_length_m
-        and (
-            slice_len_m < config.min_path_length_m
-            or slice_len_m < config.dp_trigger_coverage_ratio * max_safe_reach_m
+    if (
+        slice_len_m >= config.min_path_length_m
+        and slice_len_m >= config.dp_trigger_coverage_ratio * config.max_plan_forward_m
+    ):
+        use_dp = False
+    else:
+        s_rows, s_cols = np.nonzero(safe_mask)
+        if s_rows.size:
+            s_fwds = grid.forward_max_m - (s_rows + 0.5) * grid.resolution_m
+            s_lats = -grid.lateral_half_m + (s_cols + 0.5) * grid.resolution_m
+            max_rad_m = math.sqrt(float(np.max((s_lats - start_lat) ** 2 + (s_fwds - start_fwd) ** 2)))
+            max_safe_reach_m = min(config.max_plan_forward_m, max_rad_m)
+        else:
+            max_safe_reach_m = 0.0
+        use_dp = (
+            max_safe_reach_m >= config.min_path_length_m
+            and (
+                slice_len_m < config.min_path_length_m
+                or slice_len_m < config.dp_trigger_coverage_ratio * max_safe_reach_m
+            )
         )
-    )
     dp_path = None
     if use_dp:
         dp_path = _plan_corner_dp_2d(
@@ -725,7 +742,9 @@ def plan_bev_path(
     elif max_abs_kappa > config.max_abs_curvature_inv_m:
         invalid_reason = f"excessive_curvature ({max_abs_kappa:.2f}/m > {config.max_abs_curvature_inv_m:.2f}/m)"
 
-    swept_left, swept_right = _compute_swept_edges(wp_lats, wp_fwds, half_width_m=half_width_m)
+    swept_left, swept_right = ([], []) if live_minimal else _compute_swept_edges(
+        wp_lats, wp_fwds, half_width_m=half_width_m
+    )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     return {
@@ -754,5 +773,5 @@ def plan_bev_path(
             "max_lateral_offset_m": round(max_lat_off, 4),
             "planner_stage_ms": round(elapsed_ms, 3),
         },
-        "config": asdict(config),
+        "config": {} if live_minimal else asdict(config),
     }
