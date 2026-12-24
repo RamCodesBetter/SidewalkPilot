@@ -1513,11 +1513,15 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
             model_version=active_model_choice,
             max_age_sec=max_age_sec,
         )
+        lag_rejected = False
+        rejected_frame_lag = 0
         if jon_sample is not None:
             source_frame_sequence = int(jon_sample.get("source_frame_sequence", 0))
             latest_frame_sequence = int(state.get("_jon_submitted_frame_sequence", 0))
             frame_lag = max(0, latest_frame_sequence - source_frame_sequence)
             if source_frame_sequence and frame_lag > max_frame_lag:
+                lag_rejected = True
+                rejected_frame_lag = frame_lag
                 jon_sample = None
         if jon_sample is not None:
             jon_result = jon_sample["result"]
@@ -1621,7 +1625,11 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
         else:
             model_frame_is_stale = True
             camera_analysis["confidence"] = 0.0
-            camera_analysis["method"] = "jetson_unreachable"
+            if lag_rejected:
+                state["model_frame_lag"] = rejected_frame_lag
+                camera_analysis["method"] = f"jetson_stale_frame_lag:{rejected_frame_lag}f"
+            else:
+                camera_analysis["method"] = "jetson_unreachable"
     else:
         camera_analysis["method"] = "jetson_unavailable"
 

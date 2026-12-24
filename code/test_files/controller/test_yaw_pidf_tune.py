@@ -329,8 +329,133 @@ class YawPidfTuneTest(unittest.TestCase):
         self.assertFalse(runtime.model_is_series_5("3.4"))
         self.assertEqual(C.STEERING_YAW_PID_STRAIGHT_BAND_DEG, 5.0)
         self.assertEqual(C.STEERING_YAW_PID_SERIES5_STRAIGHT_BAND_DEG, 1.5)
+        self.assertEqual(C.JETSON_RESULT_MAX_AGE_SEC, 0.16)
+        self.assertEqual(C.JETSON_RESULT_MAX_FRAME_LAG, 5)
         self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_AGE_SEC, 0.25)
         self.assertEqual(C.SERIES5_JETSON_RESULT_MAX_FRAME_LAG, 8)
+
+    def test_jetson_stale_frame_lag_vs_unreachable_diagnostic(self):
+        import contextlib
+        import io
+
+        class _FakeVision:
+            camera_fps = 50.0
+            def __init__(self, seq):
+                self.seq = seq
+            def grab_latest_frame_sample(self, after_sequence=0):
+                return (self.seq, 100.0, None)
+
+        class _FakeJetson:
+            def __init__(self, sample):
+                self._sample = sample
+                self.jon_cpu_temp_c = 40.0
+                self.jon_gpu_temp_c = 40.0
+                self.infer_fps = 31.0
+                self.infer_ms = 8.8
+            def submit(self, *args, **kwargs):
+                pass
+            def get_latest_sample(self, model_version="", max_age_sec=0.0):
+                return self._sample
+            def get_latency_summary(self):
+                return {"sample_count": 0}
+
+        class _FakeMetrics:
+            aeb_enabled = False
+            auto_last_cause_code = ""
+            last_confident_heading_deg = 0.0
+
+        clear_policy = {
+            "front_m": 12.0,
+            "code": "",
+            "stop": False,
+            "reason": "",
+            "throttle": 1.0,
+            "lane_occupancy": "",
+            "emergency_lane_occupancy": "",
+            "lane_action": "disabled",
+        }
+
+        def _base_state():
+            return {
+                "lidar_front_dist": 12.0,
+                "lidar_scan_fresh": True,
+                "steer_smoothed_deg": 90.0,
+                "autonomous_throttle_mode": "LOW",
+                "_autodbg_next": 0.0,
+                "_perf_next": 9e18,
+            }
+
+        # Case 1: lag = 6 > 5 -> stale frame lag (not unreachable)
+        st_lag = _base_state()
+        buf_lag = io.StringIO()
+        with contextlib.redirect_stdout(buf_lag):
+            pwm_lag, brake_lag = runtime.apply_autonomous_controls(
+                st_lag,
+                _FakeMetrics(),
+                None,
+                _FakeVision(seq=20),
+                [],
+                jetson_client=_FakeJetson({
+                    "result": (92.0, 0.4),
+                    "sequence": 1,
+                    "source_frame_sequence": 14,
+                    "capture_to_result_ms": 55.0,
+                }),
+                active_model_choice="3.4",
+                lidar_policy=clear_policy,
+            )
+        self.assertEqual(pwm_lag, 0.0)
+        self.assertTrue(brake_lag)
+        self.assertEqual(st_lag["model_frame_lag"], 6)
+        self.assertEqual(st_lag["camera_confidence"], 0.0)
+        self.assertEqual(st_lag["stop_reason"], "model_low_confidence")
+        self.assertIn("method=jetson_stale_frame_lag:6f", buf_lag.getvalue())
+
+        # Case 2: lag = 3 <= 5 -> accepted cleanly at 50 Hz camera / ~31 Hz Jon
+        st_ok = _base_state()
+        buf_ok = io.StringIO()
+        with contextlib.redirect_stdout(buf_ok):
+            pwm_ok, brake_ok = runtime.apply_autonomous_controls(
+                st_ok,
+                _FakeMetrics(),
+                None,
+                _FakeVision(seq=20),
+                [],
+                jetson_client=_FakeJetson({
+                    "result": (92.0, 0.4),
+                    "sequence": 2,
+                    "source_frame_sequence": 17,
+                    "capture_to_result_ms": 55.0,
+                }),
+                active_model_choice="3.4",
+                lidar_policy=clear_policy,
+            )
+        self.assertGreater(pwm_ok, 0.0)
+        self.assertFalse(brake_ok)
+        self.assertEqual(st_ok["model_frame_lag"], 3)
+        self.assertEqual(st_ok["camera_confidence"], 1.0)
+        self.assertEqual(st_ok["stop_reason"], "")
+        self.assertIn("method=jetson:3.4", buf_ok.getvalue())
+
+        # Case 3: sample is None -> genuine unreachable
+        st_none = _base_state()
+        buf_none = io.StringIO()
+        with contextlib.redirect_stdout(buf_none):
+            pwm_none, brake_none = runtime.apply_autonomous_controls(
+                st_none,
+                _FakeMetrics(),
+                None,
+                _FakeVision(seq=20),
+                [],
+                jetson_client=_FakeJetson(None),
+                active_model_choice="3.4",
+                lidar_policy=clear_policy,
+            )
+        self.assertEqual(pwm_none, 0.0)
+        self.assertTrue(brake_none)
+        self.assertEqual(st_none["camera_confidence"], 0.0)
+        self.assertEqual(st_none["stop_reason"], "model_low_confidence")
+        self.assertIn("method=jetson_unreachable", buf_none.getvalue())
 
 
 if __name__ == "__main__":

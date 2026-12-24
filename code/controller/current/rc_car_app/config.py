@@ -310,8 +310,11 @@ PHOTO_RUN_CAPTURE_FPS = 10.0
 # Raspberry Pi 5-to-Zero 2 W dashboard USB link on 192.168.10.x.
 JETSON_STEERING_HOST = "10.42.0.2"
 JETSON_STEERING_PORT = 8770
-JETSON_RESULT_MAX_AGE_SEC = 0.08
-JETSON_RESULT_MAX_FRAME_LAG = 2
+# Pi 5 runs control/camera at 50 Hz (20 ms/frame), while Ethernet JPEG + Jon inference
+# completes at ~30-35 Hz (capture-to-result ~50-67 ms, i.e., 2-3 camera frames). Keep
+# the 50 Hz control/IMU/LiDAR loop intact and size freshness gates for real wire lag.
+JETSON_RESULT_MAX_AGE_SEC = 0.16
+JETSON_RESULT_MAX_FRAME_LAG = 5
 SERIES5_JETSON_RESULT_MAX_AGE_SEC = 0.25
 SERIES5_JETSON_RESULT_MAX_FRAME_LAG = 8
 CONTROL_LOOP_STALL_WARN_SEC = 0.10
