@@ -25,25 +25,35 @@ import cv2
 import numpy as np
 
 _RC_CAR_APP_DIR = Path(__file__).resolve().parent
-_CODE_DIR = _RC_CAR_APP_DIR.parents[2]
-_SERIES5_PLANNING_DIR = _CODE_DIR / "ai_models_datasets" / "series_5" / "tools" / "planning"
 DEFAULT_CAMERA_CALIBRATION_PATH = _RC_CAR_APP_DIR / "camera_ground_calibration.json"
 
-if str(_SERIES5_PLANNING_DIR) not in sys.path:
-    sys.path.insert(0, str(_SERIES5_PLANNING_DIR))
+try:
+    from .segmentation_decode import (
+        DEFAULT_INPUT_SIZE,
+        CleanupConfig,
+        Series5OnnxRunner,
+        clean_sidewalk_mask_fast,
+        decode_logits_fast,
+    )
+    from .bev_projection import BevGridSpec, BevProjector
+    from .bev_path_planner import PlannerConfig, plan_bev_path
+    from .pure_pursuit_control import ControllerConfig, Step4Controller
+except ImportError:
+    from segmentation_decode import (
+        DEFAULT_INPUT_SIZE,
+        CleanupConfig,
+        Series5OnnxRunner,
+        clean_sidewalk_mask_fast,
+        decode_logits_fast,
+    )
+    from bev_projection import BevGridSpec, BevProjector
+    from bev_path_planner import PlannerConfig, plan_bev_path
+    from pure_pursuit_control import ControllerConfig, Step4Controller
 
-from step1_decode import (  # noqa: E402
-    DEFAULT_INPUT_SIZE,
-    IMAGENET_MEAN,
-    IMAGENET_STD,
-    CleanupConfig,
-    Series5OnnxRunner,
-    clean_sidewalk_mask,
-    decode_logits,
-)
-from step2_bev import BevGridSpec, BevProjector  # noqa: E402
-from step3_planner import PlannerConfig, plan_bev_path  # noqa: E402
-from step4_control import ControllerConfig, Step4Controller  # noqa: E402
+_IMAGENET_MEAN_RGB_255 = (0.485 * 255.0, 0.456 * 255.0, 0.406 * 255.0)
+_IMAGENET_INV_STD_255 = (
+    1.0 / (np.array([0.229, 0.224, 0.225], dtype=np.float32) * 255.0)
+)[None, :, None, None]
 
 
 # Packed into the 9 spare float32 slots of the existing >15f Jon -> Pi reply.
@@ -257,13 +267,20 @@ def preprocess_bgr_for_series5(
 ) -> np.ndarray:
     """Convert BGR frame to ImageNet-normalized [1, 3, H, W] FP32 RGB tensor."""
     in_w, in_h = input_size
-    rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-    if rgb.shape[1] != in_w or rgb.shape[0] != in_h:
-        rgb = cv2.resize(rgb, (in_w, in_h), interpolation=cv2.INTER_LINEAR)
-    arr = rgb.astype(np.float32) / 255.0
-    chw = np.transpose(arr, (2, 0, 1))
-    chw = (chw - IMAGENET_MEAN) / IMAGENET_STD
-    return np.ascontiguousarray(chw[None, ...], dtype=np.float32)
+    if frame_bgr.shape[1] != in_w or frame_bgr.shape[0] != in_h:
+        resized = cv2.resize(frame_bgr, (in_w, in_h), interpolation=cv2.INTER_LINEAR)
+    else:
+        resized = frame_bgr
+    # Single C++ OpenCV pass: BGR->RGB + float32 + ImageNet mean*255 + HWC->NCHW
+    blob = cv2.dnn.blobFromImage(
+        resized,
+        scalefactor=1.0,
+        mean=_IMAGENET_MEAN_RGB_255,
+        swapRB=True,
+        crop=False,
+    )
+    blob *= _IMAGENET_INV_STD_255
+    return np.ascontiguousarray(blob, dtype=np.float32)
 
 
 class Series5LivePipeline:
@@ -345,9 +362,9 @@ class Series5LivePipeline:
         logits = self._infer_logits(frame_bgr)
         model_ms = (time.perf_counter() - t_model0) * 1000.0
 
-        decoded = decode_logits(logits, target_size=(native_w, native_h))
-        cleaned = clean_sidewalk_mask(decoded["raw_mask"], decoded["p_sidewalk"], config=self.cleanup_config)
-        bev = self.projector.project_step1_to_bev(cleaned["cleaned_mask"], decoded["p_sidewalk"])
+        raw_mask, p_sidewalk = decode_logits_fast(logits, target_size=(native_w, native_h))
+        cleaned_mask = clean_sidewalk_mask_fast(raw_mask, config=self.cleanup_config)
+        bev = self.projector.project_step1_to_bev(cleaned_mask, p_sidewalk)
         plan = plan_bev_path(bev, self.calibration, config=self.planner_config)
         control = self.controller.compute(plan, dt_s=dt_s, apply_rate_limit=True)
 
