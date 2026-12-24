@@ -265,8 +265,8 @@ def print_controls():
         f"  Paddles M1-M4 (<= {int(round(MANBA_COMBO_WINDOW_SEC * 1000))} ms): "
         "M1=A->B, M2=A->Y, M3=A->X, M4=B->Y"
     )
-    print("  D-pad left/right: throttle mode LOW/ADP/MAX on V1H1; move nav cursor on NAVIGATE; tune on V1H3")
-    print("  D-pad up/down: edit nav entry, cycle model, adjust cruise speed, select tune row")
+    print("  D-pad left/right: throttle mode LOW/ADP/MAX on V1H1; cycle model on page 3; move nav cursor on NAVIGATE; tune on V1H3")
+    print("  D-pad up/down: edit nav entry, adjust cruise speed, select tune row")
     print(
         f"  D-pad hold: repeat starts after {DPAD_SCROLL_REPEAT_START_SEC:.1f}s; "
         f"nav letters repeat after {NAV_LETTER_REPEAT_START_SEC:.2f}s"
@@ -653,6 +653,60 @@ def dpad_y_repeat_direction(state, metrics, repeat_start_sec: float, repeat_inte
     return direction
 
 
+def step_steering_model_choice(
+    direction: int,
+    state,
+    metrics,
+    webcam_vision,
+    active_model_choice: str,
+) -> str:
+    """Cycle steering model on page 3: left (-1) = older, right (+1) = newer."""
+    step = 1 if int(direction) > 0 else -1
+    previous_choice = active_model_choice
+    active_model_choice = cycle_steering_model(
+        webcam_vision,
+        active_model_choice,
+        step,
+    )
+    if active_model_choice != previous_choice:
+        if state["autonomous_mode"]:
+            cancel_autonomous_mode(
+                state,
+                metrics,
+                "Autonomous driving cancelled by model change.",
+                cause="model",
+            )
+        reset_model_steering_state(state)
+    return active_model_choice
+
+
+def handle_dpad_x_action(
+    direction: int,
+    state,
+    metrics,
+    navigation,
+    hardware,
+    webcam_vision,
+    active_model_choice: str,
+) -> str:
+    current_page = int(state.get("dashboard_page", 1))
+    if current_page == STEERING_TRIM_DASHBOARD_PAGE:
+        adjust_tuning_value(state, hardware, int(direction))
+    elif current_page == 5 and not navigation.active:
+        navigation.move_cursor(int(direction))
+    elif current_page == 3:
+        active_model_choice = step_steering_model_choice(
+            int(direction),
+            state,
+            metrics,
+            webcam_vision,
+            active_model_choice,
+        )
+    elif current_page == 1:
+        step_autonomous_throttle_mode(state, int(direction))
+    return active_model_choice
+
+
 def handle_dpad_y_action(
     direction: int,
     state,
@@ -668,22 +722,6 @@ def handle_dpad_y_action(
         if navigation.active:
             return active_model_choice
         navigation.adjust_current(-1 if direction == 1 else 1)
-    elif current_page == 3:
-        previous_choice = active_model_choice
-        active_model_choice = cycle_steering_model(
-            webcam_vision,
-            active_model_choice,
-            1 if direction == 1 else -1,
-        )
-        if active_model_choice != previous_choice:
-            if state["autonomous_mode"]:
-                cancel_autonomous_mode(
-                    state,
-                    metrics,
-                    "Autonomous driving cancelled by model change.",
-                    cause="model",
-                )
-            reset_model_steering_state(state)
     elif direction == 1 and state["cc_active"]:
         state["cc_target_speed"] = round(state["cc_target_speed"] + 0.1, 1)
         state["event_cc_increase"] = True
@@ -2319,16 +2357,21 @@ def run(model_choice=None, inference_host=None):
                     hat_x, hat_y = event.value
                     current_dashboard_page = int(state.get("dashboard_page", 1))
                     on_tuning_page = current_dashboard_page == STEERING_TRIM_DASHBOARD_PAGE
-                    # Track hat_x on the tuning page so hold-to-repeat can keep
-                    # adjusting the selected value; clear it elsewhere/on release.
-                    state["dpad_x_value"] = int(hat_x) if on_tuning_page else 0
+                    # Track hat_x on the tuning page and model page (page 3) so
+                    # hold-to-repeat can keep stepping; clear it elsewhere/on release.
+                    state["dpad_x_value"] = (
+                        int(hat_x) if (on_tuning_page or current_dashboard_page == 3) else 0
+                    )
                     if hat_x:
-                        if on_tuning_page:
-                            adjust_tuning_value(state, hardware, int(hat_x))
-                        elif current_dashboard_page == 5 and not navigation.active:
-                            navigation.move_cursor(int(hat_x))
-                        elif current_dashboard_page == 1:
-                            step_autonomous_throttle_mode(state, int(hat_x))
+                        active_model_choice = handle_dpad_x_action(
+                            int(hat_x),
+                            state,
+                            metrics,
+                            navigation,
+                            hardware,
+                            webcam_vision,
+                            active_model_choice,
+                        )
                     if on_tuning_page and hat_y:
                         # Up/down selects the tuning row; no model cycling here.
                         cycle_tuning_row(state, int(hat_y))
@@ -2431,13 +2474,22 @@ def run(model_choice=None, inference_host=None):
                 write_hardware_hard_stop(hardware)
                 continue
 
-            # Hold d-pad left/right on the TUNE page -> keep adjusting the value.
-            if int(state.get("dashboard_page", 1)) == STEERING_TRIM_DASHBOARD_PAGE:
+            # Hold d-pad left/right on TUNE (V1H3) or MODEL (page 3) -> repeat stepping.
+            current_repeat_page = int(state.get("dashboard_page", 1))
+            if current_repeat_page == STEERING_TRIM_DASHBOARD_PAGE:
                 tune_x_repeat = dpad_x_repeat_direction(
                     state, metrics, TUNE_ADJUST_REPEAT_START_SEC, TUNE_ADJUST_REPEAT_INTERVAL_SEC
                 )
                 if tune_x_repeat:
                     adjust_tuning_value(state, hardware, tune_x_repeat)
+            elif current_repeat_page == 3:
+                model_x_repeat = dpad_x_repeat_direction(
+                    state, metrics, DPAD_SCROLL_REPEAT_START_SEC, DPAD_SCROLL_REPEAT_INTERVAL_SEC
+                )
+                if model_x_repeat:
+                    active_model_choice = step_steering_model_choice(
+                        model_x_repeat, state, metrics, webcam_vision, active_model_choice
+                    )
             else:
                 state["dpad_x_value"] = 0
 

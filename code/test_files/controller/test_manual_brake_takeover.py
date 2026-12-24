@@ -168,7 +168,8 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
         navigation = NavigationStub()
         navigation.active = False
 
-        selected = runtime.handle_dpad_y_action(
+        # D-pad up/down no longer cycles models on page 3
+        unchanged = runtime.handle_dpad_y_action(
             1,
             state,
             C.Metrics(),
@@ -177,11 +178,36 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
             "3.4",
             dashboard_sender=None,
         )
+        self.assertEqual(unchanged, "3.4")
+        self.assertTrue(state["autonomous_mode"])
+
+        # D-pad right (+1) -> newer model, cancels autonomy, resets steering state
+        selected = runtime.handle_dpad_x_action(
+            1,
+            state,
+            C.Metrics(),
+            navigation,
+            None,
+            VisionStub(),
+            "3.4",
+        )
 
         self.assertEqual(selected, "3.4b")
         self.assertFalse(state["autonomous_mode"])
         self.assertEqual(state["throttle"], 0.0)
         self.assertEqual(state["steer_smoothed_deg"], 90.0)
+
+        # D-pad left (-1) -> older model
+        older = runtime.handle_dpad_x_action(
+            -1,
+            state,
+            C.Metrics(),
+            navigation,
+            None,
+            VisionStub(),
+            selected,
+        )
+        self.assertEqual(older, "3.4")
 
     def test_gear_shift_cancels_autonomy_and_preserves_held_brake(self):
         state = C.create_state()
