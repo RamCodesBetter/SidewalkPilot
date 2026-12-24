@@ -30,6 +30,7 @@ from .config import (
     JETSON_STEERING_PORT,
     JETSON_RESULT_MAX_AGE_SEC,
     JETSON_RESULT_MAX_FRAME_LAG,
+    SERIES5_INVALID_PATH_DEBOUNCE_SEC,
     SERIES5_JETSON_RESULT_MAX_AGE_SEC,
     SERIES5_JETSON_RESULT_MAX_FRAME_LAG,
     CONTROL_LOOP_HZ,
@@ -362,6 +363,24 @@ def reset_model_steering_state(state) -> None:
     state["steer_smoothed_deg"] = current
     state["_jon_result_sequence"] = 0
     state["_jon_submitted_frame_sequence"] = 0
+    state["_s5_had_valid_path"] = False
+    state["_s5_invalid_since"] = 0.0
+    state["_s5_last_valid_steer_deg"] = current
+    state["_s5_last_valid_throttle_norm"] = 0.0
+    state["s5_invalid_reason"] = ""
+
+
+_S5_MODE_LABELS = {
+    1: "forward_slice",
+    2: "corner_dp_2d",
+    10: "no_safe_space",
+    11: "no_start_corridor",
+    12: "path_too_short",
+    13: "low_clearance",
+    14: "low_conf",
+    15: "high_curv",
+    16: "geom_invalid",
+}
 
 
 def model_is_series_3(model_choice) -> bool:
@@ -1585,12 +1604,13 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
                     state["s5_bev_ms"] = float(extra[6])
                     state["s5_plan_ms"] = float(extra[7])
                     mode_id = int(round(float(extra[8])))
-                    state["s5_planner_mode"] = (
-                        "forward_slice" if mode_id == 1 else ("corner_dp_2d" if mode_id == 2 else "invalid")
-                    )
+                    mode_label = _S5_MODE_LABELS.get(mode_id, "invalid")
+                    state["s5_planner_mode"] = mode_label
+                    state["s5_invalid_reason"] = "" if s5_valid else mode_label
                 else:
                     s5_valid = jon_throttle > 0.0
                     state["s5_valid"] = s5_valid
+                    state["s5_invalid_reason"] = "" if s5_valid else "invalid"
                 state["s5_throttle_norm"] = jon_throttle if s5_valid else 0.0
             else:
                 # Temporal smoothing (EMA): the v3.1 hybrid head can flip steering buckets
@@ -1660,19 +1680,54 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
                         flush=True,
                     )
             s5_conf = max(0.0, min(1.0, float(state.get("s5_mean_prob", 1.0))))
+            s5_debounced_hold = False
+            s5_reason = str(state.get("s5_invalid_reason", "") or "invalid")
+            if is_series5:
+                now_mono = time.monotonic()
+                if s5_valid:
+                    state["_s5_had_valid_path"] = True
+                    state["_s5_invalid_since"] = 0.0
+                    state["_s5_last_valid_steer_deg"] = jon_steer_deg
+                    state["_s5_last_valid_throttle_norm"] = jon_throttle
+                    s5_method = f"jetson:{active_model_choice}"
+                elif (
+                    state.get("_s5_had_valid_path", False)
+                    and SERIES5_INVALID_PATH_DEBOUNCE_SEC > 0.0
+                ):
+                    invalid_since = float(state.get("_s5_invalid_since", 0.0) or 0.0)
+                    if invalid_since <= 0.0:
+                        invalid_since = now_mono
+                        state["_s5_invalid_since"] = invalid_since
+                    if (now_mono - invalid_since) < SERIES5_INVALID_PATH_DEBOUNCE_SEC:
+                        s5_debounced_hold = True
+                        jon_steer_deg = float(state.get("_s5_last_valid_steer_deg", 90.0))
+                        jon_throttle = float(state.get("_s5_last_valid_throttle_norm", 0.0))
+                        s5_method = f"jetson:{active_model_choice}:hold({s5_reason})"
+                    else:
+                        state["_s5_had_valid_path"] = False
+                        s5_method = f"jetson:{active_model_choice}:invalid({s5_reason})"
+                else:
+                    s5_method = f"jetson:{active_model_choice}:invalid({s5_reason})"
+            else:
+                s5_method = f"jetson:{active_model_choice}"
             camera_analysis = {
                 "heading_bias": max(-1.0, min(1.0, (jon_steer_deg - 90.0) / 90.0)),
-                "confidence": (s5_conf if s5_conf > 0.0 else 1.0) if (not is_series5 or s5_valid) else 0.0,
+                "confidence": (
+                    (s5_conf if s5_conf > 0.0 else 1.0)
+                    if (not is_series5 or s5_valid or s5_debounced_hold)
+                    else 0.0
+                ),
                 "left_edge_found": False,
                 "right_edge_found": False,
                 "corridor_width_px": 0.0,
                 "driveway_cut_hint": False,
                 "steering_angle_deg": jon_steer_deg,
-                "method": f"jetson:{active_model_choice}",
+                "method": s5_method,
             }
             model_frame_is_stale = False
         else:
             model_frame_is_stale = True
+            s5_debounced_hold = False
             camera_analysis["confidence"] = 0.0
             if lag_rejected:
                 state["model_frame_lag"] = rejected_frame_lag
@@ -1680,6 +1735,7 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
             else:
                 camera_analysis["method"] = "jetson_unreachable"
     else:
+        s5_debounced_hold = False
         camera_analysis["method"] = "jetson_unavailable"
 
     state["camera_steering_bias"] = camera_analysis["heading_bias"]
@@ -1709,7 +1765,7 @@ def apply_autonomous_controls(state, metrics, hardware, webcam_vision, lidar_sca
     lidar_governed_throttle = av["throttle"]
 
     camera_confidence = camera_analysis["confidence"]
-    if is_series5 and not model_frame_is_stale and not s5_valid:
+    if is_series5 and not model_frame_is_stale and not s5_valid and not s5_debounced_hold:
         state["driveway_cut_suspected"] = False
         center_steering(state)
         apply_hard_stop_state(state, "series5_invalid_path")

@@ -65,7 +65,36 @@ S5_TELEMETRY_MEAN_PROB = 4
 S5_TELEMETRY_MODEL_MS = 5
 S5_TELEMETRY_BEV_MS = 6
 S5_TELEMETRY_PLAN_MS = 7
-S5_TELEMETRY_PLANNER_MODE = 8  # 0.0=invalid, 1.0=forward_slice, 2.0=corner_dp_2d
+S5_TELEMETRY_PLANNER_MODE = 8  # 1=forward_slice, 2=corner_dp_2d, 10..16=invalid reason codes
+
+S5_INVALID_REASON_CODES = {
+    "no_safe_space": 10.0,
+    "no_start_corridor": 11.0,
+    "path_too_short": 12.0,
+    "low_clearance": 13.0,
+    "low_conf": 14.0,
+    "high_curv": 15.0,
+    "geom_invalid": 16.0,
+}
+
+
+def _encode_invalid_reason_id(plan: dict[str, Any], control: dict[str, Any]) -> float:
+    reason = str(plan.get("invalid_reason") or control.get("stop_reason") or "").lower()
+    if "no_safe_free_space" in reason:
+        return S5_INVALID_REASON_CODES["no_safe_space"]
+    if "no_safe_corridor" in reason or "no_reachable_start" in reason:
+        return S5_INVALID_REASON_CODES["no_start_corridor"]
+    if "path_too_short" in reason or "reachable_length" in reason:
+        return S5_INVALID_REASON_CODES["path_too_short"]
+    if "clearance_below_minimum" in reason:
+        return S5_INVALID_REASON_CODES["low_clearance"]
+    if "low_path_confidence" in reason:
+        return S5_INVALID_REASON_CODES["low_conf"]
+    if "excessive_curvature" in reason:
+        return S5_INVALID_REASON_CODES["high_curv"]
+    if "geometry_invalid" in reason:
+        return S5_INVALID_REASON_CODES["geom_invalid"]
+    return 0.0
 
 
 def _import_tensorrt() -> Any:
@@ -397,7 +426,10 @@ class Series5LivePipeline:
 
         metrics = plan.get("metrics", {})
         mode_name = str(plan.get("planner_mode", ""))
-        mode_id = 1.0 if mode_name == "forward_slice" else (2.0 if mode_name == "corner_dp_2d" else 0.0)
+        if valid:
+            mode_id = 1.0 if mode_name == "forward_slice" else (2.0 if mode_name == "corner_dp_2d" else 0.0)
+        else:
+            mode_id = _encode_invalid_reason_id(plan, control)
         telemetry = np.array(
             [
                 1.0 if valid else 0.0,

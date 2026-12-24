@@ -317,6 +317,10 @@ JETSON_RESULT_MAX_AGE_SEC = 0.16
 JETSON_RESULT_MAX_FRAME_LAG = 5
 SERIES5_JETSON_RESULT_MAX_AGE_SEC = 0.28
 SERIES5_JETSON_RESULT_MAX_FRAME_LAG = 13
+# Hold last valid Series 5 steer/throttle through brief 1-4 frame rain/glare mask blips
+# (< 0.25 s) without slamming hard brake and resetting PWM to 0.00. Persistent invalid
+# paths (>= 0.25 s) or an invalid path at autonomy start still hard-stop immediately.
+SERIES5_INVALID_PATH_DEBOUNCE_SEC = 0.25
 CONTROL_LOOP_STALL_WARN_SEC = 0.10
 
 # Interruption clip recorder (dad+son suggestion #1). While autonomous, keep a rolling

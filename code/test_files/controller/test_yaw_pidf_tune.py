@@ -458,6 +458,119 @@ class YawPidfTuneTest(unittest.TestCase):
         self.assertEqual(st_none["stop_reason"], "model_low_confidence")
         self.assertIn("method=jetson_unreachable", buf_none.getvalue())
 
+    def test_series5_invalid_path_debounce_and_reason_codes(self):
+        import contextlib
+        import io
+        import time as _time
+
+        class _FakeVision:
+            camera_fps = 50.0
+            def grab_latest_frame_sample(self, after_sequence=0):
+                return (20, 100.0, None)
+
+        class _FakeJetson:
+            def __init__(self):
+                self.sample = None
+                self.jon_cpu_temp_c = 45.0
+                self.jon_gpu_temp_c = 45.0
+                self.infer_fps = 18.5
+                self.infer_ms = 42.0
+            def submit(self, *args, **kwargs):
+                pass
+            def get_latest_sample(self, model_version="", max_age_sec=0.0):
+                return self.sample
+            def get_latency_summary(self):
+                return {"sample_count": 0}
+
+        class _FakeMetrics:
+            aeb_enabled = False
+            auto_last_cause_code = ""
+            last_confident_heading_deg = 0.0
+
+        clear_policy = {
+            "front_m": 12.0, "code": "", "stop": False, "reason": "",
+            "throttle": 1.0, "lane_occupancy": "", "emergency_lane_occupancy": "",
+            "lane_action": "disabled",
+        }
+        state = {
+            "lidar_front_dist": 12.0,
+            "lidar_scan_fresh": True,
+            "steer_smoothed_deg": 90.0,
+            "autonomous_throttle_mode": "LOW",
+            "_autodbg_next": 0.0,
+            "_perf_next": 9e18,
+        }
+        runtime.reset_model_steering_state(state)
+        jon = _FakeJetson()
+
+        # 1) Invalid right from autonomy start -> immediate hard stop with reason code
+        jon.sample = {
+            "result": (90.0, 0.0), "sequence": 1, "source_frame_sequence": 18,
+            "capture_to_result_ms": 70.0,
+            "extra": (0.0, 0.0, 0.0, 0.0, 0.0, 29.0, 3.0, 0.0, 11.0),  # 11 = no_start_corridor
+        }
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pwm, brk = runtime.apply_autonomous_controls(
+                state, _FakeMetrics(), None, _FakeVision(), [],
+                jetson_client=jon, active_model_choice="5.Dq", lidar_policy=clear_policy,
+            )
+        self.assertEqual(pwm, 0.0)
+        self.assertTrue(brk)
+        self.assertEqual(state["stop_reason"], "series5_invalid_path")
+        self.assertIn("method=jetson:5.Dq:invalid(no_start_corridor)", buf.getvalue())
+
+        # 2) Valid path established -> car drives with real steering
+        jon.sample = {
+            "result": (104.0, 0.8), "sequence": 2, "source_frame_sequence": 18,
+            "capture_to_result_ms": 70.0,
+            "extra": (1.0, 0.2, 0.18, 3.2, 0.96, 29.0, 3.0, 5.5, 1.0),
+        }
+        pwm, brk = runtime.apply_autonomous_controls(
+            state, _FakeMetrics(), None, _FakeVision(), [],
+            jetson_client=jon, active_model_choice="5.Dq", lidar_policy=clear_policy,
+        )
+        self.assertGreater(pwm, 0.55)
+        self.assertFalse(brk)
+        self.assertAlmostEqual(state["steering_servo_deg"], 104.0, places=3)
+
+        # 3) Brief invalid rain-glare blip (< 0.25s) -> holds last valid steer/throttle, NO hard brake
+        state["_autodbg_next"] = 0.0
+        jon.sample = {
+            "result": (90.0, 0.0), "sequence": 3, "source_frame_sequence": 18,
+            "capture_to_result_ms": 70.0,
+            "extra": (0.0, 0.0, 0.0, 0.0, 0.0, 29.0, 3.0, 0.0, 14.0),  # 14 = low_conf
+        }
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pwm_hold, brk_hold = runtime.apply_autonomous_controls(
+                state, _FakeMetrics(), None, _FakeVision(), [],
+                jetson_client=jon, active_model_choice="5.Dq", lidar_policy=clear_policy,
+            )
+        self.assertGreater(pwm_hold, 0.55)
+        self.assertFalse(brk_hold)
+        self.assertAlmostEqual(state["steering_servo_deg"], 104.0, places=3)
+        self.assertIn("method=jetson:5.Dq:hold(low_conf)", buf.getvalue())
+
+        # 4) Persistent invalid (>= 0.25s) -> immediate hard brake with reason code
+        state["_s5_invalid_since"] = _time.monotonic() - (C.SERIES5_INVALID_PATH_DEBOUNCE_SEC + 0.05)
+        state["_autodbg_next"] = 0.0
+        jon.sample = {
+            "result": (90.0, 0.0), "sequence": 4, "source_frame_sequence": 18,
+            "capture_to_result_ms": 70.0,
+            "extra": (0.0, 0.0, 0.0, 0.0, 0.0, 29.0, 3.0, 0.0, 10.0),  # 10 = no_safe_space
+        }
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pwm_stop, brk_stop = runtime.apply_autonomous_controls(
+                state, _FakeMetrics(), None, _FakeVision(), [],
+                jetson_client=jon, active_model_choice="5.Dq", lidar_policy=clear_policy,
+            )
+        self.assertEqual(pwm_stop, 0.0)
+        self.assertTrue(brk_stop)
+        self.assertEqual(state["stop_reason"], "series5_invalid_path")
+        self.assertIn("method=jetson:5.Dq:invalid(no_safe_space)", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
