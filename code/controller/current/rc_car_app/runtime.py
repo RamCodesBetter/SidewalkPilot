@@ -459,7 +459,10 @@ def cycle_steering_model(webcam_vision, current_choice: str, direction: int) -> 
         current_index = choices.index(str(current_choice))
     except ValueError:
         current_index = 0
-    next_choice = choices[(current_index + direction) % len(choices)]
+    next_index = max(0, min(len(choices) - 1, current_index + direction))
+    if next_index == current_index:
+        return current_choice
+    next_choice = choices[next_index]
     if webcam_vision is None:
         print(f"Steering model selection -> {next_choice} (will apply when vision is available).")
         return next_choice

@@ -209,6 +209,16 @@ class ManualBrakeTakeoverTest(unittest.TestCase):
         )
         self.assertEqual(older, "3.4")
 
+        # Clamped at both ends (no wrap-around 1.0 <-> 5.Dq)
+        self.assertEqual(
+            runtime.handle_dpad_x_action(-1, state, C.Metrics(), navigation, None, VisionStub(), "1.0"),
+            "1.0",
+        )
+        self.assertEqual(
+            runtime.handle_dpad_x_action(1, state, C.Metrics(), navigation, None, VisionStub(), "5.Dq"),
+            "5.Dq",
+        )
+
     def test_gear_shift_cancels_autonomy_and_preserves_held_brake(self):
         state = C.create_state()
         state.update({
