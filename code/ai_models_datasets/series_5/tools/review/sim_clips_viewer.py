@@ -230,6 +230,7 @@ def _write_viewer_html(out_dir: Path, data: dict[str, Any]) -> None:
   .controls {{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:10px; }}
   .controls button {{ padding:6px 12px; border-radius:6px; border:1px solid var(--bdr); background:#21262d; color:var(--txt); cursor:pointer; font-size:12px; }}
   .controls button:hover {{ background:#30363d; }}
+  .controls select {{ padding:5px 8px; border-radius:6px; border:1px solid var(--bdr); background:#21262d; color:var(--txt); font-size:12px; cursor:pointer; }}
   input[type=range] {{ flex:1; min-width:160px; }}
   .metrics {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:8px; margin-top:12px; }}
   .mcard {{ background:#0d1117; border:1px solid var(--bdr); border-radius:8px; padding:8px 10px; }}
@@ -265,6 +266,14 @@ def _write_viewer_html(out_dir: Path, data: dict[str, Any]) -> None:
         <button id="btn-prev-clip">↑ Prev Clip</button>
         <button id="btn-next-clip">↓ Next Clip</button>
         <button id="btn-play">▶ Play</button>
+        <select id="play-speed" title="Playback speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
         <input id="scrubber" type="range" min="0" max="5" value="5" />
         <span id="frame-label" style="font-size:12px;min-width:110px;text-align:right;"></span>
       </div>
@@ -412,19 +421,30 @@ document.getElementById("scrubber").addEventListener("input", e => {{
 }});
 document.getElementById("btn-prev-clip").onclick = () => selectClip(clipIdx - 1);
 document.getElementById("btn-next-clip").onclick = () => selectClip(clipIdx + 1);
+const BASE_FRAME_MS = 350;
+function startPlayTimer() {{
+  if (playTimer) clearInterval(playTimer);
+  const spd = Math.max(0.1, Number(document.getElementById("play-speed").value) || 1);
+  const intervalMs = Math.max(40, Math.round(BASE_FRAME_MS / spd));
+  playTimer = setInterval(() => {{
+    const c = filtered[clipIdx];
+    if (!c || !c.frames.length) return;
+    frameIdx = (frameIdx + 1) % c.frames.length;
+    renderStage();
+  }}, intervalMs);
+}}
 document.getElementById("btn-play").onclick = () => {{
   if (playTimer) {{
     clearInterval(playTimer); playTimer = null;
     document.getElementById("btn-play").textContent = "▶ Play";
   }} else {{
     document.getElementById("btn-play").textContent = "⏸ Pause";
-    playTimer = setInterval(() => {{
-      const c = filtered[clipIdx];
-      frameIdx = (frameIdx + 1) % c.frames.length;
-      renderStage();
-    }}, 350);
+    startPlayTimer();
   }}
 }};
+document.getElementById("play-speed").addEventListener("change", () => {{
+  if (playTimer) startPlayTimer();
+}});
 document.addEventListener("keydown", e => {{
   if (e.key === "ArrowLeft") {{ frameIdx = Math.max(0, frameIdx - 1); renderStage(); }}
   else if (e.key === "ArrowRight") {{ frameIdx = Math.min(filtered[clipIdx].frames.length - 1, frameIdx + 1); renderStage(); }}
